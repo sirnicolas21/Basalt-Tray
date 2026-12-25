@@ -27,7 +27,8 @@ static class Tools
             p.ErrorDataReceived += add;
             p.Start();
             // The job ends what the program started too, also when this program ends first.
-            IntPtr children = Native.KillOnCloseJob(p.Handle);
+            IntPtr children = Native.KillOnCloseJob(p.Handle, out int loose);
+            if (loose != 0 && !p.HasExited) job.Log("This program may keep running if BasaltTray ends first (Windows error " + loose + ").");
             try
             {
                 p.BeginOutputReadLine();

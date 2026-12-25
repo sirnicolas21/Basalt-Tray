@@ -184,7 +184,7 @@ English and Greek, light and dark. Both follow Windows unless one is chosen in t
 - When Basalt ends by itself, Windows starts the service again after a minute.
 - What installing and removing did, and why a start failed, is in `service.log`.
 - It runs under the Local System account. The Python that uv installs for Basalt is in the profile of the user who installed it, and an account with fewer rights cannot read it there. Keep that in mind before you also turn on network sharing.
-- The service runs what is in the Basalt folder, with the rights of the system. Whoever can change files in that folder can so run a program of their own with those rights. Install the service only when the folder is one that other accounts of the PC cannot write to.
+- The service runs what is in the Basalt folder, with the rights of the system. Whoever can change files in that folder can so run a program of their own with those rights. Install the service only when the folder is one that other accounts of the PC cannot write to. A new folder on a second drive usually lets every account write to it. The question before the install names who can.
 - The service does not see network drives that are mapped to a letter for your account. Keep the Basalt folder and the models folder on a disk of the PC.
 
 ### First start in a new folder

@@ -26,9 +26,9 @@ static class Native
         public UIntPtr ProcessMemoryLimit, JobMemoryLimit, PeakProcessMemoryUsed, PeakJobMemoryUsed;
     }
 
-    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern IntPtr CreateJobObjectW(IntPtr attributes, string name);
-    [DllImport("kernel32.dll")] static extern bool SetInformationJobObject(IntPtr job, int kind, ref ExtendedLimits info, int size);
-    [DllImport("kernel32.dll")] static extern bool AssignProcessToJobObject(IntPtr job, IntPtr process);
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern IntPtr CreateJobObjectW(IntPtr attributes, string name);
+    [DllImport("kernel32.dll", SetLastError = true)] static extern bool SetInformationJobObject(IntPtr job, int kind, ref ExtendedLimits info, int size);
+    [DllImport("kernel32.dll", SetLastError = true)] static extern bool AssignProcessToJobObject(IntPtr job, IntPtr process);
     [DllImport("kernel32.dll")] public static extern bool TerminateJobObject(IntPtr job, uint code);
     [DllImport("kernel32.dll")] public static extern bool CloseHandle(IntPtr handle);
     [DllImport("user32.dll")] public static extern bool DestroyIcon(IntPtr icon);
@@ -231,13 +231,17 @@ static class Native
         throw new IOException(Lang.T("Could not make the link {0} (Windows error {1}).", link, error));
     }
 
-    public static IntPtr KillOnCloseJob(IntPtr process)
+    // Puts the process into a job that ends it, and all it started, when this program ends.
+    // error: 0, or Windows' error number when that is not so. The job may be there all the same, and has to be closed.
+    public static IntPtr KillOnCloseJob(IntPtr process, out int error)
     {
+        error = 0;
         IntPtr job = CreateJobObjectW(IntPtr.Zero, null);
+        if (job == IntPtr.Zero) { error = Marshal.GetLastWin32Error(); return job; }
         var info = new ExtendedLimits();
         info.Basic.LimitFlags = 0x2000;     // JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
-        SetInformationJobObject(job, 9, ref info, Marshal.SizeOf(typeof(ExtendedLimits)));
-        AssignProcessToJobObject(job, process);
+        if (!SetInformationJobObject(job, 9, ref info, Marshal.SizeOf(typeof(ExtendedLimits)))) error = Marshal.GetLastWin32Error();
+        if (!AssignProcessToJobObject(job, process)) error = Marshal.GetLastWin32Error();
         return job;
     }
 }

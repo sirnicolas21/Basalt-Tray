@@ -1,9 +1,11 @@
 using System;
+using System.Collections.Generic;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
+using System.Security.AccessControl;
 using System.Security.Principal;
 using System.Text.RegularExpressions;
 using System.Threading;
@@ -117,6 +119,49 @@ class Service
 
     // What Basalt wrote last, for when it went away by itself.
     public virtual string LastLine { get { return Last(Path.Combine(root, "basalt.log")); } }
+
+    // The accounts and groups that can change what the service would run, apart from this user, the administrators and
+    // Windows itself. A file that was moved here keeps the rights of its old place, so the programs are looked at too.
+    public List<string> Writers()
+    {
+        var found = new List<string>();
+        Add(found, new DirectoryInfo(root));
+        string current = Path.Combine(root, "current", "bin");
+        if (Directory.Exists(current)) Add(found, new DirectoryInfo(Native.FinalPath(current) ?? current));
+        foreach (string file in new[] { Exe, Path.Combine(current, "basalt.exe"), Path.Combine(root, "settings.json"), Path.Combine(root, "basalt-args.txt") })
+            if (File.Exists(file)) Add(found, new FileInfo(file));
+        return found.Distinct().ToList();
+    }
+
+    static void Add(List<string> found, FileSystemInfo place)
+    {
+        try
+        {
+            var kind = typeof(SecurityIdentifier);
+            FileSystemSecurity rights = place is DirectoryInfo d ? d.GetAccessControl() : ((FileInfo)place).GetAccessControl();
+            // The owner may change the rights, whatever they are.
+            var who = new List<IdentityReference> { rights.GetOwner(kind) };
+            foreach (FileSystemAccessRule r in rights.GetAccessRules(true, true, kind))
+                if (r.AccessControlType == AccessControlType.Allow && ((int)r.FileSystemRights & Changing) != 0) who.Add(r.IdentityReference);
+            foreach (SecurityIdentifier s in who.OfType<SecurityIdentifier>())
+                if (!Trusted.Contains(s.Value) && !s.Equals(WindowsIdentity.GetCurrent().User)) found.Add(NameOf(s));
+        }
+        // Not known is not the same as safe.
+        catch (Exception e) when (e is IOException || e is UnauthorizedAccessException || e is SystemException) { found.Add(Lang.T("unknown (Windows does not show the rights)")); }
+    }
+
+    // To write, add, delete, or change the rights or the owner; and "all" and "write" as an old rule may have them.
+    const int Changing = (int)(FileSystemRights.WriteData | FileSystemRights.AppendData | FileSystemRights.Delete | FileSystemRights.DeleteSubdirectoriesAndFiles
+        | FileSystemRights.ChangePermissions | FileSystemRights.TakeOwnership) | 0x10000000 | 0x40000000;
+
+    // The system, the administrators, whoever makes a file (that takes a right to add one), and Windows' own installer.
+    static readonly string[] Trusted = { "S-1-5-18", "S-1-5-32-544", "S-1-3-0", "S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464" };
+
+    static string NameOf(SecurityIdentifier s)
+    {
+        try { return s.Translate(typeof(NTAccount)).Value; }
+        catch (Exception e) when (e is IdentityNotMappedException || e is SystemException) { return s.Value; }      // an account that is gone
+    }
 
     // Windows asks the user. True when the service then runs this program.
     public virtual bool Install() { return Elevated("--install-service " + WindowsIdentity.GetCurrent().User.Value) && Here; }

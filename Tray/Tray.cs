@@ -490,9 +490,12 @@ class Tray : ApplicationContext
         if (!server.AsService)
         {
             string other = service.Elsewhere;
+            List<string> writers = service.Writers();
             if (!Ask(Lang.T("Install Basalt as a Windows service?\n\nBasalt then starts with the PC, before anyone signs in, and keeps running when this program exits. "
                 + "It runs under the Local System account. Windows asks for permission.")
-                + (other == null ? "" : "\n\n" + Lang.T("The service runs {0} now, and would be moved to this folder.", other)))) return;
+                + (other == null ? "" : "\n\n" + Lang.T("The service runs {0} now, and would be moved to this folder.", other))
+                + (writers.Count == 0 ? "" : "\n\n" + Lang.T("Warning: these can also change files in this folder, and the service would run what they put there with full rights over this PC: {0}. "
+                + "Install it only if you trust everyone who uses this PC.", string.Join(", ", writers))))) return;
             if (busy || server.Remote) return;      // a job began while the question was open, or the tray turned to another PC
             Stop();
             bool done = service.Install();

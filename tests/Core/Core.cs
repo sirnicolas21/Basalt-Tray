@@ -1,4 +1,4 @@
-using System; using System.Collections.Generic; using System.Drawing; using System.Drawing.Imaging; using System.IO; using System.Linq; using System.Reflection;
+using System; using System.Collections.Generic; using System.Drawing; using System.Drawing.Imaging; using System.IO; using System.Linq; using System.Reflection; using System.Security.AccessControl;
 using System.Text.RegularExpressions; using System.Windows.Forms;
 static class T
 {
@@ -253,6 +253,35 @@ static class T
         File.WriteAllText(P(r, "basalt.log"), "12:00:01 first\r\n12:00:02 [server] last words\r\n\r\n");
         Check("the last line of Basalt's log, without its time", real0.LastLine == "[server] last words" && new Service(Root("v0")).LastLine == "", real0.LastLine);
         Check("who may start and stop it: Windows' usual list and the one user", Service.Access("S-1-5-21-1-2-3-1001").EndsWith("(A;;CCLCSWLOCRRC;;;SU)(A;;CCLCSWRPWPLOCRRC;;;S-1-5-21-1-2-3-1001)") && Service.Access("x").StartsWith("D:(A;;CCLCSWRPWPDTLOCRRC;;;SY)(A;;CCDCLCSWRPWPDTLOCRSDRCWDWO;;;BA)"), "");
+
+        // ---- who else can change what the service runs ----
+        r = Root("v3"); Directory.CreateDirectory(P(r, "current", "bin")); string exe3 = P(r, "current", "bin", "basalt.exe"), args3 = P(r, "basalt-args.txt"); File.WriteAllText(exe3, ""); File.WriteAllText(args3, "");
+        var me3 = System.Security.Principal.WindowsIdentity.GetCurrent().User; var all3 = new System.Security.Principal.SecurityIdentifier("S-1-1-0"); string name3 = all3.Translate(typeof(System.Security.Principal.NTAccount)).Value;
+        Action<string, FileSystemRights, bool> give = (path, right, others) =>
+        {
+            FileSystemSecurity x = Directory.Exists(path) ? new DirectorySecurity() : new FileSecurity(); x.SetAccessRuleProtection(true, false);
+            var on = Directory.Exists(path) ? InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit : InheritanceFlags.None;
+            x.AddAccessRule(new FileSystemAccessRule(me3, FileSystemRights.FullControl, on, PropagationFlags.None, AccessControlType.Allow));
+            if (others) x.AddAccessRule(new FileSystemAccessRule(all3, right, on, PropagationFlags.None, AccessControlType.Allow));
+            if (x is DirectorySecurity ds) new DirectoryInfo(path).SetAccessControl(ds); else new FileInfo(path).SetAccessControl((FileSecurity)x);
+        };
+        // The test program stands for BasaltTray.exe, and its own folder's rights are not this test's.
+        Func<string[]> writers = () => { var own = new List<string>(); typeof(Service).GetMethod("Add", BindingFlags.NonPublic | BindingFlags.Static).Invoke(null, new object[] { own, new FileInfo(Environment.ProcessPath) }); return new Service(r).Writers().Except(own.Where(n => n != name3)).ToArray(); };
+        foreach (string x in new[] { r, P(r, "current", "bin"), exe3, args3 }) give(x, 0, false);
+        Check("a folder that only this user can write to: nobody to warn about", writers().Length == 0, string.Join(", ", writers()));
+        give(r, FileSystemRights.ReadAndExecute, true); Check("        others who can only read it: nobody either", writers().Length == 0, string.Join(", ", writers()));
+        give(r, FileSystemRights.Modify, true); Check("        others who can change it are named, once", writers().SequenceEqual(new[] { name3 }), string.Join(", ", writers()));
+        give(r, 0, false); give(exe3, FileSystemRights.Write, true); Check("        and so are those who can change only Basalt's program", writers().SequenceEqual(new[] { name3 }), string.Join(", ", writers()));
+
+        // ---- the job that ends Basalt with the tray ----
+        int loose; IntPtr job3 = Native.KillOnCloseJob(new IntPtr(0x7ffffff0), out loose); Native.CloseHandle(job3);
+        Check("a process that cannot be put into the job is told, with Windows' error", loose == 6, loose);
+        using (var p3 = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("ping.exe", "-n 30 127.0.0.1") { CreateNoWindow = true, UseShellExecute = false }))
+        {
+            job3 = Native.KillOnCloseJob(p3.Handle, out loose); bool alive = !p3.HasExited; Native.CloseHandle(job3);
+            bool ended = p3.WaitForExit(5000); if (!ended) p3.Kill();
+            Check("        and one that can ends when the job is closed", loose == 0 && alive && ended, loose);
+        }
 
         // ---- the tray's side of it, with a stand-in for the service ----
         r = Root("v2"); s = new Settings(r); var fake = new Fake(r); var sv2 = new Server(r, s, fake); sv2.SaveArgs("--port 18777"); var gone = new List<string>(); sv2.Exited += l => gone.Add(l);

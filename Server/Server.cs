@@ -195,7 +195,9 @@ class Server
             Native.HeedCtrlC();
             p.Start();
             // The job ends every child process with us, even if this program crashes.
-            job = Native.KillOnCloseJob(p.Handle);
+            job = Native.KillOnCloseJob(p.Handle, out int loose);
+            // One that has ended already cannot be put into a job, and need not be.
+            if (loose != 0 && !p.HasExited) Write("[tray] Basalt may keep running if this program crashes (Windows error " + loose + ").");
             process = p;
             p.BeginOutputReadLine();
             p.BeginErrorReadLine();
