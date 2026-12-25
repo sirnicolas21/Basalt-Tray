@@ -11,6 +11,8 @@ A Windows tray program that runs [Basalt](https://github.com/jesdga95/basalt), a
 
 BasaltTray is one file, `BasaltTray.exe`. The folder it is in is its *Basalt folder*: Basalt, the model and all settings are kept there. In Windows itself it changes three things, each only when you ask for it: its entry for starting with Windows, the firewall rule for network sharing, and the Windows service.
 
+**[Download BasaltTray.exe](https://github.com/sirnicolas21/Basalt-Tray/releases)**, then see [First start in a new folder](#first-start-in-a-new-folder). It is not code-signed, so Windows SmartScreen may warn about it the first time.
+
 ## What it does
 
 - **Installs Basalt** from its GitHub releases into `versions\`, after asking. It checks the download against the published SHA-256, and downloads [uv](https://github.com/astral-sh/uv) too when the PC has none.
@@ -187,7 +189,7 @@ English and Greek, light and dark. Both follow Windows unless one is chosen in t
 
 ### First start in a new folder
 
-1. Copy `BasaltTray.exe` into an empty folder and start it.
+1. Download `BasaltTray.exe` from the [releases page](https://github.com/sirnicolas21/Basalt-Tray/releases), put it into an empty folder and start it. It needs the [.NET 11 Desktop Runtime](#requirements).
 2. The settings window opens. Pick the model and set the values, or press **Copy from another folder…** to take them from a folder where Basalt already runs. The model of that folder is then used where it is, not downloaded again, and its list of servers comes along when this folder has none. Before Basalt is installed, the list of models is the newest release's, from GitHub. For a model that is not in it, press OK, say no to the download, and name its repository in the models window.
 3. After OK it asks before it downloads Basalt, and before it downloads the model.
 
