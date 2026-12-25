@@ -1,0 +1,293 @@
+using System; using System.Collections.Generic; using System.Drawing; using System.Drawing.Imaging; using System.IO; using System.Linq; using System.Reflection;
+using System.Text.RegularExpressions; using System.Windows.Forms;
+static class T
+{
+    const BindingFlags F = BindingFlags.NonPublic | BindingFlags.Instance;
+    static int bad; static string W;
+    static void Check(string what, bool ok, object seen = null) { if (!ok) bad++; Console.WriteLine((ok ? "ok    " : "FAIL  ") + what + (seen == null || "".Equals(seen) ? "" : "  [" + seen.ToString().Replace("\n", " ") + "]")); }
+    static string P(params string[] parts) { return Path.Combine(parts); }
+    static string Root(string name) { string r = P(W, name); Directory.CreateDirectory(r); return r; }
+    static string Text(string file) { return File.Exists(file) ? File.ReadAllText(file) : ""; }
+    static T Get<T>(object o, string f) { return (T)o.GetType().GetField(f, F).GetValue(o); }
+    static string Wrong(SettingsWindow w) { var a = new object[] { null }; return (string)typeof(SettingsWindow).GetMethod("Wrong", F).Invoke(w, a); }
+    static void Shot(SettingsWindow w, float scale, string name)
+    {
+        typeof(SettingsWindow).GetMethod("Arrange", F).Invoke(w, new object[] { scale });
+        w.CreateControl(); typeof(SettingsWindow).GetMethod("Fit", F).Invoke(w, null);
+        using (var b = new Bitmap(w.Width, w.Height)) { w.DrawToBitmap(b, new Rectangle(0, 0, w.Width, w.Height)); b.Save(P(W, name), ImageFormat.Png); }
+        Console.WriteLine("        " + name + ": window " + w.Width + "x" + w.Height + ", inside " + w.ClientSize.Width + "x" + w.ClientSize.Height);
+    }
+
+    [STAThread] static int Main(string[] a)
+    {
+        W = a[0]; Application.SetHighDpiMode(HighDpiMode.PerMonitorV2); Application.EnableVisualStyles();
+        // ---- the options line ----
+        string mine = "--alias qwen4:35b-a3b --port 11434 --max-running 2 --kv int8 --max-context 262144 --ple-io direct --vision dynamic --idle-unload 900 --lazy";
+        Options o = Options.Parse(mine);
+        Check("the options in use are read into their fields", o.Alias == "qwen4:35b-a3b" && o.Port == "11434" && o.Running == "2" && o.Kv == "int8" && o.Context == "262144" && o.Vision == "dynamic" && o.Idle == "900" && o.Lazy && o.Other == "--ple-io direct", o.Other);
+        Check("and written back with nothing lost", string.Join(" ", o.ToString().Split(' ').OrderBy(x => x)) == string.Join(" ", mine.Split(' ').OrderBy(x => x)), o.ToString());
+        o = Options.Parse("--port=9000 --alias \"my model\" --vision --image-dir \"C:\\my pics\" --idle-unload 0 --kv=nvfp4 --port 9001");
+        Check("= form, quotes, an option without value, a repeat", o.Port == "9001" && o.Alias == "my model" && o.Kv == "nvfp4" && o.Other == "--vision --image-dir \"C:\\my pics\"" && !o.Lazy, o.Other);
+        Check("written: quotes where needed, idle 0 left out", o.ToString() == "--alias \"my model\" --port 9001 --kv nvfp4 --vision --image-dir \"C:\\my pics\"", o.ToString());
+        Check("an empty line", !Options.Parse("").Any && Options.Parse("").ToString() == "" && Options.Parse("--foo").Other == "--foo", "");
+
+        // ---- settings.json ----
+        string r = Root("s1");
+        File.WriteAllText(P(r, "settings.json"), "{\"updateOnStart\": false, \"model\": {\"repo\": \"own/repo\", \"file\": \"pack.basalt\"}, \"overlay\": {\"show\": false, \"lines\": 1, \"opacity\": 60}}");
+        var s = new Settings(r);
+        Check("a 1.7 file without a key: not shared, models folder here", !s.Share && s.ModelFolder == "" && s.Models == P(r, "models"), "");
+        File.WriteAllText(P(r, "api-key.txt"), "testkey-not-real");
+        s = new Settings(r); Check("a 1.7 file with a key: shared, as before", s.Share, "");
+        s.ModelFolder = @"D:\some where\models"; s.Share = false; s.Save(); var s2 = new Settings(r);
+        Check("folder and sharing are saved and read back", s2.ModelFolder == @"D:\some where\models" && !s2.Share && s2.Models == @"D:\some where\models" && Text(P(r, "settings.json")).Contains("\"share\": false"), "");
+        File.WriteAllText(P(r, "settings.json"), "{\"model\": {\"folder\": \"models\\\\sub\"}, \"network\": {\"share\": \"yes\"}}");
+        s2 = new Settings(r); Check("a folder without its whole path, and a wrong kind of value, are not used", s2.ModelFolder == "" && s2.Share, "");
+        string empty = Root("s2"); Settings peek = Settings.Peek(empty);
+        Check("looking at another folder writes nothing there", Directory.GetFileSystemEntries(empty).Length == 0 && peek.ModelFile == "Qwen4-35B-A3B-NVFP4.basalt", "");
+
+        // ---- server ----
+        r = Root("s3"); s = new Settings(r); var server = new Server(r, s);
+        Check("not shared: this PC only, no key sent", server.Command().Contains("--host 127.0.0.1") && !server.Shared && server.Key == "" && server.Port == 11434, server.Command());
+        s.Share = true; Check("sharing without a key file stays off", !server.Shared && server.Command().Contains("--host 127.0.0.1"), "");
+        server.SetKey(""); string key = Text(P(r, "api-key.txt"));
+        Check("a new key is 64 hex characters", Regex.IsMatch(key, "^[0-9a-f]{64}$") && server.Shared && server.Command().Contains("--host 0.0.0.0 --api-key-file \"" + P(r, "api-key.txt") + "\""), "");
+        server.SetKey(key); Check("a key that is there is kept", Text(P(r, "api-key.txt")) == key, "");
+        s.Share = false; Check("a key file with sharing off: this PC only", !server.Shared && server.Key == "" && server.Command().Contains("--host 127.0.0.1"), "");
+        s.ModelFolder = @"D:\else\models"; Check("the model is taken from the folder that is set", server.Command().StartsWith("serve \"D:\\else\\models\\Qwen4-35B-A3B-NVFP4.basalt\" "), "");
+        server.SaveArgs("--alias x"); Check("no port in the options: Basalt's own 8080", server.Port == 8080, "");
+
+        // ---- talking to Basalt: a listener here plays its part ----
+        {
+            var l = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0); l.Start(); int at = ((System.Net.IPEndPoint)l.LocalEndpoint).Port;
+            string heard = ""; string reply = "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 28\r\nConnection: close\r\n\r\n{\"loaded\":true,\"percent\":40}"; int stall = 0;
+            var th = new System.Threading.Thread(() => { try { while (true) using (var c = l.AcceptTcpClient()) { var st = c.GetStream(); var buf = new byte[8192]; int n = st.Read(buf, 0, buf.Length); System.Threading.Thread.Sleep(80); if (st.DataAvailable) n += st.Read(buf, n, buf.Length - n);
+                heard = System.Text.Encoding.UTF8.GetString(buf, 0, n); if (stall > 0) System.Threading.Thread.Sleep(stall); byte[] o2 = System.Text.Encoding.ASCII.GetBytes(reply); try { st.Write(o2, 0, o2.Length); } catch (IOException) { } } } catch (Exception) { } }) { IsBackground = true }; th.Start();
+            string rr = Root("s4"); var ss = new Settings(rr); var sv = new Server(rr, ss); typeof(Server).GetField("port", F).SetValue(sv, at);
+            var h = sv.AskHere().Health; string url = "http://127.0.0.1:" + at;
+            Check("health is asked and read: a bool and a whole number", heard.StartsWith("GET /health HTTP/1.1") && !heard.Contains("Authorization") && h["loaded"] is bool && (bool)h["loaded"] && h["percent"] is int && (int)h["percent"] == 40, heard.Split('\r')[0]);
+            ss.Share = true; File.WriteAllText(P(rr, "api-key.txt"), "testkey-not-real\r\n");
+            string ans = Server.Send(url, sv.HereKey, "POST", "/unload", "{\"a\":\"\u00e9\"}");
+            Check("a POST carries the key, the JSON type and the body", heard.StartsWith("POST /unload HTTP/1.1") && heard.Contains("Authorization: Bearer testkey-not-real\r\n") && heard.Contains("Content-Type: application/json\r\n") && heard.Contains("Content-Length: 10\r\n") && heard.EndsWith("{\"a\":\"\u00e9\"}") && ans.Contains("percent"), heard.Replace("\r\n", " | "));
+            reply = "HTTP/1.1 503 Service Unavailable\r\nContent-Length: 4\r\nConnection: close\r\n\r\nbusy";
+            try { Server.Send(url, sv.HereKey, "POST", "/unload", "{}"); Check("an error answer is thrown with its number", false, "no error"); }
+            catch (System.Net.Http.HttpRequestException e) { Check("an error answer is thrown with its number", e.StatusCode == System.Net.HttpStatusCode.ServiceUnavailable, e.Message); }
+            stall = 3000; var clock = System.Diagnostics.Stopwatch.StartNew();
+            try { Server.Send(url, sv.HereKey, "GET", "/metrics", null, 700); Check("an answer that takes too long is given up", false, "no error"); }
+            catch (TimeoutException e) { Check("an answer that takes too long is given up", clock.ElapsedMilliseconds < 2500, e.Message + " after " + clock.ElapsedMilliseconds + " ms"); }
+            l.Stop(); typeof(Server).GetField("port", F).SetValue(sv, 9);
+            try { Server.Send("http://127.0.0.1:9", "", "GET", "/health", null); Check("no server at all", false, "no error"); }
+            catch (System.Net.Http.HttpRequestException e) { Check("no server at all: an error without a number", e.StatusCode == null, e.Message); }
+        }
+
+        // ---- the firewall: looked at only ----
+        Console.WriteLine("        rule for port 11434 on this PC: " + (Firewall.Open(11434) ? "there" : "not there"));
+        Check("no rule for a port that has none", !Firewall.Open(18766), "");
+        Console.WriteLine("        " + Firewall.Command(18766));
+
+        // ---- the window ----
+        Func<SettingsWindow, string> chosen = x => { object p = Get<object>(x, "chosen"); return p.GetType().GetField("Repo").GetValue(p) + "/" + p.GetType().GetField("File").GetValue(p); };
+        string realReleases = Updater.Releases; Updater.Releases = "http://127.0.0.1:18766/";      // these windows ask nobody
+        string from = Root("from"); Directory.CreateDirectory(P(from, "models")); File.WriteAllText(P(from, "models", "pack.basalt"), "x");
+        File.WriteAllText(P(from, "settings.json"), "{\"updateOnStart\": false, \"model\": {\"repo\": \"own/repo\", \"file\": \"pack.basalt\"}, \"overlay\": {\"show\": false, \"lines\": 1, \"opacity\": 60, \"position\": \"top-right\"}}");
+        File.WriteAllText(P(from, "basalt-args.txt"), "--port 18765 --alias test --max-context 4096 --lazy --ple-io ram\r\n"); File.WriteAllText(P(from, "api-key.txt"), "testkey-not-real");
+        r = Root("w1"); s = new Settings(r); server = new Server(r, s);
+        var w = new SettingsWindow(r, s, server, true, () => false);
+        Func<string, Control> f = n => Get<Control>(w, n);
+        Check("a new folder shows the defaults", f("folder").Text == P(r, "models") && chosen(w) == "jesdga/Qwen4-35B-A3B-Basalt/Qwen4-35B-A3B-NVFP4.basalt" && f("port").Text == "11434" && f("context").Text == "262144" && f("kv").Text == "int8"
+            && f("vision").Text == "dynamic" && f("idle").Text == "900" && ((CheckBox)f("lazy")).Checked && !((CheckBox)f("share")).Checked && f("other").Text == "--ple-io direct" && Wrong(w) == null, f("other").Text);
+        Shot(w, 1f, "window-100.png"); Shot(w, 2f, "window-200.png");
+        var tries = new[] { "port=70000", "port=", "context=many", "running=0", "idle=-5", "idle=soon", "folder=models", "alias=a\"b", "other=--host 0.0.0.0", "other=--api-key-file=k.txt", "other=--port 5", "other=--lazy", "other=--image-dir \"C:\\a b", "kv=a b" };
+        var said = new List<string>();
+        foreach (string t in tries)
+        {
+            string name = t.Split('=')[0], was = f(name).Text; f(name).Text = t.Substring(name.Length + 1);
+            string wrong = Wrong(w); if (wrong == null) said.Add("ACCEPTED " + t); else said.Add(wrong); f(name).Text = was;
+        }
+        Check("14 wrong entries are each refused with a reason", !said.Any(x => x.StartsWith("ACCEPTED")) && Wrong(w) == null, string.Join(" | ", said.Where(x => x.StartsWith("ACCEPTED"))));
+        foreach (string x in said.Distinct()) Console.WriteLine("        " + x);
+        f("context").Text = ""; f("running").Text = ""; f("kv").Text = ""; f("idle").Text = ""; f("alias").Text = ""; f("other").Text = "";
+        Check("fields may be left empty, for Basalt's own defaults", Wrong(w) == null && typeof(SettingsWindow).GetMethod("Typed", F).Invoke(w, null).ToString() == "--port 11434 --vision dynamic --lazy", typeof(SettingsWindow).GetMethod("Typed", F).Invoke(w, null));
+        typeof(SettingsWindow).GetMethod("Take", F).Invoke(w, new object[] { from });
+        Check("another folder's settings are put into the fields", f("folder").Text == P(from, "models") && chosen(w) == "own/repo/pack.basalt" && f("model").Text == "pack" && f("port").Text == "18765" && f("alias").Text == "test" && f("context").Text == "4096"
+            && f("kv").Text == "" && f("vision").Text == "off" && f("idle").Text == "0" && f("other").Text == "--ple-io ram" && ((CheckBox)f("share")).Checked, f("folder").Text);
+        Check("nothing is written before OK", !File.Exists(P(r, "api-key.txt")) && s.ModelRepo != "own/repo" && s.Show, "");
+        Shot(w, 1.5f, "window-150-copied.png");
+        w.Store(); s2 = new Settings(r);
+        Check("OK saves them: model folder, options, key, and the overlay's look", s2.ModelFolder == P(from, "models") && s2.ModelRepo == "own/repo" && s2.Share && !s2.Show && !s2.TwoLines && s2.Opacity == 60 && !s2.UpdateOnStart
+            && Text(P(r, "basalt-args.txt")).Trim() == "--alias test --port 18765 --max-context 4096 --lazy --ple-io ram" && Text(P(r, "api-key.txt")) == "testkey-not-real", Text(P(r, "basalt-args.txt")).Trim());
+        Check("the other folder is untouched", Directory.GetFileSystemEntries(from).Length == 4 && Text(P(from, "basalt-args.txt")).StartsWith("--port 18765 --alias test"), "");
+        w.Dispose();
+        // this folder has the model itself: its own models folder stays
+        r = Root("w2"); Directory.CreateDirectory(P(r, "models")); File.WriteAllText(P(r, "models", "pack.basalt"), "x"); s = new Settings(r); server = new Server(r, s);
+        w = new SettingsWindow(r, s, server, false, () => true); f = n => Get<Control>(w, n);
+        typeof(SettingsWindow).GetMethod("Take", F).Invoke(w, new object[] { from });
+        w.Store(); Check("a folder that has the model keeps its own", f("folder").Text == P(r, "models") && new Settings(r).ModelFolder == "", f("folder").Text);
+        w.Dispose();
+
+        // ---- the API key ----
+        r = Root("k1"); s = new Settings(r); server = new Server(r, s); string keyFile = P(r, "api-key.txt");
+        Func<string, bool, string> save = (typed, on) => { var x = new SettingsWindow(r, s, server, false, () => false); if (typed != null) Get<TextBox>(x, "key").Text = typed; Get<CheckBox>(x, "share").Checked = on; string no = Wrong(x); if (no == null) x.Store(); x.Dispose(); return no; };
+        save("not-shared", false); bool noFile = !File.Exists(keyFile); save(" my-Own_key+1 ", true);
+        Check("a key of the user's own is taken, and only when sharing is on", noFile && File.ReadAllText(keyFile) == "my-Own_key+1" && server.HereKey == "my-Own_key+1", noFile);
+        w = new SettingsWindow(r, s, server, false, () => false); Check("it is shown again, covered until Show is ticked", Get<TextBox>(w, "key").Text == "my-Own_key+1" && Get<TextBox>(w, "key").UseSystemPasswordChar && Get<TextBox>(w, "key").Enabled); Get<CheckBox>(w, "show").Checked = true; Check("        and then to be read", !Get<TextBox>(w, "key").UseSystemPasswordChar);
+        typeof(SettingsWindow).GetMethod("Take", F).Invoke(w, new object[] { from }); Check("another folder's key does not replace it", Get<TextBox>(w, "key").Text == "my-Own_key+1"); w.Dispose();
+        save(null, true); bool kept = server.HereKey == "my-Own_key+1", refused = save("two words", true) != null && save("κλειδί", true) != null && server.HereKey == "my-Own_key+1"; save("", true);
+        Check("left alone it stays, one that cannot be is refused, and emptied a new one is made", kept && refused && System.Text.RegularExpressions.Regex.IsMatch(server.HereKey, "^[0-9a-f]{64}$"), kept + " " + refused);
+        File.WriteAllText(keyFile, "first-line\r\nsecond"); Check("of a key file with more lines the first is the key, as Basalt reads it", server.HereKey == "first-line");
+
+        // ---- Basalt's own list of models ----
+        string list = Environment.GetEnvironmentVariable("BASALT_TEST_LIST");        // models.json of an installed Basalt 0.11.0, else the one on GitHub
+        string real = string.IsNullOrEmpty(list) ? Web.GetText(Catalog.Source + "v0.11.0/docs/models/models.json") : File.ReadAllText(list);
+        Catalog cat = Catalog.Read(real);
+        Catalog.Model q4 = cat.Find("jesdga/Qwen4-35B-A3B-Basalt", "Qwen4-35B-A3B-NVFP4.basalt"), g12 = cat.Find("jesdga/Gemma-4-Basalt", "Gemma-4-12B-it-F8.basalt");
+        Console.WriteLine("        " + string.Join(", ", cat.Models.Select(m => m.Name)));
+        Check("the installed Basalt's list: the 13 models that have files", cat.Models.Count == 13 && cat.Models.All(m => m.Packs.Length > 0 && m.Repo.Contains("/")), cat.Models.Count);
+        Check("a model's repository, files and what Basalt recommends", q4 != null && q4.Packs.Length == 2 && string.Join(",", q4.Kv) == "int8,nvfp4" && q4.Context == 262144 && q4.Images, q4 == null ? "none" : q4.Name + " " + string.Join(",", q4.Kv) + " " + q4.Context);
+        Check("models that share a repository are told apart by the file", g12 != null && g12.Context == 131072 && !g12.Images && string.Join(",", g12.Kv) == "fp8"
+            && cat.Find("jesdga/gemma-4-basalt", "other.basalt") != null && cat.Find("jesdga/Gemma-4-Basalt", "other.basalt") != g12 && cat.Find("no/such", "x.basalt") == null, g12 == null ? "none" : g12.Name);
+        Catalog odd = Catalog.Read("{\"models\":[{\"name\":\"a\",\"pack\":\"https://evil.example/x/y\",\"packs\":[\"a.basalt\"]},"
+            + "{\"name\":\"b\",\"pack\":\"https://huggingface.co/o/r\",\"input\":\"image\",\"packs\":[\"..\\\\x.basalt\",\"sub/y.basalt\",\"ok.basalt\",7],\"recommend\":{\"kv\":[\"int8\",\"a b\"],\"context\":\"many\"}},"
+            + "{\"name\":\"c\",\"pack\":\"https://huggingface.co/o/r/tree/main\",\"packs\":[\"c.basalt\"]},{\"pack\":\"https://huggingface.co/o/r2\",\"packs\":[\"d.basalt\"]},\"text\",{\"name\":\"e\",\"pack\":null,\"packs\":[]},"
+            + "{\"name\":\"f\",\"pack\":\"https://huggingface.co/o/r3\",\"packs\":\"f.basalt\",\"recommend\":7}]}");
+        Check("a list with odd entries: only what is plain is taken", odd.Models.Count == 1 && odd.Models[0].Name == "b" && string.Join(",", odd.Models[0].Packs) == "ok.basalt" && string.Join(",", odd.Models[0].Kv) == "int8" && odd.Models[0].Context == 0 && !odd.Models[0].Images,
+            string.Join(" | ", odd.Models.Select(m => m.Name + ":" + m.Repo + ":" + string.Join(",", m.Packs))));
+        bool threw = false; try { Catalog.Read("[1]"); } catch (System.Text.Json.JsonException) { threw = true; }
+        r = Root("c1"); Directory.CreateDirectory(P(r, "current", "docs", "models"));
+        bool none = Catalog.Local(r) == null; File.WriteAllText(P(r, "current", "docs", "models", "models.json"), "{\"models\": [");
+        Check("no list, an empty one, a broken one", threw && Catalog.Read("{}").Models.Count == 0 && Catalog.Read("{\"models\": 5}").Models.Count == 0 && none && Catalog.Local(r) == null, "");
+
+        // ---- the window with that list ----
+        r = Root("w3"); Directory.CreateDirectory(P(r, "current", "docs", "models")); File.WriteAllText(P(r, "current", "docs", "models", "models.json"), real); Directory.CreateDirectory(P(r, "models"));
+        s = new Settings(r); server = new Server(r, s); w = new SettingsWindow(r, s, server, true, () => false); f = n => Get<Control>(w, n);
+        var model = (ComboBox)f("model"); var kv = (ComboBox)f("kv"); int files = cat.Models.Sum(m => m.Packs.Length);
+        Func<string, object> entry = pack => model.Items.Cast<object>().First(x => (string)x.GetType().GetField("File").GetValue(x) == pack);
+        Check("the window lists them, a line for each file, and shows the one that is set", model.Items.Count == files && files > 13 && model.SelectedItem == entry("Qwen4-35B-A3B-NVFP4.basalt") && string.Join(",", kv.Items.Cast<string>()) == "int8,nvfp4" && kv.Text == "int8"
+            && f("context").Text == "262144" && Wrong(w) == null, model.SelectedItem + " / files " + model.Items.Count + " / kv " + string.Join(",", kv.Items.Cast<string>()));
+        string[] names = model.Items.Cast<object>().Select(x => x.ToString()).ToArray();
+        Check("no two lines read the same, and each has room in the box", names.Distinct().Count() == names.Length && names.All(x => TextRenderer.MeasureText(x, model.Font).Width + 20 <= model.Width), string.Join(" | ", names));
+        Shot(w, 1f, "window-list-100.png");
+        f("context").Text = "8192"; model.SelectedItem = entry("Gemma-4-12B-it-F8.basalt");
+        Check("picking a model sets its file and recommended options", chosen(w) == "jesdga/Gemma-4-Basalt/Gemma-4-12B-it-F8.basalt" && kv.Text == "fp8" && f("context").Text == "131072" && f("vision").Text == "off"
+            && f("port").Text == "11434" && f("other").Text == "--ple-io direct" && Wrong(w) == null, chosen(w) + " " + kv.Text + " " + f("context").Text + " " + f("vision").Text);
+        Check("nothing is saved by picking", new Settings(r).ModelRepo == "jesdga/Qwen4-35B-A3B-Basalt" && !File.Exists(P(r, "basalt-args.txt")) || Text(P(r, "basalt-args.txt")).Contains("int8"), Text(P(r, "basalt-args.txt")));
+        model.SelectedItem = entry("Qwen4-35B-A3B-NVFP4.basalt");
+        Check("back to the first model: the options it had, also the one that was typed", kv.Text == "int8" && f("vision").Text == "dynamic" && f("context").Text == "8192", kv.Text + " " + f("vision").Text + " " + f("context").Text);
+        var note = f("fileNote"); Func<int, string> wait = ms => { var until = DateTime.Now.AddMilliseconds(ms); while (note.Text == "" && DateTime.Now < until) { Application.DoEvents(); System.Threading.Thread.Sleep(50); } return note.Text; };
+        string size = wait(20000); Check("REAL Hugging Face: the size of a file that is not there yet", size == "32.0 GB to download.", size);
+        File.WriteAllText(P(r, "models", "Qwen4-35B-A3B-MXFP8.basalt"), new string('x', 2000)); f("context").Text = "65536"; model.SelectedItem = entry("Qwen4-35B-A3B-MXFP8.basalt");
+        Check("another file of the same model keeps the options, and one that is in the folder is said to be there", f("context").Text == "65536" && kv.Text == "int8" && note.Text == "In the folder already, 0.0 GB.", f("context").Text + " " + note.Text);
+        w.Store(); s2 = new Settings(r);
+        Check("OK saves the picked file and the options", s2.ModelFile == "Qwen4-35B-A3B-MXFP8.basalt" && s2.ModelRepo == "jesdga/Qwen4-35B-A3B-Basalt" && Text(P(r, "basalt-args.txt")).Contains("--kv int8 --max-context 65536"), s2.ModelFile + " | " + Text(P(r, "basalt-args.txt")).Trim());
+        w.Dispose();
+        s.ModelRepo = "own/repo"; s.ModelFile = "pack.basalt"; w = new SettingsWindow(r, s, server, false, () => false); f = n => Get<Control>(w, n); model = (ComboBox)f("model"); kv = (ComboBox)f("kv");
+        Check("a model from the models window that is not in Basalt's list is shown by its file name and repository, takes any KV kind, and stays set", model.Items.Count == files + 1 && model.Text == "pack  ·  own/repo" && kv.Items.Count == 6 && Wrong(w) == null, model.Text);
+        f("context").Text = "5000"; f("vision").Text = "off"; object ours = model.SelectedItem; entry = pack => model.Items.Cast<object>().First(x => (string)x.GetType().GetField("File").GetValue(x) == pack);
+        model.SelectedItem = entry("Gemma-4-12B-it-F8.basalt"); bool other = f("context").Text == "131072"; model.SelectedItem = ours;
+        Check("        and gets its own options back after a look at another model", other && f("context").Text == "5000" && f("vision").Text == "off", f("context").Text + " " + f("vision").Text);
+        w.Store(); Check("        and is saved as it was", new Settings(r).ModelRepo == "own/repo" && new Settings(r).ModelFile == "pack.basalt", new Settings(r).ModelFile);
+        w.Dispose();
+
+        // ---- no Basalt in the folder yet: the newest release's list ----
+        r = Root("w4"); s = new Settings(r); server = new Server(r, s); w = new SettingsWindow(r, s, server, true, () => false); f = n => Get<Control>(w, n); model = (ComboBox)f("model");
+        for (int i = 0; i < 40; i++) { Application.DoEvents(); System.Threading.Thread.Sleep(50); }
+        var part = new SettingsWindow(P(W, "w3"), new Settings(P(W, "w3")) { ModelRepo = "jesdga/Qwen4-35B-A3B-Basalt", ModelFile = "Qwen4-35B-A3B-OLD.basalt" }, server, false, () => false); Get<TextBox>(part, "context").Text = "7000";
+        var parts = Get<ComboBox>(part, "model"); parts.SelectedItem = parts.Items.Cast<object>().First(x => x.ToString() == "Qwen4 35B A3B  ·  NVFP4");
+        Check("from a file that the list has no more to another of the same model: the options stay", Get<TextBox>(part, "context").Text == "7000", Get<TextBox>(part, "context").Text); part.Dispose();
+        Check("GitHub cannot be reached: the model that is set is the only one", model.Items.Count == 1 && model.Text == "Qwen4-35B-A3B-NVFP4" && Wrong(w) == null, model.Items.Count);
+        w.Dispose();
+        Updater.Releases = realReleases;
+        w = new SettingsWindow(r, s, server, true, () => false); f = n => Get<Control>(w, n); model = (ComboBox)f("model");
+        var end = DateTime.Now.AddSeconds(25); while (model.Items.Count == 1 && DateTime.Now < end) { Application.DoEvents(); System.Threading.Thread.Sleep(50); }
+        Check("REAL GitHub: the list of the newest release arrives and the model that is set is shown", model.Items.Count > 13 && model.Text.StartsWith("Qwen4 35B A3B"), model.Items.Count + " / " + model.SelectedItem);
+        w.Dispose();
+        Dictionary<string, long> sizes = ModelPack.Sizes("jesdga/Qwen4-35B-A3B-Basalt");
+        Check("REAL Hugging Face: the repository's files with their sizes", sizes.Count >= 2 && sizes["qwen4-35b-a3b-nvfp4.basalt"] == 34384266513L, sizes.Count);
+
+        // ---- language and theme ----
+        r = Root("l1"); File.WriteAllText(P(r, "settings.json"), "{\"language\": \"el\", \"theme\": \"dark\", \"overlay\": {\"lines\": 1}}"); s = new Settings(r);
+        Check("language and theme are read from settings.json", s.Language == "el" && s.Theme == "dark" && !s.TwoLines, s.Language + " " + s.Theme);
+        s.Save(); Check("and written to it", Text(P(r, "settings.json")).Contains("\"language\": \"el\",") && Text(P(r, "settings.json")).Contains("\"theme\": \"dark\",") && new Settings(r).Theme == "dark", "");
+        File.WriteAllText(P(r, "settings.json"), "{\"language\": \"xx\", \"theme\": 5}"); s = new Settings(r);
+        Check("a value that makes no sense, or none: as Windows is set", s.Language == "system" && s.Theme == "system" && new Settings(Root("l2")).Language == "system", s.Language + " " + s.Theme);
+        Lang.Use("el");
+        Check("Greek: a text, a text with a number in it, and one that has no translation", Lang.T("Start") == "Εκκίνηση" && Lang.T("Loading model {0}%", 40) == "Φόρτωση μοντέλου 40%" && Lang.T("no such text {0}", 1) == "no such text 1", Lang.T("Loading model {0}%", 40));
+        Lang.Use("en"); Check("English", Lang.T("Start") == "Start" && Lang.T("Loading model {0}%", 40) == "Loading model 40%", "");
+        Lang.Use("system"); Console.WriteLine("        Windows shows " + System.Globalization.CultureInfo.CurrentUICulture.Name + ", so \"system\" gives: " + Lang.T("Start"));
+        foreach (string lang in new[] { "en", "el" })
+        {
+            Lang.Use(lang); var tight = new List<string>(); int seen = 0;
+            foreach (bool first in new[] { true, false })
+            {
+                r = P(W, "w3"); s = new Settings(r); s.Language = lang; server = new Server(r, s); w = new SettingsWindow(r, s, server, first, () => false);
+                typeof(SettingsWindow).GetMethod("Arrange", F).Invoke(w, new object[] { 1f });
+                foreach (Control c in w.Controls)
+                {
+                    if (!(c is Label || c is Button || c is CheckBox) || c.Text == "") continue;
+                    seen++; int extra = c is Button ? 14 : c is CheckBox ? 20 : 0; Size one = TextRenderer.MeasureText(c.Text, c.Font);
+                    if (one.Width + extra <= c.Width) continue;
+                    Size wrapped = TextRenderer.MeasureText(c.Text, c.Font, new Size(c.Width, 0), TextFormatFlags.WordBreak);
+                    if (c is Label && wrapped.Height <= c.Height && wrapped.Width <= c.Width) continue;
+                    tight.Add("\"" + c.Text.Substring(0, Math.Min(34, c.Text.Length)) + "\" needs " + (one.Width + extra) + " of " + c.Width + (c is Label ? ", wrapped " + wrapped.Height + " of " + c.Height : ""));
+                }
+                if (!first)
+                {
+                    f = n => Get<Control>(w, n); var lg = (ComboBox)f("language"); var th = (ComboBox)f("theme");
+                    Check(lang + ": the window shows the language and theme that are set, and OK saves a change", lg.SelectedIndex == (lang == "en" ? 1 : 2) && th.SelectedIndex == 0 && (string)th.Items[2] == (lang == "en" ? "Dark" : "Σκούρο") && Wrong(w) == null, lg.SelectedIndex + " " + th.SelectedIndex);
+                    th.SelectedIndex = 2; lg.SelectedIndex = 0; w.Store(); s2 = new Settings(r); Check("        saved", s2.Theme == "dark" && s2.Language == "system", s2.Theme + " " + s2.Language);
+                    th.SelectedIndex = 0; w.Store();
+                    if (lang == "el") { f("port").Text = "0"; Check("        a wrong entry is refused in Greek", Wrong(w) == "Η θύρα είναι αριθμός από 1 έως 65535.", Wrong(w)); }
+                }
+                w.Dispose();
+            }
+            Check(lang + ": all " + seen + " labels, boxes and buttons of the window have room for their text", tight.Count == 0, string.Join(" | ", tight));
+        }
+        Lang.Use("en");
+
+        // ---- Basalt as a Windows service: the real class, on a PC that has no such service ----
+        r = Root("v1"); var real0 = new Service(r);
+        bool installed = real0.Elsewhere != null || real0.Here;     // the service of a Basalt that is in use here: it is left alone
+        if (installed) Console.WriteLine("skip  Basalt is installed as a service on this PC, so the service is not tried");
+        else Check("no service on this PC: not here, not elsewhere, not running", !real0.Here && real0.Elsewhere == null && !real0.Running, real0.Elsewhere);
+        var tick = System.Diagnostics.Stopwatch.StartNew(); string cannot = installed ? "" : real0.Start(); if (!installed) real0.Stop();
+        if (!installed) Check("starting and stopping it says why not, at once", cannot == "Windows does not let this account start or stop the Basalt service." && tick.ElapsedMilliseconds < 2000, cannot + " " + tick.ElapsedMilliseconds + " ms");
+        File.WriteAllText(P(r, "basalt.log"), "12:00:01 first\r\n12:00:02 [server] last words\r\n\r\n");
+        Check("the last line of Basalt's log, without its time", real0.LastLine == "[server] last words" && new Service(Root("v0")).LastLine == "", real0.LastLine);
+        Check("who may start and stop it: Windows' usual list and the one user", Service.Access("S-1-5-21-1-2-3-1001").EndsWith("(A;;CCLCSWLOCRRC;;;SU)(A;;CCLCSWRPWPLOCRRC;;;S-1-5-21-1-2-3-1001)") && Service.Access("x").StartsWith("D:(A;;CCLCSWRPWPDTLOCRRC;;;SY)(A;;CCDCLCSWRPWPDTLOCRSDRCWDWO;;;BA)"), "");
+
+        // ---- the tray's side of it, with a stand-in for the service ----
+        r = Root("v2"); s = new Settings(r); var fake = new Fake(r); var sv2 = new Server(r, s, fake); sv2.SaveArgs("--port 18777"); var gone = new List<string>(); sv2.Exited += l => gone.Add(l);
+        Check("installed as a service: said so, not running yet", sv2.AsService && !sv2.Running, "");
+        Check("        start: Basalt has to be installed first, and the service is not asked", sv2.Start() == "Basalt is not installed." && fake.starts == 0, fake.starts);
+        Directory.CreateDirectory(P(r, "current", "bin")); File.Copy(P(Environment.GetEnvironmentVariable("BASALT_TEST_FILES"), "basalt.exe"), P(r, "current", "bin", "basalt.exe"));
+        Check("        and the model has to be there", sv2.Start().StartsWith("The model ") && fake.starts == 0, "");
+        Directory.CreateDirectory(P(r, "models")); File.WriteAllText(P(r, "models", s.ModelFile), "x");
+        fake.problem = "The Basalt service did not start. (stand-in)";
+        Check("        a service that does not start: its reason is passed on", sv2.Start() == fake.problem && fake.starts == 1 && !sv2.Running, "");
+        fake.problem = null; string started = sv2.Start();
+        Check("        start goes to the service, and no process of the tray's own is made", started == null && fake.starts == 2 && sv2.Running && System.Diagnostics.Process.GetProcessesByName("basalt").All(p => { try { return !p.MainModule.FileName.StartsWith(r); } catch { return true; } }), started);
+        sv2.Watch(); sv2.Leave(); sv2.Refresh();
+        Check("        the tray exits: the service goes on", sv2.Running && fake.stops == 0, fake.stops);
+        fake.state = 1; sv2.Refresh(); sv2.Watch(); sv2.Refresh(); sv2.Watch();
+        Check("        the service goes away by itself: said once, with Basalt's last line", gone.Count == 1 && gone[0] == "last words" && !sv2.Running, string.Join("|", gone));
+        fake.state = 4; sv2.Refresh(); sv2.Watch();
+        Check("        Windows starts it again: seen as running", sv2.Running && gone.Count == 1, "");
+        sv2.Stop(); sv2.Watch();
+        Check("        stop goes to the service, and is not taken for a crash", fake.stops == 1 && !sv2.Running && gone.Count == 1, fake.stops + " " + gone.Count);
+        fake.here = false; sv2.Refresh();
+        Check("the service removed: not a service any more, nothing running", !sv2.AsService && !sv2.Running, "");
+        string own = sv2.Start(); System.Threading.Thread.Sleep(800); bool ran = sv2.Running; int asked = fake.starts;
+        sv2.Watch(); sv2.Leave(); System.Threading.Thread.Sleep(300);
+        Check("        start then makes the tray's own server, which ends with the tray", own == null && ran && asked == 2 && !sv2.Running && Text(P(r, "basalt.log")).Contains("stand-in started"), own + " " + ran + " | " + Text(P(r, "basalt.log")).Trim());
+        Console.WriteLine(bad + " failed"); return bad;
+    }
+}
+class Fake : Service
+{
+    public bool here = true; public int state = 1, starts, stops; public string problem;
+    public Fake(string root) : base(root) { }
+    public override bool Here { get { return here; } }
+    protected override int State { get { return here ? state : 0; } }
+    public override string Start() { starts++; if (problem == null) state = 4; return problem; }
+    public override void Stop() { stops++; state = 1; }
+    public override string LastLine { get { return "last words"; } }
+}

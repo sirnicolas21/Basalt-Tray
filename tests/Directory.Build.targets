@@ -1,0 +1,8 @@
+<Project>
+  <ItemGroup>
+    <Compile Include="$(Src)**\*.cs" Exclude="$(Src)Program.cs;$(Src)bin\**;$(Src)obj\**;$(Src)tests\**" LinkBase="Tray" />
+    <EmbeddedResource Include="$(Src)Drawing\BasaltTray.ico" LogicalName="BasaltTray.ico" />
+    <!-- Core asks the real GitHub and Hugging Face for their lists, and the pictures show real sizes. -->
+    <Compile Include="$(MSBuildThisFileDirectory)Alone.cs" Condition="'$(MSBuildProjectName)' != 'Core' and '$(MSBuildProjectName)' != 'Pictures'" />
+  </ItemGroup>
+</Project>

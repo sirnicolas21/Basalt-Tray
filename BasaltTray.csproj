@@ -1,0 +1,63 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- BasaltTray: a Windows Forms tray program for .NET 11, made with Visual Studio 2026.
+       It keeps to this folder. To have a Release build put BasaltTray.exe into your Basalt folder, and Debug work on
+       that folder, name it in BasaltTray.csproj.user beside this file, which git leaves out. README.md shows how. -->
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net11.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <SelfContained>false</SelfContained>
+    <!-- Also runs on a later .NET when 11 is not on the PC. -->
+    <RollForward>Major</RollForward>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <!-- The tests are programs of their own. -->
+    <DefaultItemExcludes>$(DefaultItemExcludes);tests\**</DefaultItemExcludes>
+  </PropertyGroup>
+
+  <PropertyGroup>
+    <AssemblyName>BasaltTray</AssemblyName>
+    <RootNamespace>BasaltTray</RootNamespace>
+    <AssemblyTitle>Basalt Tray</AssemblyTitle>
+    <Product>Basalt Tray</Product>
+    <Authors>Andriopoulos Nikolaos</Authors>
+    <Company>Andriopoulos Nikolaos</Company>
+    <Copyright>Copyright (c) 2026 Andriopoulos Nikolaos and BasaltTray contributors</Copyright>
+    <Version>0.0.0.1</Version>
+    <ApplicationIcon>Drawing\BasaltTray.ico</ApplicationIcon>
+    <!-- This program's own repository. The About window links to it, unless this is empty. -->
+    <RepositoryUrl>https://github.com/sirnicolas21/Basalt-Tray</RepositoryUrl>
+  </PropertyGroup>
+
+  <PropertyGroup>
+    <!-- One file, which uses the .NET that is installed on the PC. -->
+    <PublishSingleFile>true</PublishSingleFile>
+    <DebugType Condition="'$(Configuration)' == 'Release'">none</DebugType>
+  </PropertyGroup>
+
+  <!-- The same icon for the windows. -->
+  <ItemGroup>
+    <EmbeddedResource Include="Drawing\BasaltTray.ico" LogicalName="BasaltTray.ico" />
+  </ItemGroup>
+
+  <!-- A debug build is told where the Basalt folder is, so that F5 runs on it and not on bin\. -->
+  <ItemGroup Condition="'$(Configuration)' == 'Debug' and '$(BasaltFolder)' != ''">
+    <AssemblyMetadata Include="BasaltFolder" Value="$(BasaltFolder)" />
+  </ItemGroup>
+
+  <!-- Release: after the build, make the single file. NoBuild keeps the inner run from coming back here. -->
+  <Target Name="MakeSingleFile" AfterTargets="Build" Condition="'$(Configuration)' == 'Release' and '$(NoBuild)' != 'true'">
+    <MSBuild Projects="$(MSBuildProjectFullPath)" Targets="Publish" Properties="NoBuild=true" />
+  </Target>
+
+  <!-- Only this one file is copied, and nothing in the Basalt folder is deleted. It fails while the tray or the service runs. -->
+  <Target Name="PutToUse" AfterTargets="Publish" Condition="'$(Configuration)' == 'Release' and '$(BasaltFolder)' != ''">
+    <Copy SourceFiles="$(PublishDir)$(AssemblyName).exe" DestinationFolder="$(BasaltFolder)" Retries="0" ContinueOnError="true" />
+    <Error Condition="'$(MSBuildLastTaskResult)' == 'false'" Text="$(AssemblyName).exe in $(BasaltFolder) could not be replaced. Exit BasaltTray from its tray menu, and stop the Basalt service if it is installed, then build again." />
+    <Message Importance="high" Text="$(AssemblyName).exe $(Version) is now in $(BasaltFolder)" />
+  </Target>
+
+</Project>

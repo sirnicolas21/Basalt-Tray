@@ -1,0 +1,242 @@
+using System; using System.Collections.Generic; using System.Diagnostics; using System.Drawing; using System.Drawing.Imaging; using System.IO; using System.Linq; using System.Net.Http; using System.Reflection; using System.Text.Json; using System.Threading.Tasks; using System.Windows.Forms;
+// Quick ask against the stand-ins of StandIns\fakeask.py. test.exe <empty folder> <en|el> <dark|light> <port> [keys: also the selection of a window of its own, through the real clipboard and keyboard]
+static class T
+{
+    const BindingFlags F = BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Public | BindingFlags.Static;
+    static X Get<X>(object o, string f) { return (X)o.GetType().GetField(f, F).GetValue(o); }
+    static object Call(object o, string m, params object[] a) { return o.GetType().GetMethod(m, F).Invoke(o, a); }
+    [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool PrintWindow(IntPtr h, IntPtr dc, uint flags);
+    [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool PostMessage(IntPtr h, int m, IntPtr w, IntPtr l);
+    struct LastInput { public int Size; public uint Time; }
+    [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool GetLastInputInfo(ref LastInput i);
+    static int bad;
+    static void Check(string what, bool ok, object seen = null) { if (!ok) bad++; Console.WriteLine((ok ? "ok    " : "FAIL  ") + what + (seen == null ? "" : "  [" + seen + "]")); }
+    static bool Until(int ms, Func<bool> done) { if (!where.StartsWith("shot")) where = "pump"; var c = Stopwatch.StartNew(); while (c.ElapsedMilliseconds < ms) { Application.DoEvents(); if (done()) return true; System.Threading.Thread.Sleep(10); } return done(); }
+    static readonly HttpClient http = new HttpClient(new SocketsHttpHandler { UseProxy = false });
+    static string at, pics;
+    static string Web(string p) { return Task.Run(() => http.GetStringAsync(at + p)).Result; }
+    static JsonElement Seen() { return JsonDocument.Parse(Web("/seen")).RootElement; }
+    static uint mainId; static string where = "";
+    static void Shot(Control c, string name) { string how = Environment.GetEnvironmentVariable("TKSHOT") ?? "none"; if (how == "none") return; where = "shot pump"; Until(350, () => false); where = "shot draw"; using (var b = new Bitmap(c.Width, c.Height)) { using (var g = Graphics.FromImage(b)) { if (how == "draw") c.DrawToBitmap(b, new Rectangle(0, 0, c.Width, c.Height)); else { IntPtr dc = g.GetHdc(); PrintWindow(c.Handle, dc, how == "print0" ? 0u : 2u); g.ReleaseHdc(dc); } } where = "shot save"; b.Save(pics + name + ".png", ImageFormat.Png); } where = "after " + name; }
+    static string Status(AskWindow w) { return Get<Label>(w, "status").Text; }
+    static bool Rest(AskWindow w) { var c = Stopwatch.StartNew(); bool ok = Until(15000, () => w.GetType().GetField("now", F).GetValue(w) == null); if (!ok) { var r = w.GetType().GetField("now", F).GetValue(w); Console.WriteLine("note  not at rest: " + Status(w) + ", stop " + Get<System.Threading.CancellationTokenSource>(r, "Stop").IsCancellationRequested + ", text " + Get<System.Text.StringBuilder>(r, "Text").Length + ", pool " + System.Threading.ThreadPool.ThreadCount + "/" + System.Threading.ThreadPool.PendingWorkItemCount + ", ctx " + System.Threading.SynchronizationContext.Current); } return ok; }
+    static void Ask(AskWindow w, string t) { Get<TextBox>(w, "input").Text = t; Call(w, "Typed"); }
+    static bool Click(Control w, string text) { var b = w.Controls.OfType<Button>().First(x => x.Text == Lang.T(text)); if (!b.Enabled || !b.Visible) return false; b.PerformClick(); return true; }
+
+    [STAThread] static int Main(string[] a)
+    {
+        string folder = a[0].TrimEnd('\\') + "\\"; at = "http://127.0.0.1:" + a[3]; pics = folder + "pics\\"; Directory.CreateDirectory(pics);
+        Application.SetHighDpiMode(HighDpiMode.PerMonitorV2); Application.EnableVisualStyles();
+        Application.ThreadException += (s, e) => { bad++; Console.WriteLine("FAIL  on the window's thread: " + e.Exception); };
+        var guard = new System.Threading.Thread(() => { System.Threading.Thread.Sleep(int.Parse(Environment.GetEnvironmentVariable("TKLIMIT") ?? "55000")); Console.WriteLine("STUCK at " + where + ", main thread: " + string.Join(" ", Process.GetCurrentProcess().Threads.Cast<ProcessThread>().OrderBy(x => x.StartTime).Take(1).Select(x => x.ThreadState + " " + (x.ThreadState == System.Diagnostics.ThreadState.Wait ? x.WaitReason.ToString() : "") + " cpu " + x.TotalProcessorTime.TotalSeconds.ToString("0.0")))); foreach (var kv in Counter.Seen.OrderByDescending(k => k.Value).Take(8)) Console.WriteLine("   " + kv.Value + " x " + kv.Key); Environment.Exit(3); }) { IsBackground = true, Name = "watchdog" }; guard.Start();
+        mainId = Stack.GetCurrentThreadId(); Application.AddMessageFilter(new Counter());
+        Lang.Use(a[1]); Application.SetColorMode(a[2] == "dark" ? SystemColorMode.Dark : SystemColorMode.Classic);
+        using var root = new Form(); var made = root.Handle;
+        Web("/reset");
+
+        // ---- shortcuts ----
+        Check("shortcuts are read in any order and case, and kept in one form", Hotkey.Normal("alt + ctrl+q") == "Ctrl+Alt+Q" && Hotkey.Normal("win+f12") == "Win+F12" && Hotkey.Normal("Ctrl+Space") == "Ctrl+Space" && Hotkey.Normal("ctrl+7") == "Ctrl+7");
+        Check("what is no shortcut, or would take a letter from the keyboard, is none", new[] { "", "Q", "Shift+Q", "Ctrl", "Ctrl+Q+W", "Ctrl+Ctrl+Q", "Ctrl+F25", "Ctrl+", "Ctrl+Enter" }.All(k => Hotkey.Normal(k) == null));
+        Check("a pressed combination gives the same", Hotkey.From(new KeyEventArgs(Keys.Control | Keys.Alt | Keys.D7)) == "Ctrl+Alt+7" && Hotkey.From(new KeyEventArgs(Keys.Control | Keys.ControlKey)) == null && Hotkey.From(new KeyEventArgs(Keys.Q)) == null);
+        int got = -1; string mine = "Ctrl+Alt+Shift+F" + (13 + int.Parse(a[3]) % 10);
+        using (var h1 = new Hotkey(i => got = i)) using (var h2 = new Hotkey(i => { }))
+        {
+            var free = h1.Use(new[] { "", mine }); var held = h2.Use(new[] { mine });
+            PostMessage(h1.Handle, 0x0312, new IntPtr(2), IntPtr.Zero);
+            Check("a shortcut that another one holds is named as taken", free.Count == 0 && held.Count == 1);
+            Check("a press names the bot, also with a bot before it that has none", Until(1000, () => got == 1), got);
+            h1.Use(new string[0]); Check("and it is free again once it was given back", h2.Use(new[] { mine }).Count == 0);
+        }
+
+        // ---- settings ----
+        var s = new Settings(folder);
+        Check("first settings: an assistant with the bank BasaltTray and a translator with its own, and no memory server", s.Bots.Count == 2 && s.Bots[0].Bank == "BasaltTray" && s.Bots[0].Remember && s.Bots[1].AtOnce && !s.Bots[1].Remember && s.Memory == null);
+        var custom = new Settings.Bot { Name = "Μεταφραστής \"x\"", Hotkey = "Ctrl+Alt+F20", Instructions = "Line one\nline \"two\" \\", Bank = "my bank/ü", Also = new[] { "second-bank", "slow::one" }, AtOnce = true };
+        s.Memory = new Settings.Remote("Hindsight", at, "mind-key"); s.Bots = new List<Settings.Bot> { s.Bots[0], custom }; s.Save();
+        string file = File.ReadAllText(folder + "settings.json"); var back = new Settings(folder); var c1 = back.Bots[1];
+        Check("bots and server come back as they were saved", c1.Name == custom.Name && c1.Hotkey == custom.Hotkey && c1.Instructions == custom.Instructions && c1.Bank == custom.Bank && c1.Also.SequenceEqual(custom.Also) && c1.AtOnce && !c1.Remember && back.Memory.Address == at && back.Memory.Key == "mind-key");
+        Check("the key is not readable in the file", !file.Contains("mind-key"));
+        Check("a typed address without a port is Hindsight's 8888, and Basalt's stays 11434", Settings.Address("nas", 8888) == "http://nas:8888" && Settings.Address("nas") == "http://nas:11434");
+        File.WriteAllText(folder + "settings.json", "{\"ask\": {\"memory\": {\"address\": \"" + at + "\", \"key\": \"typed-in\"}, \"bots\": [5, {\"name\": \"\"}, {\"name\": \"A\", \"bank\": 7, \"hotkey\": \"zz\", \"also\": [1, \"ok\"]}]}}");
+        var odd = new Settings(folder);
+        Check("a file with odd values gives what can be used, and a typed key is put away", odd.Bots.Count == 1 && odd.Bots[0].Bank == "" && odd.Bots[0].Hotkey == "" && odd.Bots[0].Also.Single() == "ok" && odd.Memory.Key == "typed-in" && !File.ReadAllText(folder + "settings.json").Contains("typed-in"));
+        File.Delete(folder + "settings.json"); File.WriteAllText(folder + "settings.json", "{\"theme\": \"dark\"}");
+        Check("a file from before has the first bots", new Settings(folder).Bots.Count == 2 && new Settings(folder).Search == "");
+        File.WriteAllText(folder + "settings.json", "{\"ask\": {\"search\": {\"address\": \"searx:8080\"}, \"bots\": [{\"name\": \"A\"}, {\"name\": \"T\", \"atOnce\": true}, {\"name\": \"B\", \"web\": false}]}}"); var older = new Settings(folder); older.Save(); older = new Settings(folder);
+        Check("bots from before the web search may use it, except those with one job", older.Search == "http://searx:8080" && string.Join(",", older.Bots.Select(b => b.Web)) == "True,False,False", string.Join(",", older.Bots.Select(b => b.Web)));
+        File.Delete(folder + "settings.json"); File.WriteAllText(folder + "settings.json", "{\"theme\": \"dark\"}");
+
+        // ---- the window ----
+        var bot = new Settings.Bot { Name = "Assistant", Bank = "BasaltTray", Also = new[] { "second-bank" }, Remember = true };
+        var tr = new Settings.Bot { Name = "Translator", Bank = "BasaltTray-Translator", AtOnce = true, Instructions = "You only translate." };
+        s = new Settings(folder); s.Memory = new Settings.Remote("Hindsight", at, "mind-key"); s.Bots = new List<Settings.Bot> { bot, tr };
+        var far = new Settings.Remote("Stand-in", at, "basalt-key"); s.Servers = new List<Settings.Remote> { far }; s.Following = at; File.WriteAllText(folder + "basalt-args.txt", "--port 18799");
+        var server = new Server(folder, s); server.Follow(far); server.Met(far);
+        string told = null;
+        Func<Settings.Bot, string, AskWindow> show = (b, t) => { var x = new AskWindow(s, server, b, t, IntPtr.Zero) { Failed = m => told = m }; x.Show(); Application.DoEvents(); return x; };
+        if (a.Length > 4 && a[4] == "small")
+        {
+            var d = show(bot, "Good morning"); Ask(d, "What?"); Rest(d); Call(d, "Arrange", 1f); Until(500, () => false); Shot(d, "small-ask"); Get<CheckBox>(d, "remember").Checked = false; d.Close();
+            var q = new BotsWindow(s, bot); q.Show(); Call(q, "Arrange", 1f); Until(900, () => false); Shot(q, "small-bots"); q.Close(); return 0;
+        }
+        if (a.Length > 4 && a[4] == "doc")
+        {
+            Web("/set?mode=doc"); bot.Also = new string[0]; var d = show(bot, "Η βιβλιοθήκη είναι ανοιχτή Δευτέρα έως Παρασκευή, 9:00 με 20:00."); Ask(d, "Can I still go there on Friday after work?"); Rest(d); Until(900, () => false);
+            var about = new AboutWindow("v0.11.0"); about.Show(); Call(about, "Arrange", 1f); Until(2600, () => false);
+            foreach (var form in new Form[] { d, about }) using (var b = new Bitmap(form.Width, form.Height)) { using (var g = Graphics.FromImage(b)) { IntPtr dc = g.GetHdc(); PrintWindow(form.Handle, dc, 2); g.ReleaseHdc(dc); } int e = (form.Width - form.ClientSize.Width) / 2; using (var c = b.Clone(new Rectangle(e, 0, b.Width - 2 * e, b.Height - e), b.PixelFormat)) c.Save(pics + (form == d ? "quick-ask.png" : "about.png"), ImageFormat.Png); }
+            Get<CheckBox>(d, "remember").Checked = false; d.Close(); return 0;
+        }
+        var w = show(bot, "Good morning, <b>crab</b>"); Shot(w, "1-open");
+        Ask(w, "What is my cat called?"); Check("an answer comes", Rest(w)); Shot(w, "2-answer");
+        var chat = Seen().GetProperty("chats")[0]; var msgs = chat.GetProperty("messages"); string sys = msgs[0].GetProperty("content").GetString(), usr = msgs[1].GetProperty("content").GetString();
+        Check("the whole answer is shown, with letters of two bytes and more", Get<string>(w, "last") == "Καλημέρα world \U0001F980\nline two" && Get<RichTextBox>(w, "answer").Text.Contains("Καλημέρα world"), Get<string>(w, "last"));
+        Check("the question goes with the selected text, marked as such, once", usr.StartsWith("What is my cat called?") && usr.Contains("<text>\nGood morning, <b>crab</b>\n</text>") && chat.GetProperty("stream").GetBoolean() && chat.GetProperty("model").GetString() == "stand-in");
+        Check("the memories go along, on one line each, and are counted", sys.Contains("- The user's cat is called Pixel.") && Get<List<string>>(w, "used").Count == 2 && Get<LinkLabel>(w, "facts").Visible);
+        var rec = Seen().GetProperty("recalls"); var types = rec.EnumerateArray().ToDictionary(r => r[0].GetString(), r => r[1].TryGetProperty("types", out _));
+        Check("its own bank is asked for all, another for observations only", types.Count == 2 && !types["BasaltTray"] && types["second-bank"]);
+        Check("a bank of its own that is not there yet is no trouble", Status(w) == "", Status(w));
+        Check("a typed question is ticked to be remembered", Get<CheckBox>(w, "remember").Checked);
+        Ask(w, "And then?"); Rest(w); msgs = Seen().GetProperty("chats")[1].GetProperty("messages");
+        Check("a second question has the conversation before it, and the text only once", msgs.GetArrayLength() == 4 && msgs[2].GetProperty("role").GetString() == "assistant" && msgs[3].GetProperty("content").GetString() == "And then?");
+        Check("nothing is kept while it goes on", Seen().GetProperty("keeps").GetArrayLength() == 0);
+        w.Close(); AskWindow.Settle(5000); var se = Seen(); var keep = se.GetProperty("keeps")[0]; var item = keep[1].GetProperty("items")[0]; string kept = item.GetProperty("content").GetString();
+        Check("when it closes, one conversation goes to the bank BasaltTray, which is made first", se.GetProperty("keeps").GetArrayLength() == 1 && keep[0].GetString() == "BasaltTray" && se.GetProperty("puts").GetArrayLength() == 1 && keep[1].GetProperty("async").GetBoolean() && kept.Contains("User: What is my cat called?") && kept.Contains("Assistant: Καλημέρα") && kept.Contains("User: And then?"));
+        w = show(bot, ""); Ask(w, "Again"); Rest(w); w.Close(); AskWindow.Settle(5000); se = Seen();
+        Check("a bank that is there is not made again, which would replace it", se.GetProperty("puts").GetArrayLength() == 1 && se.GetProperty("keeps").GetArrayLength() == 2);
+        w = show(bot, ""); Ask(w, "Secret"); Rest(w); Get<CheckBox>(w, "remember").Checked = false; Ask(w, "More"); Rest(w);
+        bool still = Get<CheckBox>(w, "remember").Checked; w.Close(); AskWindow.Settle(5000);
+        Check("unticked, nothing is kept, and the next question does not tick it again", !still && Seen().GetProperty("keeps").GetArrayLength() == 2);
+        w = show(bot, "Some text"); Click(w, "Fix spelling"); Rest(w); w.Close(); AskWindow.Settle(5000); se = Seen(); usr = se.GetProperty("chats").EnumerateArray().Last().GetProperty("messages")[1].GetProperty("content").GetString();
+        Check("a job's button sends its order with the text once, and is not remembered by itself", usr.StartsWith("Correct the spelling") && usr.Split("<text>").Length == 2 && se.GetProperty("keeps").GetArrayLength() == 2);
+
+        // ---- the text that a job was given ----
+        w = show(bot, ""); Get<TextBox>(w, "input").Text = "one two three"; Click(w, "Translate"); Rest(w); string talk = Get<RichTextBox>(w, "answer").Text; Shot(w, "9-job-typed");
+        Check("a job on a typed text shows the text between its name and the answer", talk.StartsWith(Lang.T("Translate") + "\none two three\nΚαλημέρα") && Get<string>(w, "last").StartsWith("Καλημέρα"), talk);
+        string longer = string.Join("\r\n", Enumerable.Range(1, 30).Select(i => "Line " + i + " of it.")); Get<TextBox>(w, "input").Text = longer; Click(w, "Explain"); Rest(w); Get<TextBox>(w, "input").Text = longer; Click(w, "Summarize"); Rest(w); var rich = Get<RichTextBox>(w, "answer"); talk = rich.Text; var folds = Get<System.Collections.IList>(w, "folds"); Shot(w, "10-job-long");
+        bool folded = folds.Count == 2 && talk.Contains("Line 5 of it.… " + Lang.T("Show all") + "\n") && !talk.Contains("Line 6 of it.");
+        object fold = folds[0]; int foldAt = Get<int>(fold, "At"), foldLong = Get<int>(fold, "Long"); rich.Select(foldAt + 4, 0); rich.ScrollToCaret(); Point there = rich.GetPositionFromCharIndex(foldAt + 5); there.Offset(1, 4); bool hit = Call(w, "At", there) == fold; Point beside = new Point(rich.ClientSize.Width - 3, there.Y); bool miss = Call(w, "At", beside) == null;
+        Call(w, "Unfold", fold); string after = rich.Text; object second = folds.Count == 1 ? folds[0] : null; bool whole = after.Contains("Line 30 of it.\nΚαλημέρα") && after.Substring(Get<int>(second, "At"), Get<int>(second, "Long")) == "… " + Lang.T("Show all"); Call(w, "Unfold", second); Shot(w, "11-job-unfolded");
+        Check("a long one shows its first lines, and all of it after a click on its end", folded && whole && folds.Count == 0 && !rich.Text.Contains(Lang.T("Show all")) && rich.Text.Split("Line 30 of it.").Length == 3, folded + " " + whole);
+        Check("        only the words themselves are what is clicked", hit && miss, hit + " " + miss);
+        Get<CheckBox>(w, "remember").Checked = true; int keeps = Seen().GetProperty("keeps").GetArrayLength(); w.Close(); AskWindow.Settle(5000); kept = Seen().GetProperty("keeps").EnumerateArray().Last()[1].GetProperty("items")[0].GetProperty("content").GetString();
+        Check("        and what is remembered has the text as well", Seen().GetProperty("keeps").GetArrayLength() == keeps + 1 && kept.Contains("User: " + Lang.T("Translate") + "\nText: one two three"), kept.Substring(0, Math.Min(80, kept.Length)));
+        w = show(bot, "Chosen text"); Click(w, "Translate"); Rest(w); Click(w, "Explain"); Rest(w); Check("a selected text is shown once for all its jobs", rich != null && Get<RichTextBox>(w, "answer").Text.Split("Chosen text").Length == 2); Get<CheckBox>(w, "remember").Checked = false; w.Close();
+        w = show(bot, ""); var tipsOf = Get<ToolTip>(w, "tips"); Check("every button says what it does", w.Controls.OfType<Button>().All(x => tipsOf.GetToolTip(x).Length > 10) && tipsOf.GetToolTip(w.Controls.OfType<Button>().First(x => x.Text == Lang.T("Fix spelling"))).StartsWith(Lang.T("Corrects spelling, grammar and punctuation. Language, meaning and tone stay as they are."))); w.Close();
+
+        // ---- the bot with one job ----
+        int before = Seen().GetProperty("chats").GetArrayLength();
+        w = show(tr, "Good night"); Rest(w); Shot(w, "3-translator"); se = Seen(); chat = se.GetProperty("chats").EnumerateArray().Last();
+        Check("a bot with one job does it at once, by its own instructions", se.GetProperty("chats").GetArrayLength() == before + 1 && chat.GetProperty("messages")[0].GetProperty("content").GetString().Contains("You only translate.") && chat.GetProperty("messages")[1].GetProperty("content").GetString() == "<text>\nGood night\n</text>");
+        Check("        without the other jobs' buttons, reading its own bank alone, and remembering nothing by itself", !w.Controls.OfType<Button>().Any(b => b.Visible && b.Text == Lang.T("Summarize")) && se.GetProperty("recalls").EnumerateArray().Last()[0].GetString() == "BasaltTray-Translator" && !Get<CheckBox>(w, "remember").Checked);
+        Ask(w, "Σήμερα"); Rest(w); Check("        and what is typed to it is a text to work on too", Seen().GetProperty("chats").EnumerateArray().Last().GetProperty("messages")[3].GetProperty("content").GetString() == "<text>\nΣήμερα\n</text>");
+        Get<ComboBox>(w, "who").SelectedIndex = 0; Check("another bot starts a new conversation", w.Bot == bot && Get<RichTextBox>(w, "answer").TextLength == 0 && Get<System.Collections.IList>(w, "turns").Count == 0); w.Close();
+
+        // ---- what goes wrong ----
+        Func<string, string, string> wrong = (mode, q) => { Web("/set?" + mode); var x = show(bot, ""); Ask(x, q); Rest(x); string r = Status(x) + "|" + Get<TextBox>(x, "input").Text; Get<CheckBox>(x, "remember").Checked = false; x.Close(); Web("/set?mode=ok&paused=0&late=0"); return r; };
+        string e1 = wrong("mode=err500", "q1"), e2 = wrong("mode=errline", "q2"), e3 = wrong("mode=breakoff", "q3"), e4 = wrong("mode=length", "q4"), e5 = wrong("paused=1", "q5");
+        Check("an error, an error inside the answer, and a pause are said, and the question is there to send again", e1 == Lang.T("Basalt answered with an error, {0}.", 500) + "|q1" && e2.Contains("out of room") && e2.EndsWith("|q2") && e5 == Lang.T("Basalt is paused. Lift the pause in the tray menu.") + "|q5", e1 + " ; " + e2 + " ; " + e5);
+        Check("an answer that breaks off, or is cut at its length, stays and is said to be so", e3 == Lang.T("The answer broke off.") + "|" && e4 == Lang.T("The answer was cut: it reached its longest length.") + "|", e3 + " ; " + e4);
+        var clock = Stopwatch.StartNew(); string e6 = wrong("late=12", "q6");
+        Check("memories that are too slow do not hold up the answer for more than their time, and it is said", e6 == Lang.T("Some memories came too late") + "|" && clock.ElapsedMilliseconds < 11000, clock.ElapsedMilliseconds + " ms, " + e6);
+        s.Memory = new Settings.Remote("Hindsight", at, "wrong"); string e7 = wrong("mode=ok", "q7"); s.Memory = new Settings.Remote("Hindsight", "http://127.0.0.1:18839", ""); clock.Restart(); string e8 = wrong("mode=ok", "q8");
+        Check("a wrong key for the memory, and no server there, are said, and the answer comes all the same", e7 == Lang.T("Hindsight does not accept the key") + "|" && e8 == Lang.T("Hindsight does not answer") + "|", e7 + " ; " + e8 + " " + clock.ElapsedMilliseconds + " ms");
+        s.Memory = null; int recalls = Seen().GetProperty("recalls").GetArrayLength(); w = show(bot, ""); bool can = Get<CheckBox>(w, "remember").Enabled; string hint = Status(w); Ask(w, "x"); Rest(w); w.Close();
+        Check("without a memory server it answers, asks none, and says how to get one", !can && hint == Lang.T("No memory yet: set up Hindsight under Servers…") && Seen().GetProperty("recalls").GetArrayLength() == recalls);
+        s.Memory = new Settings.Remote("Hindsight", at, "mind-key");
+        Web("/set?refusekeep=1"); w = show(bot, ""); Ask(w, "keep me"); Rest(w); w.Close(); Check("a conversation that the memory does not take is told", Until(5000, () => told == Lang.T("The conversation was not remembered: Hindsight did not take it."))); Web("/set?refusekeep=0");
+        Web("/set?mode=hang&loaded=0&loading=1"); w = show(bot, ""); Ask(w, "wait"); bool load = Until(5000, () => Status(w) == Lang.T("Loading model {0}%", 40)); Shot(w, "4-loading"); clock.Restart(); Click(w, "Stop"); Rest(w); string stopped = Status(w); long took = clock.ElapsedMilliseconds; w.Close();
+        Check("while the model loads it says how far, and Stop ends it at once", load && stopped == Lang.T("Stopped.") && took < 1000, stopped + " " + took + " ms");
+        w = show(bot, ""); Ask(w, "close me"); Until(1500, () => false); w.Close(); Check("closing the window ends the request at Basalt too", Until(4000, () => Seen().GetProperty("gone").GetInt32() >= 2), Seen().GetProperty("gone").GetInt32());
+        Web("/set?mode=think&loaded=1&loading=0"); w = show(bot, ""); Ask(w, "deep"); bool th = Until(3000, () => Status(w) == Lang.T("Thinking")); Rest(w); Check("a model that thinks first is said to, and its thoughts are not in the answer", th && !Get<string>(w, "last").Contains("hmm")); Get<CheckBox>(w, "remember").Checked = false; w.Close(); Web("/set?mode=ok");
+
+        // ---- searching the web ----
+        Func<System.Text.Json.JsonElement[]> chats = () => Seen().GetProperty("chats").EnumerateArray().ToArray(); Func<string, bool> has = x => chats().Last().TryGetProperty(x, out _);
+        w = show(bot, ""); bool offered = Get<CheckBox>(w, "web").Visible; Ask(w, "q"); Rest(w); Check("without a SearXNG server no search is offered, to the user or to the model", !offered && !has("tools")); Get<CheckBox>(w, "remember").Checked = false; w.Close();
+        s.Search = at; bot.Web = true; Web("/set?mode=search"); int first = chats().Length;
+        w = show(bot, ""); Check("with one, the bot that may search has it ticked", Get<CheckBox>(w, "web").Visible && Get<CheckBox>(w, "web").Checked); Ask(w, "When does the library close?"); bool ended = Rest(w); Shot(w, "6-search"); var two = chats().Skip(first).ToArray(); var ms = two[1].GetProperty("messages");
+        Check("the model searches with its own words, put together from pieces", ended && two.Length == 2 && Seen().GetProperty("searches").EnumerateArray().Single().GetString() == "library ώρες 0" && two[0].GetProperty("tool_choice").GetString() == "auto", two.Length);
+        string brought = ms[3].GetProperty("content").GetString();
+        Check("        and gets the results in the form that Basalt reads", ms.GetArrayLength() == 4 && ms[2].GetProperty("tool_calls")[0].GetProperty("id").GetString() == "call_7" && ms[3].GetProperty("role").GetString() == "tool" && ms[3].GetProperty("tool_call_id").GetString() == "call_7" && brought.StartsWith("Direct answer: 42\n\n1. Opening hours & more\nhttps://example.org/opening%20&%20hours\nOpen until 20:00."));
+        Check("        only pages that a browser opens, each once, eight at most, and none endless", !brought.Contains("file:") && !brought.Contains("javascript") && !brought.Contains("twice") && brought.Contains("\n8. ") && !brought.Contains("\n9. ") && brought.Length < 7000, brought.Length);
+        Check("the window says how many pages, and lists them", Get<LinkLabel>(w, "sites").Visible && Get<LinkLabel>(w, "sites").Text == Lang.T("{0} pages found", 8) && Get<ContextMenuStrip>(w, "pages").Items.Count == 8 && Get<ContextMenuStrip>(w, "pages").Items[0].Text == "Opening hours && more  (example.org)", Get<LinkLabel>(w, "sites").Text);
+        Check("every control has the font of the window's scale, also the links that appear later", w.Controls.Cast<Control>().Where(c => c.Visible && !(c is RichTextBox)).Select(c => Math.Round(c.Font.SizeInPoints / w.Font.SizeInPoints, 1)).All(x => x == 1 || x == 1.1), string.Join(" ", w.Controls.Cast<Control>().Select(c => c.GetType().Name + ":" + c.Font.Size)));
+        Check("the answer is what came after the search, and what was said before it still shows", Get<string>(w, "last").StartsWith("Καλημέρα") && Get<RichTextBox>(w, "answer").Text.Contains("Let me look.") && Status(w) == "", Get<string>(w, "last"));
+        Web("/set?mode=ok"); Ask(w, "And on Sunday?"); Rest(w); ms = chats().Last().GetProperty("messages"); bool again = ms.GetArrayLength() == 6 && ms[3].GetProperty("role").GetString() == "tool" && !Get<LinkLabel>(w, "sites").Visible;
+        Get<CheckBox>(w, "web").Checked = false; Ask(w, "And Monday?"); Rest(w); ms = chats().Last().GetProperty("messages");
+        Check("a further question has the earlier search with it. Unticked, there is no tool and no trace of one", again && !has("tools") && ms.EnumerateArray().All(x => x.GetProperty("role").GetString() != "tool") && ms.GetArrayLength() == 6);
+        Get<CheckBox>(w, "remember").Checked = false; w.Close();
+        w = show(bot, "Some text"); Click(w, "Summarize"); Rest(w); Check("a job on a text never searches", !has("tools")); Get<CheckBox>(w, "remember").Checked = false; w.Close();
+        w = show(tr, "Good night"); Rest(w); Check("nor does a bot that may not", !has("tools") && !Get<CheckBox>(w, "web").Checked); w.Close();
+        Func<string, string> search = mode => { Web("/set?" + mode); var x = show(bot, ""); Ask(x, "find"); Rest(x); string r = Status(x) + "|" + Get<string>(x, "last").Split('\n')[0]; Get<CheckBox>(x, "remember").Checked = false; x.Close(); Web("/set?mode=ok&searx=ok"); return r; };
+        first = chats().Length; string loop = search("mode=searchon"); two = chats().Skip(first).ToArray();
+        Check("a model that only searches is made to answer after four", two.Length == 5 && two[4].GetProperty("tool_choice").GetString() == "none" && loop == "|Καλημέρα world \U0001F980", two.Length + " " + loop);
+        string odds = search("mode=searchodd"); ms = chats().Last().GetProperty("messages"); int n0 = ms.GetArrayLength();
+        Check("odd calls are answered with what is wrong, and the good one among them is done", odds.StartsWith("|Καλ") && n0 == 6 && ms[3].GetProperty("content").GetString().Contains("query") && ms[4].GetProperty("content").GetString() == "There is no such tool." && ms[5].GetProperty("content").GetString().StartsWith("Direct"), odds);
+        string nojson = search("mode=search&searx=nojson"), limit = search("mode=search&searx=limit"), empty = search("mode=search&searx=empty"), engines = search("mode=search&searx=engines"), once = search("mode=searchon&searx=once"); s.Search = "http://127.0.0.1:18839"; string nobody = search("mode=search"); s.Search = at;
+        Check("a search that does not work is said, and the answer comes all the same", nojson.StartsWith(Lang.T("SearXNG does not give JSON: add json to the formats in its settings.yml") + "|Καλ") && limit.StartsWith(Lang.T("SearXNG says that there were too many searches") + "|Καλ") && engines.StartsWith(Lang.T("The search engines did not answer SearXNG") + "|Καλ") && once == "|Καλημέρα world \U0001F980" && nobody.StartsWith(Lang.T("SearXNG does not answer") + "|Καλ") && empty.StartsWith("|Καλ"), nojson + " ; " + limit + " ; " + nobody + " ; " + empty + " ; " + engines + " ; " + once);
+        Web("/set?mode=searchstill"); w = show(bot, ""); Ask(w, "still"); Rest(w); var lastOne = chats().Last();
+        Check("one that calls although it may not any more is told so, and what it said before is not taken for an answer", lastOne.GetProperty("messages")[0].GetProperty("content").GetString().Contains("cannot search any more") && Status(w) == Lang.T("Basalt gave no answer.") && Get<string>(w, "last") == "" && Get<TextBox>(w, "input").Text == "still" && !Get<LinkLabel>(w, "sites").Visible, Status(w)); w.Close(); Web("/set?mode=ok");
+        Web("/set?mode=search&searx=slow"); w = show(bot, ""); Ask(w, "slow"); bool says = Until(4000, () => Status(w) == Lang.T("Searching the web: {0}", "library ώρες 0")); Shot(w, "7-searching"); clock.Restart(); Click(w, "Stop"); Rest(w); took = clock.ElapsedMilliseconds;
+        Check("while it searches it says for what, and Stop does not wait for the search", says && took < 1000 && Get<string>(w, "last") == "" && Get<TextBox>(w, "input").Text == "slow" && Get<System.Collections.IList>(w, "turns").Count == 0, took + " ms, " + Status(w)); Get<CheckBox>(w, "remember").Checked = false; w.Close(); Web("/set?mode=ok&searx=ok");
+        int silent = Seen().GetProperty("searches").GetArrayLength(); string fine = WebSearch.Wrong(at); Web("/set?searx=nojson"); string off = WebSearch.Wrong(at); Web("/set?searx=ok");
+        Check("the test of the address searches for nothing, and knows a server without JSON", fine == null && off == Lang.T("SearXNG does not give JSON: add json to the formats in its settings.yml") && Seen().GetProperty("searches").GetArrayLength() == silent && WebSearch.Wrong("http://127.0.0.1:18839") == Lang.T("SearXNG does not answer"), fine + " ; " + off);
+
+        // ---- the bots window ----
+        s.Search = "";
+        File.WriteAllText(folder + "settings.json", "{}"); s.Bots = new List<Settings.Bot> { bot, tr };
+        var bw = new BotsWindow(s, tr); bw.Show(); Check("the bots window asks the server for its banks by itself", Until(5000, () => Get<List<Memory.Bank>>(bw, "known").Count >= 3), Get<Label>(bw, "result").Text);
+        Check("        and opens at the bot it was called for", Get<TextBox>(bw, "name").Text == "Translator" && Get<ComboBox>(bw, "bank").Text == "BasaltTray-Translator"); Shot(bw, "5-bots"); Check("        without its own bank among the ones it also reads", !Get<CheckedListBox>(bw, "also").Items.Contains("BasaltTray-Translator"));
+        Get<ComboBox>(bw, "bank").Text = "My words"; Get<ListBox>(bw, "list").SelectedIndex = 0; var al = Get<CheckedListBox>(bw, "also"); al.SetItemChecked(al.Items.IndexOf("second-bank"), true);
+        Click(bw, "Add"); Get<TextBox>(bw, "name").Text = "Coder"; Get<TextBox>(bw, "told").Text = "You write C#.\r\nBriefly."; Get<ComboBox>(bw, "bank").Text = "code"; Get<TextBox>(bw, "hotkey").Text = "Ctrl+Alt+F19"; Get<CheckBox>(bw, "web").Checked = false;
+        // ---- the page of the servers window with their servers, set up while the bots window is open ----
+        int asks = 0; var sv = new ServersWindow(s, server, 1) { Kept = () => { asks++; bw.Ask(); } }; sv.Show(); Until(300, () => false); var page = Get<HelpersPage>(sv, "helpers"); Shot(sv, "12-servers-page");
+        Check("the servers window opens at its second page, with what is set up in it", page.Visible && !Get<Button>(sv, "add").Visible && Get<Button>(sv, "close").Visible && Get<TextBox>(page, "address").Text == at && Get<TextBox>(page, "key").Text == "mind-key" && Get<TextBox>(page, "key").UseSystemPasswordChar);
+        Get<TextBox>(page, "search").Text = "a b"; page.Keep(false); bool refused = s.Search == "" && Get<Label>(page, "searchSays").Text == Lang.T("Give the address like 192.168.1.20:8888.") && asks == 0; Get<TextBox>(page, "search").Text = at.Substring(7); Click(page, "Test"); Until(5000, () => Get<Label>(page, "searchSays").Text == Lang.T("SearXNG is there and can be used.")); string sx = Get<Label>(page, "searchSays").Text;
+        Check("        a changed address is kept without an OK, and the bots window knows it at once", s.Search == at && new Settings(folder).Search == at && asks == 1 && Get<Label>(bw, "finder").Text == Lang.T("SearXNG on {0}", at), asks);
+        Get<TextBox>(page, "key").Text = "wrong"; Click(page, "Connect"); bool no1 = Until(5000, () => Get<Label>(page, "memorySays").Text == Lang.T("Hindsight does not accept the key")) && Until(5000, () => Get<Label>(bw, "result").Text == Lang.T("Hindsight does not accept the key"));
+        Get<TextBox>(page, "key").Text = "mind-key"; Click(page, "Connect"); bool yes1 = Until(5000, () => Get<Label>(page, "memorySays").Text.StartsWith(Lang.T("Connected. It has {0} memory banks.", 3).Substring(0, 9))) && Until(5000, () => Get<List<Memory.Bank>>(bw, "known").Count >= 3); Shot(sv, "13-servers-tried");
+        Check("        a wrong key is said in both, and the right one brings the banks back without losing what is typed about the bots", no1 && yes1 && Get<TextBox>(bw, "name").Text == "Coder" && Get<ComboBox>(bw, "bank").Text == "code", no1 + " " + yes1);
+        sv.Page = 0; bool firstPage = !page.Visible && Get<Button>(sv, "add").Visible; sv.Page = 1; Get<TextBox>(page, "address").Text = ""; sv.Close(); bool gone1 = s.Memory == null && new Settings(folder).Memory == null; s.Memory = new Settings.Remote("Hindsight", at, "mind-key"); s.Save(); bw.Ask(); Until(5000, () => Get<List<Memory.Bank>>(bw, "known").Count >= 3);
+        Check("        its tabs turn, and what was typed last is kept when the window closes, here that there is none", firstPage && gone1);
+        var home1 = Environment.GetEnvironmentVariable("USERPROFILE"); s.Memory = null; sv = new ServersWindow(s, server, 1); sv.Show(); Until(200, () => false); sv.Close(); Check("        an address that is only offered is not kept by itself", s.Memory == null); s.Memory = new Settings.Remote("Hindsight", at, "mind-key"); s.Save();
+        Shot(bw, "8-bots-search");
+        bool link = false; bw.Servers = () => link = true; typeof(LinkLabel).GetMethod("OnLinkClicked", F).Invoke(Get<LinkLabel>(bw, "servers"), new object[] { new LinkLabelLinkClickedEventArgs(null) }); Check("the bots window leads to that page", link);
+        Click(bw, "OK"); Check("the search server is tried and kept, one that cannot be is refused, and each bot has its own say", refused && sx == Lang.T("SearXNG is there and can be used.") && new Settings(folder).Search == at && string.Join(",", new Settings(folder).Bots.Select(b => b.Web)) == "True,False,False", sx + " " + new Settings(folder).Search); var n = new Settings(folder).Bots;
+        Check("banks can be renamed and bots added, each with a bank of its own", bw.Saved && n.Count == 3 && n[1].Bank == "My words" && n[0].Bank == "BasaltTray" && n[0].Also.Single() == "second-bank" && n[2].Name == "Coder" && n[2].Bank == "code" && n[2].Instructions == "You write C#.\nBriefly." && n[2].Hotkey == "Ctrl+Alt+F19", string.Join(",", n.Select(b => b.Name + "=" + b.Bank)));
+        bw = new BotsWindow(s, bot); bw.Show(); Click(bw, "Remove"); Click(bw, "Remove"); bool least = !Click(bw, "Remove"); bw.Close(); Check("the last bot cannot be removed, and Cancel changes nothing", least && s.Bots.Count == 3);
+        bw = new BotsWindow(s, bot); bw.Show(); Click(bw, "Add"); Get<TextBox>(bw, "name").Text = "assistant"; Settings.Bot dummy = null; var ar = new object[] { null }; Call(bw, "Take"); string dup = (string)bw.GetType().GetMethod("Wrong", F).Invoke(bw, ar); bw.Close(); Check("two bots cannot have one name", dup == Lang.T("Two bots are named {0}.", "Assistant"), dup);
+        var ab = new AboutWindow("v9.8.0"); ab.Show(); Until(1200, () => false); Shot(ab, "14-about"); var words = string.Join("|", ab.Controls.Cast<Control>().Select(c => c.Text)); var fall = Get<CombRain>(ab, "rain"); float[] one = (float[])Get<float[]>(fall, "at").Clone(); Until(300, () => false);
+        Check("the About window names the author, both versions and Basalt's home, and its comb moves", words.Contains("Andriopoulos Nikolaos") && words.Contains("Basalt v9.8.0") && AboutWindow.Basalt == "https://github.com/jesdga95/basalt" && Get<ToolTip>(ab, "tips").GetToolTip(Get<LinkLabel>(ab, "basalt")) == AboutWindow.Basalt && !one.SequenceEqual(Get<float[]>(fall, "at")), words);
+        Check("        square, with room for every text, and with the program's icon", fall.Width == fall.Height && ab.Icon.Width > 0 && ab.Controls.OfType<Label>().All(c => TextRenderer.MeasureText(c.Text, c.Font, new Size(c.Width, 0), TextFormatFlags.WordBreak).Height <= c.Height + 2), string.Join(" ", ab.Controls.OfType<Label>().Where(c => TextRenderer.MeasureText(c.Text, c.Font, new Size(c.Width, 0), TextFormatFlags.WordBreak).Height > c.Height + 2).Select(c => c.Text))); ab.Close();
+        string home = folder + "home"; Directory.CreateDirectory(home + "\\.hindsight"); File.WriteAllText(home + "\\.hindsight\\coding-agent.json", "{\"apiUrl\": \"http://10.0.0.9:8890\"}");
+        Check("Hindsight's own settings on this PC give the address to suggest", Memory.Suggested(home) == "http://10.0.0.9:8890" && Memory.Suggested(folder) == null);
+
+        // The keyboard and the clipboard are the user's: only while nobody is at the PC, and when what is copied can be put back.
+        var li = new LastInput { Size = 8 }; GetLastInputInfo(ref li); long idle = unchecked((uint)Environment.TickCount - li.Time); var held0 = Clipboard.GetDataObject(); var forms = held0 == null ? new string[0] : held0.GetFormats(false);
+        bool mayUse = idle > 60000 && forms.All(x => x == "Text" || x == "UnicodeText" || x == "System.String" || x == "Locale" || x == "OEMText");
+        if (a.Length > 4 && !mayUse) Console.WriteLine("skip  the PC is in use (idle " + idle / 1000 + " s, clipboard holds " + forms.Length + " formats), so the selection was not tried");
+        if (a.Length > 4 && mayUse)
+        {
+            var f = new Form { Text = "test of Quick ask", TopMost = true, Size = new Size(500, 200), StartPosition = FormStartPosition.CenterScreen }; var box = new TextBox { Dock = DockStyle.Fill, Multiline = true, Text = "one two three" }; f.Controls.Add(box); f.Show(); f.Activate(); box.Select(4, 3); Until(600, () => false);
+            if (Native.GetForegroundWindow() != f.Handle) Console.WriteLine("skip  the test's window did not get the keyboard, so the selection was not tried");
+            else
+            {
+                string was = Clipboard.GetText(); Clipboard.SetText("what was there");
+                var t = Selection.Copy(); Until(4000, () => t.IsCompleted); string left = Clipboard.GetText();
+                Check("the selected text of a window is fetched, and the clipboard gets back what it had", t.Result == "two" && left == "what was there", t.Result + " | " + left);
+                box.Select(0, 0); t = Selection.Copy(); Until(4000, () => t.IsCompleted); Check("nothing selected gives nothing", t.Result == "" && Clipboard.GetText() == "what was there", t.Result);
+                box.Select(4, 3);
+                if (Native.GetForegroundWindow() == f.Handle) { var p = Selection.Replace(f.Handle, "2"); Until(4000, () => p.IsCompleted); Until(300, () => false); Check("a text is put in place of the selected one", p.Result && box.Text == "one 2 three", box.Text); }
+                if (was.Length > 0) Clipboard.SetText(was); else Clipboard.Clear();
+            }
+            f.Close();
+        }
+        Console.WriteLine(bad + " failed"); return bad == 0 ? 0 : 1;
+    }
+}
+
+class Counter : IMessageFilter
+{
+    public static readonly System.Collections.Concurrent.ConcurrentDictionary<string, int> Seen = new System.Collections.Concurrent.ConcurrentDictionary<string, int>();
+    public bool PreFilterMessage(ref Message m) { var c = Control.FromHandle(m.HWnd); Seen.AddOrUpdate("0x" + m.Msg.ToString("x") + " " + (c == null ? "?" : c.GetType().Name + " '" + (c.Text.Length > 20 ? c.Text.Substring(0, 20) : c.Text) + "'") + " w" + m.WParam, 1, (k, v) => v + 1); return false; }
+}

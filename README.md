@@ -1,0 +1,382 @@
+# BasaltTray
+
+![Version](https://img.shields.io/badge/version-0.0.0.1-blue)
+![.NET](https://img.shields.io/badge/.NET-11-512BD4)
+![UI](https://img.shields.io/badge/UI-Windows%20Forms-green)
+![Platform](https://img.shields.io/badge/platform-Windows%2011-lightgrey)
+![Languages](https://img.shields.io/badge/languages-English%20%7C%20%CE%95%CE%BB%CE%BB%CE%B7%CE%BD%CE%B9%CE%BA%CE%AC-orange)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+
+A Windows tray program that runs [Basalt](https://github.com/jesdga95/basalt), a local LLM server, and looks after it: it installs Basalt and its model when they are missing, keeps both up to date, starts and stops the server, and shows what the server is doing.
+
+BasaltTray is one file, `BasaltTray.exe`. The folder it is in is its *Basalt folder*: Basalt, the model and all settings are kept there. In Windows itself it changes three things, each only when you ask for it: its entry for starting with Windows, the firewall rule for network sharing, and the Windows service.
+
+## What it does
+
+- **Installs Basalt** from its GitHub releases into `versions\`, after asking. It checks the download against the published SHA-256, and downloads [uv](https://github.com/astral-sh/uv) too when the PC has none.
+- **Updates Basalt** when it starts or when asked, and can go back to the previous version. Basalt keeps running while an update downloads. An update that fails its own check is not put to use, and a new version that does not start is left again by itself and skipped until a newer one is out.
+- **Downloads the model** from Hugging Face, after asking. An interrupted download goes on from where it stopped, and the file is checked against the published SHA-256.
+- **Runs the server** without a window, writes its output to `basalt.log`, and ends it when the tray exits. Or [as a Windows service](#basalt-as-a-windows-service), which starts with the PC and goes on when the tray exits.
+- **Models window:** every file of every model that Basalt can run, in one list, with its size on Hugging Face and whether it is in the folder. Download, stop and continue, with speed and time left. Switch Basalt to another file, delete one, or list the files of any other Hugging Face repository.
+- **Servers window:** follow the Basalt of another PC in place of this one's. Every server on the list is shown live with its state, model and speed, the selected one also with its GPU memory, temperature and expert map. The tray menu and the overlay work on the one that is followed.
+- **Quick ask:** a shortcut opens a small window over any program and asks Basalt about the selected text, or anything else. It can have several bots, such as one that only translates, each with its own instructions, shortcut and [Hindsight](https://github.com/vectorize-io/hindsight) memory bank. With a [SearXNG](https://github.com/searxng/searxng) server the model can search the web for its answer.
+- **Tray menu:** start, stop, restart, free the GPU, pause, open the web page, show the log, copy the API key, start with Windows.
+- **Overlay:** a small panel, or a bar docked to the top or bottom of a monitor like the taskbar. It shows the state, tokens per second, requests, memory and, on the two-line bar, the expert map.
+- **About:** who made it, the versions, and links to the projects.
+- **Settings window:** the model, the server's options, network sharing, language and theme. The model is picked from the list that Basalt ships of the models it can run; a pick sets the KV cache, context and image options that Basalt recommends for it. Under it the window says whether the file is in the folder already or how much there is to download.
+- **New folder:** the settings window opens by itself in a folder that was never set up, and can copy the settings of another Basalt folder.
+- **English and Greek**, and a **light and a dark look**. Both follow Windows unless one is chosen, and a change shows without a restart.
+
+## Guide
+
+### Tray icon and menu
+
+![The tray menu](pics/tray-menu.png)
+
+The icon is Basalt's own, or BasaltTray's honeycomb until Basalt is installed, with a dot for the state: grey when stopped, yellow while starting, installing or downloading, blue when ready with the GPU free, green with the model on the GPU, purple when paused. A double-click opens Basalt's web page. The two grey lines at the top of the menu are the installed Basalt version and the state. While [another PC's Basalt is followed](#servers), the first line names that server instead.
+
+| Entry | What it does |
+| --- | --- |
+| **Open web page** | Opens Basalt's own chat page in the browser. |
+| **Quick ask…** | Opens Quick ask with the first bot. The entry shows its shortcut. See below. |
+| **Copy API key** | Shown when network sharing is on. Other devices need the key. While another PC is followed, it copies the key that is kept for that server. |
+| **Show log** | Opens `basalt.log`, the server's output since its last start. |
+| **Free GPU now** | Unloads the model. The server stays up and loads it again at the next request. |
+| **Pause (keep GPU free)** | Unloads the model and keeps it unloaded until the pause is lifted. |
+| **Overlay** | Where and how the overlay is shown. See below. |
+| **Stop / Start**, **Restart** | The server. While an install or download runs, this entry is **Cancel**. |
+| **Servers…** | The servers window: this PC's Basalt and those on other PCs, and the servers for memory and web search. |
+| **Models…** | The models window. Always about this PC's own Basalt. |
+| **Settings…** | The settings window. Always about this PC's own Basalt. |
+| **Start with Windows** | Starts BasaltTray when you sign in. |
+| **Run Basalt as a Windows service** | Installs or removes the service. See below. |
+| **Update Basalt on start** | Looks for a newer Basalt each time the tray starts. |
+| **Check for updates now** | Looks for a newer Basalt and a newer model file. |
+| **Go back to …** | Shown after an update: returns to the version before it. |
+| **About** | The author, the license, both versions, and links to the projects on GitHub. |
+| **Exit** | Ends BasaltTray, and Basalt with it unless it runs as a Windows service. Basalt is asked to stop first, as with Ctrl+C in its own window, and is ended only when it has not stopped after 10 seconds. `taskkill /IM BasaltTray.exe` without `/F` does the same, and so do signing out and shutting down, with less time to wait. |
+
+### Overlay
+
+![The overlay as a two-line bar](pics/overlay-bar.png)
+
+The overlay shows what the server is doing without opening anything: the state, tokens per second while it writes and while it reads a prompt, how many request slots are busy and how many requests wait, GPU memory and temperature, and, on the bar, how full the context is. The speed is coloured as on Basalt's web page.
+
+It is either a small panel in a corner, or a bar along the top or bottom of a monitor. The bar behaves like the taskbar: it takes the whole width, and maximized windows stop at it. The two-line bar also draws the expert map: which experts the model routes to right now, and how many of those lookups were served from VRAM. While the model loads, the map's cells fill up from the left with the share that is loaded.
+
+A model that downloads fills the same cells with green from the left. The check of the finished file fills them once more, in a lighter green. When a model runs meanwhile, its experts glow on top of the green, so both show at once.
+
+A right-click on the overlay opens the tray menu, and the panel can be dragged to another place.
+
+The **Overlay** submenu of the tray menu sets it up:
+
+- **Show overlay** turns it on and off.
+- **Position:** one of six places for the panel, **Where I dragged it**, **Bar along the top** or **Bar along the bottom**.
+- **Two-line bar with expert map:** the bar with one line or two.
+- **Monitor:** any monitor, whatever its size and scaling.
+- **Opacity**, and **Lock (clicks go through)** for a panel that should not get in the way of the mouse.
+
+### Models
+
+![The models window during a download](pics/models.png)
+
+**Models…** in the tray menu opens the list of model files.
+
+- The models are the ones Basalt lists itself, in the `docs\models\models.json` of the installed release. Sizes come from Hugging Face when the window opens. Files that are in the models folder and on no list are shown too.
+- **Download** asks first, with the size, and refuses when the drive has no room. A download runs in the tray, so the window can be closed. **Stop** keeps what came, and **Continue download** goes on from there. The finished file is checked against the SHA-256 that Hugging Face publishes.
+- **Use this model** makes the selected file the one Basalt runs, and restarts Basalt after asking. Another file of the same model keeps the server's options. Another model gets the KV cache, context and images option that Basalt recommends for it.
+- **Delete** removes a file that is not in use.
+- A file that was downloaded here is marked when Hugging Face publishes a newer one.
+- Any other repository can be named as `owner/name`. Its `.basalt` files join the list.
+- On the right: what Basalt says about the model, and links to its page on Hugging Face and to its guide in Basalt's own docs.
+
+### Servers
+
+![The servers window](pics/servers.png)
+
+**Servers…** in the tray menu opens a window with two pages. The second one, **Memory and web search**, has the servers that [Quick ask](#quick-ask) uses. The first one is the list of Basalt servers: this PC's own, and those on other PCs that you add. The tray and the overlay follow one of them at a time. Its card says *Followed*, and the first line of the tray menu names it.
+
+- **Add server…** takes an address such as `192.168.1.20`, `pc-name:11434` or `https://basalt.example.com`, a name, and the API key. Without a port it is 11434, and 443 for an `https` address. **Test** says whether Basalt answers there and whether it takes the key. On the other PC, sharing must be on in its settings, and its tray menu copies its key.
+- **Edit…** changes a server's name, address or key. The key in the box goes with the address in the box, so clear it when the new address is another PC's. **Remove** takes it off the list, after asking. When it was the one followed, the tray goes back to this PC's Basalt.
+- **Find on my network** looks for Basalt around this PC. For each of this PC's addresses that starts with `10.`, `172.16.` to `172.31.` or `192.168.`, it asks the 253 other addresses with the same first three numbers. That goes by the address alone and not by what Windows calls a private network, so the network of a VPN is asked too. It asks on port 11434, and on the port of this PC's own Basalt when that is another one. What answers is shown as *Found*, at most 24 of them, and is put on the list only when you add it. No key is sent for this.
+- While the window is open, every server is asked every second and a half, and one that does not answer every six seconds, or less often when many are silent: those wait for each other, and not the ones that answer for them. A card shows the state, the time an answer takes, the model, and the speed with its course. The right side has the selected server's speed, GPU memory, temperature and requests, and its expert map, which fills up while a model loads. The figures need the server's key. One that was only found shows them when it asks for no key.
+- **Follow this server**, or a double-click, turns the tray and the overlay to it. Following another PC stops the Basalt that the tray started here, after asking. Basalt as a Windows service goes on. Following **This PC** starts it again.
+- While another PC is followed, **Open web page**, **Free GPU now** and **Pause** in the menu work on that PC, and **Copy API key** copies its key. The entries for this PC's own Basalt (start and stop, the log, the service, updates) are left out, and Basalt does not have to be installed here. **Models…** and **Settings…** stay and are about this PC's own Basalt: a model that is chosen there is used when it starts the next time.
+- The status says what is wrong with the followed server: *No answer*, *Starting* while its Basalt starts, *It refuses this address* when Basalt there does not accept the name it was asked under, *Not a Basalt server*, or that the key is missing or not accepted.
+- A key is kept in `settings.json` in a form that only your Windows account on this PC can read back. It is sent only to a server that has answered as Basalt. Over plain `http` it travels unprotected, which is fine on your own network. Across the internet use `https` or a VPN.
+
+### Quick ask
+
+![Quick ask](pics/quick-ask.png)
+
+Select a text in any program and press **Ctrl+Alt+Q**. A small window opens with that text, and asks the Basalt that the tray follows, this PC's or another's.
+
+- Type a question and press Enter, or use **Translate**, **Fix spelling**, **Summarize** or **Explain**. They work on the selected text, or on what you typed. The text stands above the answer; of a long one the first lines, and **Show all** opens the rest. Shift+Enter starts a new line. A further question goes on with the same conversation. Esc closes the window.
+- **Copy** copies the newest answer. **Replace** puts it where the text was selected.
+- When the model is not loaded, the first answer waits until it is, and the window says how far it is.
+- The text is fetched by copying it. The clipboard then gets back what it had: text, files or a picture. When it holds only something else, nothing is copied, so paste the text into the window instead.
+
+**Bots…** opens the list of bots. Two are there at first: *Assistant*, and *Translator*, which only translates. Add as many as you like. Each has:
+
+- a **name** and a **shortcut** of its own. Click the box and press the keys;
+- **instructions**: what it is and does, in your words;
+- **Does its one job at once**: it works on the selected text as soon as it opens, without a question;
+- a **memory bank** and, if you like, other banks that it **also reads** and never writes to;
+- whether it **remembers** its conversations. **Remember this** in the window decides it for one conversation;
+- whether it **may search the web**. **Search the web** in the window decides it for one conversation.
+
+Memory needs a [Hindsight](https://github.com/vectorize-io/hindsight) server: give its address and, if it has one, its key under **Servers…**, on the page **Memory and web search**, and press **Connect**. Without a port it is 8888. Quick ask works without it too, and then remembers nothing.
+
+- Before an answer, the bot's banks are searched for what has to do with the question. **2 memories used** under the answer shows what was found. A typed question waits at most 8 seconds for that, a job on a text 2 seconds.
+- When the window closes, the conversation goes to the bot's bank if **Remember this** is ticked. Hindsight takes the facts out of it with its own language model.
+- A bank that is not there yet is made with the first conversation. The first bot's is `BasaltTray`. Giving a bot another bank name points it to another bank: what the old one holds stays there.
+- Of the banks that a bot also reads, only the *observations* are searched, which are what Hindsight sums up from single facts. Searching a large bank whole can take many seconds on a server without a GPU.
+- Conversations and selected texts go to the Hindsight server only when they are remembered. The question, with the start of the selected text, goes there for every search. Over plain `http` that travels unprotected.
+
+Web search needs a [SearXNG](https://github.com/searxng/searxng) server of your own: give its address on the same page and press **Test**, which searches for nothing. Without a port it is 8888. SearXNG gives its results to programs only when its `settings.yml` allows JSON, which it does not at first:
+
+```yaml
+search:
+  formats:
+    - html
+    - json
+```
+
+- The model decides whether a question needs a search, and with which words. It can search up to four times in a row before it answers. The window says what it searches for, and **8 pages found** under the answer lists the pages, to open in your browser.
+- It reads the titles and extracts that the search engines show, not the pages themselves.
+- The search words go through your SearXNG to public search engines. The model is told to put nothing private in them, but nothing enforces that. For a private text or question, untick **Search the web**.
+- The buttons for a text, such as **Translate**, never search.
+
+### Settings
+
+![The settings window](pics/settings.png)
+
+**Settings…** in the tray menu. The window also opens by itself in a folder that was never set up.
+
+- **Model:** picked from Basalt's list. A model that comes in several files has a line for each. For any other repository on Hugging Face, use the models window. The folder can be any folder, such as the models folder of another Basalt.
+- **Server:** the name that programs ask for, the port (11434 is Ollama's, so programs made for Ollama find Basalt there), the longest context, requests at once, KV cache, images, after how many idle seconds the GPU is freed, and whether the model is loaded at the first request or at start. **Other options** takes what else `basalt serve` accepts, except the address and the key: those follow the Network setting.
+- **Network:** lets other devices on the network connect, with an API key: your own, or a new one when the box is left empty. The tray offers to add the Windows Firewall rule.
+- **Program:** language and theme.
+
+Changes are saved with OK. If Basalt runs, the tray asks before it restarts it.
+
+### About
+
+![The About window](pics/about.png)
+
+**About** in the tray menu shows who made BasaltTray, its version and the installed Basalt's, and links to the projects.
+
+### Language and theme
+
+![The models window in Greek](pics/models-greek.png)
+
+English and Greek, light and dark. Both follow Windows unless one is chosen in the settings window, and a change shows without a restart. A Models or Servers window that is open shows it when it is opened again.
+
+### Basalt as a Windows service
+
+**Run Basalt as a Windows service** in the tray menu installs the service `BasaltServer`, after asking. Windows asks for administrator permission once. The same menu entry removes it again.
+
+- Basalt then starts with the PC, before anyone signs in, and keeps running when BasaltTray exits.
+- The tray's Start, Stop and Restart act on the service, and so do updates and changed settings. The account that installed the service may start and stop it without being asked for permission again.
+- The service is `BasaltTray.exe --service`: the same file, without a tray icon or a window. It reads `settings.json` and `basalt-args.txt` when it starts and does not change your settings. When `settings.json` cannot be read it does not start Basalt.
+- When Basalt ends by itself, Windows starts the service again after a minute.
+- What installing and removing did, and why a start failed, is in `service.log`.
+- It runs under the Local System account. The Python that uv installs for Basalt is in the profile of the user who installed it, and an account with fewer rights cannot read it there. Keep that in mind before you also turn on network sharing.
+- The service runs what is in the Basalt folder, with the rights of the system. Whoever can change files in that folder can so run a program of their own with those rights. Install the service only when the folder is one that other accounts of the PC cannot write to.
+- The service does not see network drives that are mapped to a letter for your account. Keep the Basalt folder and the models folder on a disk of the PC.
+
+### First start in a new folder
+
+1. Copy `BasaltTray.exe` into an empty folder and start it.
+2. The settings window opens. Pick the model and set the values, or press **Copy from another folder…** to take them from a folder where Basalt already runs. The model of that folder is then used where it is, not downloaded again, and its list of servers comes along when this folder has none. Before Basalt is installed, the list of models is the newest release's, from GitHub. For a model that is not in it, press OK, say no to the download, and name its repository in the models window.
+3. After OK it asks before it downloads Basalt, and before it downloads the model.
+
+## Requirements
+
+- Windows 11, 64-bit.
+- To run: the [.NET 11 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/11.0) (x64), or a later one. Without it Windows shows a message with the download link when the program starts.
+- To build: Visual Studio 2026 with the *.NET desktop development* workload, or the .NET 11 SDK alone.
+
+## Build
+
+Open `BasaltTray.slnx` in Visual Studio 2026.
+
+| Configuration | What a build does |
+| --- | --- |
+| **Debug** | Builds into `bin\`. Started from there (F5), it takes the folder it is in for the Basalt folder, or works on the one that you name (see below). |
+| **Release** | Builds and makes the single file, `bin\Release\net11.0-windows\win-x64\publish\BasaltTray.exe`. It is also copied into the Basalt folder that you name. |
+
+Without Visual Studio, `build.bat` does the Release build. It is this command:
+
+```powershell
+dotnet build BasaltTray.csproj -c Release
+```
+
+Only one BasaltTray runs at a time, and a running one keeps its file open. So exit it from its tray menu before a Release build, and before starting a Debug build. The Basalt service runs the same file: stop it too before a Release build.
+
+A clone can be anywhere, and a build writes only inside it and into NuGet's own package cache. To have each Release build put `BasaltTray.exe` into your Basalt folder, and Debug work on that folder, make a file `BasaltTray.csproj.user` beside the project. Git leaves it out:
+
+```xml
+<Project>
+  <PropertyGroup>
+    <BasaltFolder>D:\basalt</BasaltFolder>
+  </PropertyGroup>
+</Project>
+```
+
+The About window links to the repository that `RepositoryUrl` in `BasaltTray.csproj` names. A fork can put its own there; when it is empty, the link is left out.
+
+### Tests
+
+`tests` holds programs that build the tray's own sources and try them, one folder for each part. They need Python 3 as well:
+
+```powershell
+python tests/run.py
+```
+
+That runs all of them, in about five minutes. `python tests/run.py Core Models` runs only those two, and `--help` lists the rest. Windows, a tray icon and an overlay bar come and go on the screen meanwhile. Stand-ins on this PC take the place of Basalt, GitHub, Hugging Face, Hindsight and SearXNG, so no Basalt and no model is downloaded, and a Basalt that runs on the PC is left alone. Only `Core` also asks the real GitHub and Hugging Face, for their lists. `Install` also uses the PC's own `uv`, when there is one.
+
+`tests/texts.py` checks that every text of the program has its Greek one.
+
+## Files in the Basalt folder
+
+| File or folder | What it is |
+| --- | --- |
+| `settings.json` | The tray's own settings. Edits are picked up while it runs: language, theme, overlay, `updateOnStart` and the servers at once, the model and sharing when Basalt starts next. |
+| `basalt-args.txt` | The options that `basalt serve` is started with, on one line. |
+| `api-key.txt` | The key that other devices need. Written when sharing is turned on: the one from the settings window, or a new one. |
+| `versions\<tag>\` | Each installed Basalt release. |
+| `current` | A link to the release in use. |
+| `models\` | The model files, unless another folder is set. Beside a file: a `.sha256` note of its download, and a `.part` file while a download is not complete. |
+| `uv\` | A copy of uv, only when the PC had none. |
+| `basalt.log` | The server's output since its last start. |
+| `update.log` | What the last install, update or download did. |
+| `overlay.log` | What the overlay got when it asked the server: one line each time that changes. Started anew when it is over 1 MB. |
+| `service.log` | Installing, removing and failed starts of the Windows service. |
+| `previous-version.txt`, `skipped-version.txt` | The version to go back to after an update, and the version that is skipped after going back. |
+| `settings.broken.json` | A `settings.json` that had a mistake in it, kept when the tray saved its own again. It is the file as you wrote it, so a key that you typed into it is readable there: delete the file once you have what you need from it. |
+
+### settings.json
+
+```json
+{
+  "updateOnStart": true,
+  "language": "system",
+  "theme": "system",
+  "model": {
+    "repo": "jesdga/Qwen4-35B-A3B-Basalt",
+    "file": "Qwen4-35B-A3B-NVFP4.basalt",
+    "folder": ""
+  },
+  "network": {
+    "share": false
+  },
+  "servers": {
+    "use": "",
+    "list": []
+  },
+  "ask": {
+    "memory": {
+      "address": "",
+      "key": ""
+    },
+    "search": {
+      "address": ""
+    },
+    "bots": [
+      {
+        "name": "Assistant",
+        "hotkey": "Ctrl+Alt+Q",
+        "instructions": "",
+        "atOnce": false,
+        "bank": "BasaltTray",
+        "also": [],
+        "remember": true,
+        "web": true
+      }
+    ]
+  },
+  "overlay": {
+    "show": true,
+    "position": "bar-bottom",
+    "lines": 2,
+    "monitor": "",
+    "opacity": 85,
+    "locked": false,
+    "dragX": 10000,
+    "dragY": 0
+  }
+}
+```
+
+- `updateOnStart`: look for a newer Basalt each time the tray starts.
+- `language`: `system` for the language Windows shows, `en` or `el`.
+- `theme`: `system` for Windows' own light or dark setting, `light` or `dark`.
+- `model.repo`, `model.file`: the model's repository on Hugging Face, as `owner/name`, and its file.
+- `model.folder`: empty means `models\` in the Basalt folder. Otherwise a folder with its whole path.
+- `network.share`: `true` starts the server for the whole network (`--host 0.0.0.0`) with the key in `api-key.txt`. `false` keeps it to this PC. The settings window makes the key; without `api-key.txt` the server stays on this PC.
+- `servers.list`: the Basalt servers on other PCs, each with a `name`, an `address` as `http://host:port`, and a `key`. The servers window writes the key, protected by Windows for your account. A key typed into the file by hand is taken, and the tray writes it back protected the next time it reads the file. A key that was protected for another Windows account or PC cannot be read here: it is left in the file as it is, and the server has no key until you give one with **Edit…**.
+- `servers.use`: the address of the one that the tray follows, as it is on the list. Empty means this PC's own Basalt. An address that is not on the list is not followed, and the tray says so. Naming another PC here by hand stops the Basalt that the tray started on this PC without the question that the servers window asks.
+- `ask.memory`: the Hindsight server's `address` as `http://host:port`, and its `key`. An empty address means no memory. The key is kept like a server's.
+- `ask.search`: the SearXNG server's `address`, as `http://host:port`. Empty means no web search.
+- `ask.bots`: the bots of Quick ask. `hotkey` is empty or like `Ctrl+Alt+Q`, `also` lists the banks that are only read, and an empty `bank` means no memory. An empty list gives the first two again. `web` lets the bot search the web; without it that is `true`, except for a bot with `atOnce`.
+- `overlay.show`: the overlay is shown.
+- `overlay.position`: `top-left`, `top-middle`, `top-right`, `bottom-left`, `bottom-middle`, `bottom-right`, `dragged`, `bar-top` or `bar-bottom`.
+- `overlay.lines`: `1` or `2`, for the bar. The expert map needs two.
+- `overlay.monitor`: empty means the main monitor.
+- `overlay.opacity`: 25 to 100.
+- `overlay.locked`: mouse clicks go through the panel.
+- `overlay.dragX`, `overlay.dragY`: where the panel was dragged to, in 1/10000 of the free width and height.
+
+A value that is missing or makes no sense has its default, and a number outside its range becomes the nearest one inside it. In a file without `network.share`, sharing is on when `api-key.txt` is there. A file with a mistake in it is not used, and is kept as `settings.broken.json` when the tray saves again.
+
+## Source
+
+| File | What is in it |
+| --- | --- |
+| `Program.cs` | Start: one instance, the Basalt folder, the service's entry points. |
+| `Tray/Tray.cs` | The tray icon, its menu, and the order of the background work. |
+| `Tray/Overlay.cs` | The panel and the docked bar. |
+| `Tray/Signals.cs` | Ending when Windows or `taskkill` asks for it. |
+| `Forms/SettingsWindow.cs` | The settings window. |
+| `Forms/ModelsWindow.cs` | The models window. |
+| `Forms/ServersWindow.cs` | The servers window, the dialog for one server, and the search on the network. |
+| `Forms/HelpersPage.cs` | Its second page: the servers for memory and web search. |
+| `Forms/TabStrip.cs` | The row of page names. |
+| `Forms/AboutWindow.cs` | The About window. |
+| `Forms/Question.cs` | The window for a yes or no question. |
+| `Ask/AskWindow.cs` | The Quick ask window and its conversation with Basalt. |
+| `Ask/BotsWindow.cs` | The window for the bots and their memory banks. |
+| `Ask/Memory.cs` | Asking a Hindsight server, and handing conversations to it. |
+| `Ask/WebSearch.cs` | Searching the web through a SearXNG server. |
+| `Server/Server.cs` | Starting and stopping `basalt serve`, as a process or as the service, and asking it. |
+| `Server/Service.cs` | The Windows service: running as it, installing and removing it, starting and stopping it. |
+| `Server/Options.cs` | Reading and writing the server's option line. |
+| `Server/Firewall.cs` | The Windows Firewall rule for sharing. |
+| `Models/Model.cs` | A model file: download, check, update, delete. |
+| `Models/Catalog.cs` | Basalt's own list of models, and what it recommends for each. |
+| `Setup/Updater.cs` | Installing Basalt, updating it, going back. |
+| `Setup/Download.cs` | Downloads that resume, checksums, GitHub release files. |
+| `Setup/Tools.cs` | Running programs without a window, uv, unzip. |
+| `Drawing/ExpertMap.cs` | The expert map on the bar and in the servers window. |
+| `Drawing/Comb.cs` | The honeycomb: its cells and colours, how it fills up, and `CombBar`, the progress bar for any window. |
+| `Drawing/CombRain.cs` | The falling honeycomb of the About window. |
+| `Drawing/AppIcon.cs`, `Drawing/BasaltTray.ico` | The program's icon. |
+| `Native/Hotkey.cs` | Shortcuts that work in every program, and fetching and replacing the selected text. |
+| `Native/Native.cs` | Windows functions: job objects, links, monitors, the bar's place on the desktop. |
+| `Common/Settings.cs` | `settings.json`. |
+| `Common/Json.cs` | Reading JSON. |
+| `Locale/Lang.cs` | Looking a text up in the language that is set. |
+| `Locale/Greek.cs` | The Greek texts. |
+
+### Another language
+
+English is in the code: every text that is shown goes through `Lang.T("…")`, which looks it up by its English wording. For a new language, copy `Locale/Greek.cs`, translate the second text of each line, and add the language's code in `Lang.Use`, in `Settings.Languages` and in the settings window's list. A text without a translation stays English.
+
+## Author and contributors
+
+Written by Andriopoulos Nikolaos. Contributions are welcome: open an issue or a pull request.
+
+## License
+
+[MIT](LICENSE), © 2026 Andriopoulos Nikolaos and BasaltTray contributors. Basalt and the models have their own licenses.

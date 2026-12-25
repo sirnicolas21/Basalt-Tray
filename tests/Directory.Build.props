@@ -1,0 +1,13 @@
+<Project>
+  <!-- For every test program: it is built from the tray's own sources, without Program.cs, and its own files. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net11.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <AssemblyName>test</AssemblyName>
+    <NoWarn>SYSLIB0014;CS0618</NoWarn>
+    <Src>$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)..\'))</Src>
+  </PropertyGroup>
+</Project>

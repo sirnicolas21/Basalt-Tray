@@ -1,0 +1,946 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.IO;
+using System.Linq;
+using System.Threading;
+using System.Windows.Forms;
+using Microsoft.Win32;
+
+enum State { Stopped, Updating, Starting, Idle, Loading, Loaded, Paused }
+
+class Tray : ApplicationContext
+{
+    const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
+    const string RunName = "BasaltTray";
+
+    readonly string root;
+    readonly NotifyIcon icon = new NotifyIcon();
+    readonly System.Windows.Forms.Timer timer = new System.Windows.Forms.Timer();
+    readonly ToolStripMenuItem version, status, open, startStop, restart, free, pause, copyKey, autostart, asService, autoupdate, configure, manage, farItem, askItem, check, rollback, log, about, exit;
+    readonly ToolStripSeparator gap = new ToolStripSeparator();
+    readonly SynchronizationContext ui;
+    readonly Server server;
+    readonly Service service;
+    readonly Updater updater;
+    readonly ModelPack pack;
+    readonly Settings settings;
+    readonly Overlay overlay;
+    State state = State.Stopped;
+    bool wantPause, polling, busy;
+    string balloonLink;
+    Job job;         // the background work that runs now, or ran last
+    SettingsWindow window;
+    ModelsWindow models;
+    ServersWindow others;
+    AskWindow quick;
+    BotsWindow botsWindow;
+    AboutWindow aboutWindow;
+    readonly Hotkey hotkeys;
+    readonly Signals signals;
+    string taken = "";      // the shortcuts that another program has, as they were last told
+    bool picking;            // the selected text is being fetched
+    volatile Settings.Remote keyFine;       // the other PC whose key was taken
+    bool quitting, repeating;
+    bool owed;       // this PC's Basalt is to be started after the job that runs: the tray turned back to it meanwhile
+    bool idled;      // the job that runs has stopped Basalt as a Windows service, and starts it again at its end
+    long pauseAsked; // when a pause was asked for here, in TickCount64. 0: it was not, or it is done
+    long answeredAt; // when the other PC last answered, in TickCount64. 0: not yet
+    int forgetPause = 120000;   // out of reach for so long, in ms, and a pause that was asked for here is another PC's own matter again
+    int missed;      // looks in a row that another PC's Basalt did not answer
+    int loading;     // percent of the model that is loaded, while it loads
+    readonly System.Windows.Forms.Timer soon = new System.Windows.Forms.Timer { Interval = 500 };      // the next look while the model loads
+    readonly List<Question> questions = new List<Question>();     // the questions that are open now
+    bool trial;      // just updated, and the new version has not answered yet
+    string look;     // the language and theme that are in use
+
+    // root: the Basalt folder, ending in a backslash.
+    public Tray(string root)
+    {
+        this.root = root;
+        // A folder that was never set up shows its settings first.
+        bool fresh = !File.Exists(Path.Combine(root, "settings.json")) || !File.Exists(Path.Combine(root, "basalt-args.txt"));
+        settings = new Settings(root);
+        Look();                                 // before the first control is made
+        var menu = new ContextMenuStrip();      // creating a control installs the UI context
+        ui = new WindowsFormsSynchronizationContext();
+        service = new Service(root);
+        server = new Server(root, settings, service);
+        server.Follow(settings.Active);
+        updater = new Updater(root);
+        pack = new ModelPack(root, settings);
+        overlay = new Overlay(server, settings);
+        server.Exited += line => ui.Post(_ => OnCrash(line), null);
+
+        version = new ToolStripMenuItem("Basalt") { Enabled = false };
+        status = new ToolStripMenuItem("") { Enabled = false };
+        open = Item(OpenPage);
+        open.Font = new Font(menu.Font, FontStyle.Bold);
+        // While another PC's Basalt is followed, the entry is there only as Cancel, and the others about this PC's own are left out.
+        // One that is clicked all the same, in a menu that was open when the tray turned, does nothing.
+        startStop = Item(() => { if (busy) Cancel(); else if (server.Remote) return; else if (server.Running) Stop(); else Start(); });
+        restart = Item(() => { if (!server.Remote) Again(); });
+        free = Item(() => Post("/unload", "{}", Lang.T("Basalt is busy. Try again when the request is done.")));
+        pause = Item(TogglePause);
+        copyKey = Item(CopyKey);
+        autostart = Item(() => SetAutostart(!autostart.Checked));
+        asService = Item(ToggleService);
+        autoupdate = Item(() => { settings.UpdateOnStart = !settings.UpdateOnStart; settings.Save(); });
+        configure = Item(() => ShowSettings(false));
+        manage = Item(ShowModels);
+        farItem = Item(() => ShowServers());
+        askItem = Item(() => OpenAsk(settings.Bots[0], "", IntPtr.Zero));
+        check = Item(() => Work(Lang.T("Checking for updates"), j => Prepare(j, true, true), false));
+        rollback = Item(() => { if (server.Remote) return; bool was = server.Running; Stop(); GoBack(null, was); });
+        log = Item(ShowLog);
+        about = Item(ShowAbout);
+        exit = Item(Quit);
+        menu.Items.AddRange(new ToolStripItem[] {
+            version, status, new ToolStripSeparator(),
+            open, askItem, copyKey, log, new ToolStripSeparator(),
+            free, pause, overlay.Menu, new ToolStripSeparator(),
+            startStop, restart, gap,
+            farItem, manage, configure, autostart, asService, autoupdate, check, rollback, new ToolStripSeparator(), about, exit });
+        Name();
+        menu.Opening += (s, e) =>
+        {
+            Name();
+            autostart.Checked = AutostartOn();
+            // While another PC's Basalt is followed, what is only about this PC's own is left out.
+            bool far = server.Remote;
+            copyKey.Visible = far ? server.Key.Length > 0 : server.Shared;
+            log.Visible = restart.Visible = asService.Visible = autoupdate.Visible = check.Visible = !far;
+            startStop.Visible = gap.Visible = !far || busy;     // it is Cancel while a download runs
+            autoupdate.Checked = settings.UpdateOnStart;
+            asService.Checked = server.AsService;
+            asService.Enabled = !busy;
+            rollback.Visible = !far && updater.Previous != null;
+            rollback.Enabled = check.Enabled = !busy;
+        };
+
+        icon.ContextMenuStrip = menu;
+        icon.DoubleClick += (s, e) => OpenPage();
+        icon.BalloonTipClicked += (s, e) => { if (balloonLink != null) Launch(balloonLink); };
+        Show(State.Stopped, Lang.T("Stopped"));
+        icon.Visible = true;
+        settings.Warn = t => Balloon(t, ToolTipIcon.Warning);
+        if (settings.Broken) settings.Warn(Lang.T("settings.json has a mistake in it, so the defaults are used."));
+        Astray();
+
+        // The old autostart.bat made a shortcut. Replace it, or Basalt would start twice.
+        if (File.Exists(OldShortcut)) SetAutostart(true);
+
+        signals = new Signals(End);
+        signals.Watch(overlay);
+        hotkeys = new Hotkey(Pressed);
+        Rekey();
+
+        timer.Interval = 3000;
+        soon.Tick += (s, e) => { soon.Stop(); Poll(); };
+        timer.Tick += (s, e) => { if (settings.Reload()) { Relook(); overlay.Reload(); Astray(); Refollow(); Rekey(); } server.Watch(); Poll(); };
+        timer.Start();
+        if (fresh) ShowSettings(true);
+        else Begin();
+    }
+
+    void Begin()
+    {
+        if (server.Remote) { Show(State.Starting, Lang.T("Connecting")); Poll(); return; }      // nothing is needed on this PC for that
+        if (settings.UpdateOnStart) Work(Lang.T("Checking for updates"), j => Prepare(j, true, false));
+        else Start();
+    }
+
+    // ---- settings ----
+
+    void ShowSettings(bool first)
+    {
+        if (window != null) { window.Activate(); return; }
+        var w = window = new SettingsWindow(root, settings, server, first, () => busy);
+        signals.Watch(w);
+        w.FormClosed += (s, e) =>
+        {
+            window = null;
+            if (w.Saved) Apply(w, first);
+            else if (first && !quitting) Begin();
+            w.Dispose();
+        };
+        w.Show();
+    }
+
+    // What this PC's Basalt would be started with now, its key included.
+    string Now()
+    {
+        string key = "";
+        try { if (server.Shared) key = Server.KeyIn(server.KeyFile); }
+        catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) { }
+        return server.Command() + "\n" + key;
+    }
+
+    void Apply(SettingsWindow w, bool first)
+    {
+        bool running = server.Running, shared = server.Shared;
+        string before = Now();
+        int port = server.Port;
+        try { w.Store(); }
+        catch (Exception e)
+        {
+            if (!(e is IOException || e is UnauthorizedAccessException)) throw;
+            Balloon(Lang.T("The settings could not be saved.") + " " + e.Message, ToolTipIcon.Error);
+            return;
+        }
+        Relook();
+        overlay.Reload();
+        Refollow();         // another folder's settings may have brought its servers along
+        Rekey();            // and its bots
+        if (server.Shared && (first || !shared || port != server.Port) && !Firewall.Open(server.Port)
+            && Ask(Lang.T("Windows Firewall does not let other devices reach port {0} yet.\n\n"
+                + "Add the rule now? Windows asks for permission. Devices on the same network can then connect, with the key.", server.Port))
+            && !Firewall.Add(server.Port))
+            Balloon(Lang.T("The firewall rule was not added, so other devices cannot connect yet."), ToolTipIcon.Warning);
+        if (first) { Begin(); return; }
+        if (!running || before == Now()) return;
+        // A download took over since OK was pressed, or this PC's Basalt runs no more.
+        if (busy || !server.Running) { Balloon(Lang.T("Saved. Basalt uses the new settings when it starts the next time."), ToolTipIcon.Info); return; }
+        if (Ask(Lang.T("Restart Basalt now to use the new settings?\n\nA request that is running would be cut off."))) Again();
+    }
+
+    // Stops this PC's Basalt and starts it again. While another PC's is followed, that is the Windows service alone:
+    // the tray itself runs none here then, and the status stays the other PC's.
+    void Again()
+    {
+        if (!server.Remote) { Stop(); Start(); return; }
+        if (!server.AsService) return;
+        server.Stop();
+        string problem = server.Start();
+        if (problem != null) Balloon(problem, ToolTipIcon.Error);
+    }
+
+    // settings.json names a server to follow that is not on its list. Said once: Basalt on this PC is followed in its place.
+    void Astray()
+    {
+        string named = settings.Stray;
+        if (named == null) return;
+        settings.Stray = null;
+        Balloon(Lang.T("settings.json follows {0}, which is not on its list of servers. So the tray follows Basalt on this PC.",
+            named.Length > 60 ? named.Substring(0, 60) + "…" : named), ToolTipIcon.Warning);
+    }
+
+    // ---- models ----
+
+    void ShowModels()
+    {
+        if (models != null)
+        {
+            if (models.WindowState == FormWindowState.Minimized) models.WindowState = FormWindowState.Normal;
+            models.Activate();
+            return;
+        }
+        var w = models = new ModelsWindow(root, settings) { Busy = () => busy, Download = Download, Use = Use, Cancel = () => { if (busy) job.Cancelled = true; } };
+        signals.Watch(w);
+        w.FormClosed += (s, e) => { models = null; w.Dispose(); };
+        w.Show();
+    }
+
+    // ---- servers ----
+
+    void ShowServers(int page = 0)
+    {
+        if (others != null)
+        {
+            if (others.WindowState == FormWindowState.Minimized) others.WindowState = FormWindowState.Normal;
+            if (page > 0) others.Page = page;
+            others.Activate();
+            return;
+        }
+        var w = others = new ServersWindow(settings, server, page) { Follow = Follow, Changed = Refollow, Kept = () => { if (botsWindow != null) botsWindow.Ask(); } };
+        signals.Watch(w);
+        w.FormClosed += (s, e) => { others = null; w.Dispose(); };
+        w.Show();
+    }
+
+    void ShowAbout()
+    {
+        if (aboutWindow != null) { aboutWindow.Activate(); return; }
+        var w = aboutWindow = new AboutWindow(updater.Installed);
+        signals.Watch(w);
+        w.FormClosed += (s, e) => { aboutWindow = null; w.Dispose(); };
+        w.Show();
+    }
+
+    // ---- quick ask ----
+
+    // Takes the shortcuts that the bots have. What another program holds already is told once.
+    void Rekey()
+    {
+        string not = string.Join(", ", hotkeys.Use(settings.Bots.Select(b => b.Hotkey).ToArray()));
+        if (not != taken && not.Length > 0) Balloon(Lang.T("Another program has the shortcut {0}. Pick another one under Quick ask, Bots….", not), ToolTipIcon.Warning);
+        taken = not;
+        Name();
+    }
+
+    // A bot's shortcut, in any program. In front of the user the window is closed by it.
+    async void Pressed(int which)
+    {
+        if (picking || quitting || botsWindow != null || which >= settings.Bots.Count) return;
+        picking = true;
+        try
+        {
+            Settings.Bot bot = settings.Bots[which];
+            IntPtr from = Native.GetForegroundWindow();
+            if (quick != null)
+            {
+                bool front = quick.Handle == from, same = quick.Bot == bot;
+                quick.Close();
+                if (front && same) return;
+                if (front) from = IntPtr.Zero;      // the text of a window that is gone now
+            }
+            string text = from == IntPtr.Zero ? "" : await Selection.Copy();
+            if (!quitting) OpenAsk(bot, text, from);
+        }
+        finally { picking = false; }
+    }
+
+    void OpenAsk(Settings.Bot bot, string text, IntPtr from)
+    {
+        if (botsWindow != null) { botsWindow.Activate(); return; }
+        if (quick != null) quick.Close();
+        var w = quick = new AskWindow(settings, server, bot, text, from) { Failed = t => { if (!quitting) Balloon(t, ToolTipIcon.Warning); } };
+        signals.Watch(w);
+        w.Setup = () => { Settings.Bot at = w.Bot; w.Close(); ShowBots(at); };
+        w.FormClosed += (s, e) => { if (quick == w) quick = null; ui.Post(x => w.Dispose(), null); };
+        w.Show();
+    }
+
+    void ShowBots(Settings.Bot at)
+    {
+        if (botsWindow != null) { botsWindow.Activate(); return; }
+        var w = botsWindow = new BotsWindow(settings, at) { Servers = () => ShowServers(1) };
+        signals.Watch(w);
+        w.FormClosed += (s, e) => { botsWindow = null; if (w.Saved && !quitting) Rekey(); w.Dispose(); };
+        w.Show();
+    }
+
+    // Makes this the Basalt that the tray and the overlay follow. Null: this PC's own.
+    // Returns what to tell the user, or null when it is not done: they said no, or the server is on the list no more.
+    string Follow(Settings.Remote r)
+    {
+        if (r != null)
+        {
+            string at = r.Address;
+            r = settings.Servers.Find(x => x.Address == at);       // as it is on the list now
+            if (r == null) return null;                             // taken off the list meanwhile, in settings.json
+        }
+        if (r != null && server.Running && !server.AsService
+            && !Ask(Lang.T("Follow Basalt on {0}?\n\nBasalt on this PC would be stopped for that. A request that is running here would be cut off.", r.Name))) return null;
+        settings.Following = r == null ? "" : r.Address;
+        settings.Save();
+        Refollow();
+        return r == null ? Lang.T("The tray follows Basalt on this PC now.") : Lang.T("The tray follows Basalt on {0} now.", r.Name);
+    }
+
+    // After the settings changed: turns to the Basalt that they name, when that is another one than before.
+    void Refollow()
+    {
+        Settings.Remote want = settings.Active, now = server.Far;
+        if (want == null ? now == null : want.Same(now)) return;
+        if (want != null) server.Leave();       // this PC's own is not needed meanwhile. As a Windows service it goes on.
+        server.Follow(want);
+        wantPause = false;      // not the trial of a new version: that is about this PC's own Basalt, whenever it starts next
+        pauseAsked = 0;
+        answeredAt = 0;
+        missed = 0;
+        keyFine = null;
+        overlay.Forget();
+        Name();
+        if (want != null) { if (!busy) Show(State.Starting, Lang.T("Connecting")); Poll(); return; }
+        if (busy) { owed = true; return; }      // the job starts this PC's Basalt when it is done
+        if (server.Running) { Show(State.Starting, Lang.T("Checking")); Poll(); return; }
+        Show(State.Stopped, Ready ? Lang.T("Stopped") : Lang.T("Not set up"));
+        if (Ready) StartServer();
+    }
+
+    // ---- models, again ----
+
+    // A download that the user started in the models window. Basalt is not started for it.
+    void Download(string repo, string file)
+    {
+        var chosen = new ModelPack(root, settings, repo, file);
+        Work(Lang.T("Downloading {0}", file), chosen.Download, false);
+    }
+
+    // Makes this file the model that Basalt runs. Returns what to tell the user, or null when they said no.
+    string Use(string repo, string file, Catalog.Model model)
+    {
+        if (busy) return Lang.T("Basalt is downloading or installing right now. Try again when that is done.");
+        if (window != null) return Lang.T("Close the settings window first.");
+        bool running = server.Running;      // while another PC's is followed, that is Basalt as a Windows service
+        if (running && !Ask(Lang.T("Restart Basalt now with {0}?\n\nA request that is running would be cut off.", file))) return null;
+        // The question was open for a while, and the tray menu with it.
+        if (busy) return Lang.T("Basalt is downloading or installing right now. Try again when that is done.");
+        if (window != null) return Lang.T("Close the settings window first.");
+        running = running && server.Running;
+        Options o = Options.Parse(server.Args());
+        Catalog known = Catalog.Local(root);
+        Catalog.Model before = known == null ? null : known.Find(settings.ModelRepo, settings.ModelFile);
+        // Another file of the same model keeps the options. Another model gets what Basalt recommends for it.
+        bool advised = model != null && (before == null || before.Name != model.Name);
+        if (advised)
+        {
+            if (model.Kv.Length > 0 && Array.IndexOf(model.Kv, o.Kv) < 0) o.Kv = model.Kv[0];
+            if (model.Context > 0) o.Context = model.Context.ToString();
+            o.Vision = model.Images ? "dynamic" : "off";
+        }
+        try
+        {
+            settings.ModelRepo = repo;
+            settings.ModelFile = file;
+            settings.Save();
+            server.SaveArgs(o.ToString());
+        }
+        catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) { return Lang.T("The settings could not be saved.") + " " + e.Message; }
+        if (running) Again();
+        else if (!server.Remote) Show(State.Stopped, Ready ? Lang.T("Stopped") : Lang.T("Not set up"));
+        if (!running && server.Remote) return Lang.T("Basalt on this PC uses {0} when it starts the next time.", file);     // nothing runs here now
+        return advised ? Lang.T("Basalt runs {0} now, with the options that Basalt recommends for it.", file) : Lang.T("Basalt runs {0} now.", file);
+    }
+
+    static ToolStripMenuItem Item(Action action)
+    {
+        return new ToolStripMenuItem("", null, (s, e) => action());
+    }
+
+    // The menu's words, in the language that is set.
+    void Name()
+    {
+        open.Text = Lang.T("Open web page");
+        copyKey.Text = Lang.T("Copy API key");
+        log.Text = Lang.T("Show log");
+        free.Text = Lang.T("Free GPU now");
+        pause.Text = Lang.T("Pause (keep GPU free)");
+        overlay.Menu.Text = Lang.T("Overlay");
+        startStop.Text = busy ? Lang.T("Cancel") : server.Running ? Lang.T("Stop") : Lang.T("Start");
+        restart.Text = Lang.T("Restart");
+        configure.Text = Lang.T("Settings…");
+        manage.Text = Lang.T("Models…");
+        farItem.Text = Lang.T("Servers…");
+        askItem.Text = Lang.T("Quick ask…");
+        askItem.ShortcutKeyDisplayString = settings.Bots[0].Hotkey;
+        autostart.Text = Lang.T("Start with Windows");
+        asService.Text = Lang.T("Run Basalt as a Windows service");
+        autoupdate.Text = Lang.T("Update Basalt on start");
+        check.Text = Lang.T("Check for updates now");
+        rollback.Text = Lang.T("Go back to {0}", updater.Previous ?? "");
+        about.Text = Lang.T("About");
+        exit.Text = Lang.T("Exit");
+        Settings.Remote far = server.Far;
+        version.Text = far != null ? Lang.T("Basalt on {0}", far.Name).Replace("&", "&&") : updater.Installed == null ? Lang.T("Basalt is not installed") : "Basalt " + updater.Installed;
+    }
+
+    // Sets the language and the light or dark look that the settings ask for. True when that changed something.
+    bool Look()
+    {
+        string wanted = settings.Language + " " + settings.Theme;
+        if (wanted == look) return false;
+        look = wanted;
+        Lang.Use(settings.Language);
+        Application.SetColorMode(settings.Theme == "dark" ? SystemColorMode.Dark : settings.Theme == "light" ? SystemColorMode.Classic : SystemColorMode.System);
+        return true;
+    }
+
+    // After the settings changed. The status of a running Basalt follows by itself, at the next poll.
+    void Relook()
+    {
+        if (!Look()) return;
+        Name();
+        if (!busy && !server.Running && !server.Remote) Show(State.Stopped, Ready ? Lang.T("Stopped") : Lang.T("Not set up"));
+    }
+
+    // ---- server control ----
+
+    void Start()
+    {
+        if (server.Remote || server.Running || busy) return;      // while another PC's Basalt is followed, none is started here
+        if (Ready) StartServer();
+        else Work(Lang.T("Setting up"), j => Prepare(j, false, false));     // asks, then downloads what is missing
+    }
+
+    void StartServer()
+    {
+        string problem = server.Start();
+        if (problem != null) { trial = false; Balloon(problem, ToolTipIcon.Error); return; }
+        wantPause = false;
+        Show(State.Starting, Lang.T("Starting"));
+    }
+
+    void Stop()
+    {
+        if (server.Running) { Show(State.Starting, Lang.T("Stopping")); overlay.Update(); }       // it may take a few seconds
+        server.Stop();
+        wantPause = false;
+        Show(State.Stopped, Lang.T("Stopped"));
+    }
+
+    // Installs Basalt as a Windows service, or removes that service. Windows asks the user both times.
+    void ToggleService()
+    {
+        if (busy || server.Remote) return;
+        bool was = server.Running;
+        if (!server.AsService)
+        {
+            string other = service.Elsewhere;
+            if (!Ask(Lang.T("Install Basalt as a Windows service?\n\nBasalt then starts with the PC, before anyone signs in, and keeps running when this program exits. "
+                + "It runs under the Local System account. Windows asks for permission.")
+                + (other == null ? "" : "\n\n" + Lang.T("The service runs {0} now, and would be moved to this folder.", other)))) return;
+            if (busy || server.Remote) return;      // a job began while the question was open, or the tray turned to another PC
+            Stop();
+            bool done = service.Install();
+            server.Refresh();
+            if (!done) Balloon(Lang.T("The service was not installed. Details are in service.log."), ToolTipIcon.Warning);
+            else Balloon(Lang.T("Basalt is now a Windows service."), ToolTipIcon.Info);
+            if (done || was) Start();
+            return;
+        }
+        if (!Ask(Lang.T("Remove the Basalt service?\n\nBasalt then runs only while this program does. Windows asks for permission.")) || busy || server.Remote) return;
+        bool gone = service.Remove();
+        server.Refresh();
+        if (!gone) { Balloon(Lang.T("The service was not removed. Details are in service.log."), ToolTipIcon.Warning); return; }
+        Show(State.Stopped, Lang.T("Stopped"));
+        if (was) Start();
+    }
+
+    void OnCrash(string lastLine)
+    {
+        Show(State.Stopped, Lang.T("Stopped"));
+        if (lastLine == null) return;       // the service was stopped by someone, not by a fault
+        if (trial) { GoBack(Lang.T("The new version did not start.") + " " + lastLine); return; }
+        Balloon(Lang.T("Basalt stopped by itself.") + " " + lastLine, ToolTipIcon.Error);
+    }
+
+    void TogglePause()
+    {
+        wantPause = !wantPause;
+        pauseAsked = wantPause ? Environment.TickCount64 : 0;
+        if (wantPause) Post("/pause", "{\"unload\":true}", null);   // Poll repeats it until the GPU is free
+        else Post("/wake", "{}", Lang.T("Could not resume yet. Try again in a moment."));
+    }
+
+    void Quit() { End(false); }
+
+    // hurry: Windows shuts down or the user signs out, and ends this program after about five seconds.
+    void End(bool hurry)
+    {
+        if (quitting) return;
+        quitting = true;
+        timer.Stop();
+        soon.Stop();
+        if (job != null) job.Cancelled = true;
+        foreach (Question q in questions.ToArray()) q.Close();
+        if (window != null) window.Close();
+        if (models != null) models.Close();
+        if (others != null) others.Close();
+        if (botsWindow != null) botsWindow.Close();
+        if (aboutWindow != null) aboutWindow.Close();
+        if (quick != null) quick.Close();
+        hotkeys.Dispose();
+        AskWindow.Settle(hurry ? 1000 : 4000);
+        overlay.Close();
+        // A job starts the Basalt that it had to stop again at its end, and Exit cuts that end off. A Windows service
+        // is there to run without this program, so it is started here.
+        if (!hurry && busy && idled && server.AsService && !server.Running)
+        {
+            string problem = server.Start();
+            job.Log(problem == null ? "Exit during the job: the Basalt service is started again." : "Exit during the job: " + problem);
+        }
+        server.Leave(hurry ? 2500 : 10000);     // Basalt as a Windows service goes on
+        icon.Visible = false;
+        icon.Dispose();
+        signals.Dispose();
+        ExitThread();
+    }
+
+    // ---- installing and updating ----
+
+    bool Ready { get { return updater.Installed != null && pack.Present; } }
+
+    // On a worker thread. Installs what is missing. update: also moves to a newer Basalt. all: and to a newer model.
+    Outcome Prepare(Job j, bool update, bool all)
+    {
+        Outcome a = updater.Prepare(j, update), b = new Outcome();
+        if (updater.Installed != null && !a.Declined) b = pack.Prepare(j, all);
+        var o = new Outcome { Updated = a.Updated, Declined = a.Declined || b.Declined, Link = a.Link,
+            Error = Join(a.Error, b.Error), Message = Join(a.Message, b.Message) };
+        if (all && o.Error == null && o.Message == null && !o.Declined) o.Message = Lang.T("Basalt and the model are up to date.");
+        return o;
+    }
+
+    static string Join(string a, string b) { return a == null ? b : b == null ? a : a + " " + b; }
+
+    // Runs a job in the background, then starts the server when it is not running and everything is here.
+    // thenStart false: only when the job itself had to stop it, or when the tray turned back to this PC's Basalt meanwhile.
+    // While another PC's Basalt is followed, none is started here but the Windows service that the job stopped.
+    void Work(string text, Func<Job, Outcome> work, bool thenStart = true)
+    {
+        if (busy) return;
+        bool was = server.Running;
+        busy = true;
+        Show(State.Updating, text);
+        idled = false;
+        var j = job = new Job(Path.Combine(root, "update.log"));
+        j.Progress = t => ui.Post(_ => { if (busy && job == j) Show(State.Updating, t); }, null);
+        j.Amount = (done, total, downloading) => ui.Post(_ =>
+        {
+            if (!busy || job != j) return;
+            overlay.SetFetch(total > 0 ? (double)done / total : 0, !downloading);
+            if (models != null) models.Amount(done, total, downloading);
+        }, null);
+        j.Confirm = question => Ask(j, question);
+        j.StopServer = () =>
+        {
+            ui.Send(_ =>
+            {
+                if (quitting) return;       // the tray is closing, and leaves Basalt as it runs
+                idled = server.AsService && server.Running;
+                server.Stop();
+                wantPause = false;
+            }, null);
+            j.Check();
+        };
+        ThreadPool.QueueUserWorkItem(_ =>
+        {
+            Outcome o;
+            try { o = work(j); }
+            catch (OperationCanceledException) { o = new Outcome { Message = Lang.T("Cancelled. A download goes on from where it stopped next time.") }; }
+            catch (Exception e) { j.Log(e.ToString()); o = new Outcome { Error = e.Message }; }
+            ui.Post(x =>
+            {
+                busy = idled = false;
+                overlay.SetFetch(-1, false);
+                trial = o.Updated;
+                if (o.Error != null) Balloon(o.Error, ToolTipIcon.Warning);
+                else if (o.Message != null) Balloon(o.Message, ToolTipIcon.Info, o.Link);
+                if (models != null) models.Finished(o.Error ?? o.Message);
+                bool start = thenStart || was || owed;
+                owed = false;
+                if (server.Remote)
+                {
+                    // Basalt as a Windows service runs whoever is followed, and the job had to stop it.
+                    if (was && server.AsService && !server.Running)
+                    {
+                        string problem = server.Start();
+                        if (problem != null) Balloon(problem, ToolTipIcon.Error);
+                    }
+                    Show(State.Starting, Lang.T("Connecting"));
+                    Poll();
+                    return;
+                }
+                if (server.Running) { Show(State.Starting, Lang.T("Checking")); Poll(); return; }      // it ran all along
+                Show(State.Stopped, Ready ? Lang.T("Stopped") : Lang.T("Not set up"));
+                if (Ready && start) StartServer();
+            }, null);
+        });
+    }
+
+    // A question that follows from something the user just did. Waits for the answer.
+    bool Ask(string question)
+    {
+        using (var q = new Question(question, false))
+        {
+            signals.Watch(q);
+            questions.Add(q);
+            try { q.ShowDialog(); }
+            finally { questions.Remove(q); }
+            return q.Yes;
+        }
+    }
+
+    // A question from the background work, on its thread. The tray goes on meanwhile: its menu says what is
+    // waited for, and Cancel or Exit there takes the question away.
+    bool Ask(Job j, string question)
+    {
+        Question q = null;
+        var answered = new ManualResetEventSlim();
+        ui.Send(_ =>
+        {
+            if (quitting || j.Cancelled) { answered.Set(); return; }
+            string before = status.Text;
+            q = new Question(question, true);
+            signals.Watch(q);
+            questions.Add(q);
+            q.FormClosed += (s, e) =>
+            {
+                questions.Remove(q);
+                if (busy && job == j && !quitting) Show(State.Updating, before);
+                answered.Set();
+            };
+            Show(State.Updating, Lang.T("Waiting for your answer"));
+            q.Show();
+        }, null);
+        answered.Wait();
+        bool yes = q != null && q.Yes;
+        if (q != null) ui.Post(_ => q.Dispose(), null);
+        j.Check();          // cancelled meanwhile: not a no, the work ends
+        return yes;
+    }
+
+    void Cancel()
+    {
+        job.Cancelled = true;
+        foreach (Question q in questions.ToArray()) if (!q.Modal) q.Close();
+    }
+
+    void GoBack(string reason, bool thenStart = true)
+    {
+        trial = false;
+        if (reason != null) Balloon(reason, ToolTipIcon.Warning);
+        Work(Lang.T("Going back"), updater.Rollback, thenStart);
+    }
+
+    // ---- status ----
+
+    void Poll()
+    {
+        Settings.Remote at = server.Far;
+        // This PC's own Basalt is not asked while a job runs here, which may have stopped it. Another PC's is asked all the
+        // same: it is given its key only for as long as it goes on answering as Basalt.
+        if (polling || (at == null && (busy || !server.Running))) return;
+        polling = true;
+        ThreadPool.QueueUserWorkItem(_ =>
+        {
+            Server.Look look = null;
+            string why = null;
+            try
+            {
+                // Without the key: that is for a server that has said it is Basalt.
+                look = at == null ? server.AskHere() : Server.Ask(at.Address, 4000);
+                if (at != null && look.Health != null) why = Doubt(at, look.Health);
+            }
+            catch (Exception) { look = look ?? new Server.Look { Silent = true }; }     // whatever an answer does to this, it ends here
+            ui.Post(x =>
+            {
+                polling = false;
+                if (at != server.Far) { Poll(); return; }       // another Basalt is followed since
+                Update(look, why);
+            }, null);
+        });
+    }
+
+    // On a worker thread. What is wrong with another PC's key, or null. The key is tried until it is taken, and again
+    // after a request that it was turned down for.
+    string Doubt(Settings.Remote at, Dictionary<string, object> h)
+    {
+        if (!Flag(h, "api_key") || (keyFine == at && !server.Refused(at))) return null;
+        if (at.Key.Length == 0) return Lang.T("It asks for an API key");
+        try
+        {
+            Server.Send(at.Address, at.Key, "GET", "/metrics?format=prometheus", null);
+            keyFine = at;
+            server.Taken(at);
+            return null;
+        }
+        catch (System.Net.Http.HttpRequestException e)
+        {
+            return e.StatusCode == System.Net.HttpStatusCode.Unauthorized || e.StatusCode == System.Net.HttpStatusCode.Forbidden ? Lang.T("The API key is not accepted") : null;
+        }
+        catch (Exception e) when (e is TimeoutException || e is IOException) { return null; }       // the next look tries again
+    }
+
+    // look: what the Basalt that is followed said about itself. why: what is wrong with another PC's key, if anything.
+    void Update(Server.Look look, string why)
+    {
+        Settings.Remote far = server.Far;
+        Dictionary<string, object> h = look.Health;
+        if (far != null)
+        {
+            why = why ?? look.Why;
+            // One look without an answer, as over a slow connection, changes nothing yet.
+            if (look.Silent && server.Answers(far) && ++missed < 2) return;
+            missed = 0;
+            server.Met(why == null ? far : null);       // also while a job runs here: the overlay asks it meanwhile
+            if (why == null)
+            {
+                // Back after a long time out of reach: how it is paused now may be someone else's doing, and is left alone.
+                long now = Environment.TickCount64;
+                if (answeredAt != 0 && now - answeredAt > forgetPause) pauseAsked = 0;
+                answeredAt = now;
+            }
+        }
+        if (busy || (far == null && !server.Running)) return;       // while a job runs, the status is the job's
+        if (far != null && why != null) { Show(look.Starting ? State.Starting : State.Stopped, why); return; }
+        if (h == null)
+        {
+            if (state != State.Starting) Show(State.Starting, Lang.T("Not answering"));
+            return;
+        }
+        if (far == null) trial = false;     // this PC's own new version has answered
+        bool loaded = Flag(h, "loaded"), paused = Flag(h, "paused");
+        wantPause = paused;
+        // Done, lifted, or never taken: the pause is this tray's doing no longer.
+        if (pauseAsked != 0 && (paused ? !loaded : Environment.TickCount64 - pauseAsked > 10000)) pauseAsked = 0;
+        if (paused && loaded)
+        {
+            // This PC's own is asked again at each look, one at a time, until the request that holds the GPU is done.
+            // Another PC's only when the pause was asked for here: following it changes nothing there.
+            bool mine = far == null || pauseAsked != 0;
+            if (mine && !repeating)
+            {
+                repeating = true;
+                ThreadPool.QueueUserWorkItem(_ =>
+                {
+                    try { server.Request(far, "POST", "/pause", "{\"unload\":true}"); } catch (Exception) { }
+                    ui.Post(x => repeating = false, null);
+                });
+            }
+            Show(State.Paused, mine ? Lang.T("Pausing, finishing a request") : Lang.T("Paused, model on GPU"));
+        }
+        else if (paused) Show(State.Paused, Lang.T("Paused, GPU free"));
+        else if (Flag(h, "loading"))
+        {
+            int percent = Json.Percent(h);      // -1: Basalt gives none
+            loading = Math.Max(0, percent);
+            Show(State.Loading, percent < 0 ? Lang.T("Loading model") : Lang.T("Loading model {0}%", percent));
+            soon.Start();       // not only every three seconds, so that the percent moves on evenly
+        }
+        else if (loaded) Show(State.Loaded, Lang.T("Ready, model on GPU"));
+        else Show(State.Idle, Lang.T("Ready, GPU free"));
+    }
+
+    static bool Flag(Dictionary<string, object> h, string key)
+    {
+        object v;
+        return h.TryGetValue(key, out v) && v is bool && (bool)v;
+    }
+
+    void Show(State s, string text)
+    {
+        bool up = server.Running, answering = s >= State.Idle;
+        status.Text = text;
+        if (s == State.Updating && models != null) models.Status(text);
+        Settings.Remote far = s == State.Updating ? null : server.Far;      // a job is this PC's own work, whoever is followed
+        string tip = (far == null ? "Basalt" : far.Name) + ": " + text;
+        icon.Text = tip.Length > 120 ? tip.Substring(0, 120) + "…" : tip;      // Windows takes 127 characters
+        // The overlay has little room: while the other PC is ready, its name and the dot's colour say enough.
+        overlay.SetStatus(far == null ? text : s == State.Idle || s == State.Loaded ? far.Name : far.Name + ": " + text, ColorOf(s));
+        overlay.SetLoad(s == State.Loading ? loading : -1, s == State.Loaded);
+        startStop.Text = busy ? Lang.T("Cancel") : up ? Lang.T("Stop") : Lang.T("Start");
+        restart.Enabled = up && !busy;
+        open.Enabled = answering;
+        free.Enabled = s == State.Loaded;
+        pause.Enabled = answering;
+        pause.Checked = s == State.Paused;
+        if (s != state || icon.Icon == null) SetIcon(s);
+        state = s;
+    }
+
+    static Color ColorOf(State s)
+    {
+        return s == State.Loaded ? Color.FromArgb(60, 190, 90)
+                : s == State.Idle ? Color.FromArgb(70, 140, 230)
+                : s == State.Paused ? Color.FromArgb(150, 100, 210)
+                : s == State.Stopped ? Color.Gray : Color.FromArgb(240, 180, 40);
+    }
+
+    string LogoFile
+    {
+        get { return Path.Combine(root, "current", "serve", "web", "favicon-32.png"); }
+    }
+
+    void SetIcon(State s)
+    {
+        Color c = ColorOf(s);
+        Icon old = icon.Icon;
+        using (var bmp = new Bitmap(32, 32))
+        {
+            using (var g = Graphics.FromImage(bmp))
+            using (var fill = new SolidBrush(c))
+            {
+                g.SmoothingMode = SmoothingMode.AntiAlias;
+                // Basalt's own icon, read from the installed version, or this program's until there is one. With a dot for the state.
+                try
+                {
+                    using (var m = new MemoryStream(File.ReadAllBytes(LogoFile)))
+                    using (var logo = Image.FromStream(m)) g.DrawImage(logo, 0, 0, 32, 32);
+                }
+                catch (Exception) { using (Bitmap own = AppIcon.At(32)) g.DrawImage(own, 0, 0, 32, 32); }
+                g.FillEllipse(Brushes.Black, 17, 17, 15, 15);
+                g.FillEllipse(fill, 19, 19, 11, 11);
+            }
+            IntPtr handle = bmp.GetHicon();
+            using (var temp = Icon.FromHandle(handle)) icon.Icon = (Icon)temp.Clone();
+            Native.DestroyIcon(handle);
+        }
+        if (old != null) old.Dispose();
+    }
+
+    // ---- menu actions ----
+
+    void Post(string path, string body, string failure)
+    {
+        Settings.Remote at = server.Far;        // the one that the menu was opened for
+        ThreadPool.QueueUserWorkItem(_ =>
+        {
+            string error = null;
+            try { server.Request(at, "POST", path, body); } catch (Exception) { error = failure; }
+            ui.Post(x => { if (error != null) Balloon(error, ToolTipIcon.Warning); Poll(); }, null);
+        });
+    }
+
+    void OpenPage() { if (open.Enabled) Launch(server.Url); }
+
+    void ShowLog()
+    {
+        if (File.Exists(server.LogFile)) Launch(server.LogFile);
+        else Balloon(Lang.T("There is no log yet."), ToolTipIcon.Info);
+    }
+
+    void Launch(string target)
+    {
+        try { Process.Start(new ProcessStartInfo(target) { UseShellExecute = true }); } catch (Exception e) { Balloon(e.Message, ToolTipIcon.Error); }
+    }
+
+    void CopyKey()
+    {
+        try
+        {
+            Clipboard.SetText(server.Key);
+            Balloon(Lang.T("API key copied. The web page asks for it once."), ToolTipIcon.Info);
+        }
+        catch (Exception e) { Balloon(e.Message, ToolTipIcon.Error); }
+    }
+
+    void Balloon(string text, ToolTipIcon kind, string link = null)
+    {
+        balloonLink = link;
+        icon.ShowBalloonTip(6000, "Basalt", text.Length > 250 ? text.Substring(0, 250) : text, kind);
+    }
+
+    // ---- start with Windows ----
+
+    static string OldShortcut
+    {
+        get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Startup), "Basalt.lnk"); }
+    }
+
+    static string RunCommand { get { return "\"" + Application.ExecutablePath + "\""; } }
+
+    static bool AutostartOn()
+    {
+        using (var k = Registry.CurrentUser.OpenSubKey(RunKey))
+            return k != null && string.Equals(k.GetValue(RunName) as string, RunCommand, StringComparison.OrdinalIgnoreCase);
+    }
+
+    void SetAutostart(bool on)
+    {
+        try
+        {
+            using (var k = Registry.CurrentUser.CreateSubKey(RunKey))
+            {
+                if (on) k.SetValue(RunName, RunCommand);
+                else k.DeleteValue(RunName, false);
+            }
+            if (File.Exists(OldShortcut)) File.Delete(OldShortcut);
+        }
+        catch (Exception e) { Balloon(e.Message, ToolTipIcon.Error); }
+    }
+}

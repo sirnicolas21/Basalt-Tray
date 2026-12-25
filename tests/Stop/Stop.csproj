@@ -1,0 +1,6 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <!-- Without a console of its own, like the tray. -->
+    <OutputType>WinExe</OutputType>
+  </PropertyGroup>
+</Project>

@@ -1,0 +1,306 @@
+using System;
+using System.ComponentModel;
+using System.Diagnostics;
+using System.IO;
+using System.Linq;
+using System.Runtime.InteropServices;
+using System.Security.Principal;
+using System.Text.RegularExpressions;
+using System.Threading;
+using Microsoft.Win32;
+
+// Basalt as a Windows service: the server then starts with the PC, before anyone signs in, and goes on when the tray exits.
+// Windows starts this same program with --service, and it runs the server the way the tray does, without a window.
+// The tray starts and stops the service in place of a server of its own.
+// Installing and removing the service needs administrator rights: the tray starts this program once more,
+// with --install-service or --remove-service, and Windows asks the user.
+class Service
+{
+    public const string Name = "BasaltServer";
+    const int Stopped = 1, Starting = 2, Stopping = 3, Up = 4;
+    readonly string root;
+
+    public Service(string root) { this.root = root; }
+
+    static string Exe { get { return Environment.ProcessPath; } }
+    static string LogFile(string root) { return Path.Combine(root, "service.log"); }
+
+    // ---- what the tray asks and does, without special rights ----
+
+    // The program that the service runs, or null when there is no such service.
+    static string Program
+    {
+        get
+        {
+            try
+            {
+                using (RegistryKey k = Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Services\" + Name))
+                {
+                    string image = k == null ? null : k.GetValue("ImagePath") as string;
+                    // Removed, and only still listed until every program lets go of it.
+                    if (image == null || Convert.ToInt32(k.GetValue("DeleteFlag", 0)) != 0) return null;
+                    return image.StartsWith("\"") ? image.Split('"')[1] : image.Split(' ')[0];
+                }
+            }
+            catch (Exception e) when (e is System.Security.SecurityException || e is IOException || e is UnauthorizedAccessException || e is InvalidCastException || e is FormatException) { return null; }
+        }
+    }
+
+    // The service is installed, and it is this program, in this folder, that it runs.
+    public virtual bool Here { get { return string.Equals(Program, Exe, StringComparison.OrdinalIgnoreCase); } }
+
+    // The other program that the service runs now. Null when there is no service, or it runs this one.
+    public virtual string Elsewhere { get { return Here ? null : Program; } }
+
+    // 0 when Windows does not say, else its number for the state: 1 stopped, 2 starting, 3 stopping, 4 running.
+    protected virtual int State
+    {
+        get
+        {
+            Status s = default(Status);
+            return Open(4, service => QueryServiceStatus(service, out s)) == 0 ? s.State : 0;       // 4: to ask for the status
+        }
+    }
+
+    // Windows' error number for how the service ended: 0 when it was stopped as asked. -1 when Windows does not say.
+    protected virtual int Code
+    {
+        get
+        {
+            Status s = default(Status);
+            return Open(4, service => QueryServiceStatus(service, out s)) == 0 ? s.ExitCode : -1;
+        }
+    }
+
+    // 0: it is not stopped, or Windows does not say. 1: someone stopped it. 2: it went away by itself, or did not start.
+    public int Ended { get { return State != Stopped ? 0 : Code == 0 ? 1 : 2; } }
+
+    public bool Running { get { int s = State; return s == Starting || s == Up; } }
+
+    // Null when the service runs, else what is wrong.
+    public virtual string Start()
+    {
+        int error = 0;
+        for (int i = 0; i < 25; i++)
+        {
+            error = Open(0x14, service => StartServiceW(service, 0, IntPtr.Zero));       // to start, and to ask
+            if (error != 1056 || State != Stopped) break;
+            Thread.Sleep(200);      // stopped, and "runs already": the program of its last run is still ending
+        }
+        if (error == 5 || error == 1060) return Lang.T("Windows does not let this account start or stop the Basalt service.");
+        if (error != 0 && error != 1056) return Lang.T("The Basalt service did not start (Windows error {0}).", error);     // 1056: it runs already
+        for (int i = 0; i < 100; i++)
+        {
+            int s = State;
+            if (s == Up) return null;
+            if (s == Stopped) return Lang.T("The Basalt service did not start.") + " " + Last(LogFile(root));
+            Thread.Sleep(100);
+        }
+        return null;        // still starting: the tray's own look at it says the rest
+    }
+
+    public virtual void Stop()
+    {
+        for (int i = 0; i < 50; i++)
+        {
+            Status s;
+            int error = Open(0x24, service => ControlService(service, 1, out s));       // to stop, and to ask
+            if (error == 0) break;
+            if (error == 5 || error == 1060) return;        // not allowed, or no such service
+            // While it starts or stops, Windows refuses a stop, and under more than one number (seen: 1062, then 1052).
+            int state = State;
+            if (error != 1061 && state != Starting && state != Stopping) return;      // not running
+            Thread.Sleep(200);              // it is asked again
+        }
+        for (int i = 0; i < 200 && State > Stopped; i++) Thread.Sleep(100);
+    }
+
+    // What Basalt wrote last, for when it went away by itself.
+    public virtual string LastLine { get { return Last(Path.Combine(root, "basalt.log")); } }
+
+    // Windows asks the user. True when the service then runs this program.
+    public virtual bool Install() { return Elevated("--install-service " + WindowsIdentity.GetCurrent().User.Value) && Here; }
+
+    // Windows asks the user. True when there is no service any more.
+    public virtual bool Remove() { return Elevated("--remove-service") && Program == null; }
+
+    static bool Elevated(string arguments)
+    {
+        try
+        {
+            var info = new ProcessStartInfo(Exe, arguments) { Verb = "runas", UseShellExecute = true };
+            using (Process p = Process.Start(info)) return p != null && p.WaitForExit(90000) && p.ExitCode == 0;
+        }
+        catch (Win32Exception) { return false; }        // the user said no to Windows
+    }
+
+    // Opens the service with the rights asked for and does the work. 0, or Windows' error number.
+    static int Open(int rights, Func<IntPtr, bool> work)
+    {
+        IntPtr manager = OpenSCManagerW(null, null, 1);     // 1: to connect
+        if (manager == IntPtr.Zero) return Marshal.GetLastWin32Error();
+        try
+        {
+            IntPtr service = OpenServiceW(manager, Name, rights);
+            if (service == IntPtr.Zero) return Marshal.GetLastWin32Error();
+            try { return work(service) ? 0 : Marshal.GetLastWin32Error(); }
+            finally { CloseServiceHandle(service); }
+        }
+        finally { CloseServiceHandle(manager); }
+    }
+
+    static void Note(string root, string text)
+    {
+        try { File.AppendAllText(LogFile(root), DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss ") + text + Environment.NewLine); }
+        catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) { }
+    }
+
+    // The last line of a log, without its time.
+    static string Last(string file)
+    {
+        try
+        {
+            using (var s = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+            using (var r = new StreamReader(s))
+            {
+                string line = r.ReadToEnd().Split('\n').Select(l => l.Trim()).LastOrDefault(l => l.Length > 0) ?? "";
+                return Regex.Replace(line, @"^(\d{4}-\d\d-\d\d )?\d\d:\d\d:\d\d ", "");
+            }
+        }
+        catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) { return ""; }
+    }
+
+    // ---- with administrator rights: installing and removing ----
+
+    // Who may do what with the service: Windows' usual list, and this user may also start and stop it.
+    public static string Access(string user)
+    {
+        return "D:(A;;CCLCSWRPWPDTLOCRRC;;;SY)(A;;CCDCLCSWRPWPDTLOCRSDRCWDWO;;;BA)(A;;CCLCSWLOCRRC;;;IU)(A;;CCLCSWLOCRRC;;;SU)(A;;CCLCSWRPWPLOCRRC;;;" + user + ")";
+    }
+
+    // 0, or the number of the step that failed. Every step is written to service.log.
+    public static int Setup(string[] args, string root)
+    {
+        var service = new Service(root);
+        Action wait = () => { for (int i = 0; i < 200 && service.State > Stopped; i++) Thread.Sleep(100); };
+        if (args[0] == "--remove-service")
+        {
+            Sc(root, "stop", Name);
+            wait();
+            int deleted = Sc(root, "delete", Name);
+            return deleted == 0 || deleted == 1060 ? 0 : 2;       // 1060: there was none
+        }
+        // The user who asked for it, as Windows numbers users. Nothing else is taken from the command line.
+        string user = args.Length > 1 ? args[1] : "";
+        // An account of this PC or its domain, or a Microsoft Entra one.
+        if (!Regex.IsMatch(user, @"^S-1-(5-21|12-1)(-\d{1,10}){3,5}\z")) { Note(root, "No user was named, so nothing was installed."); return 1; }
+        string run = "\"" + Exe + "\" --service";
+        int made;
+        if (Program == null) made = Sc(root, "create", Name, "binPath=", run, "start=", "auto", "DisplayName=", "Basalt server");
+        else
+        {
+            // It ran another folder's program: it is moved here.
+            Sc(root, "stop", Name);
+            wait();
+            made = Sc(root, "config", Name, "binPath=", run, "start=", "auto");
+        }
+        if (made != 0) return 2;
+        Sc(root, "description", Name, "Runs the Basalt server of " + root.TrimEnd('\\') + ". Installed by BasaltTray, which also starts and stops it.");
+        // Basalt went away by itself: Windows starts it again after a minute. After the listed actions
+        // Windows repeats the last one, so it does that each time, not only twice.
+        Sc(root, "failure", Name, "reset=", "86400", "actions=", "restart/60000/restart/60000");
+        return Sc(root, "sdset", Name, Access(user)) == 0 ? 0 : 3;
+    }
+
+    // Runs Windows' own sc.exe. Its exit code is Windows' error number.
+    static int Sc(string root, params string[] words)
+    {
+        var info = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "sc.exe")) { UseShellExecute = false, CreateNoWindow = true };
+        foreach (string w in words) info.ArgumentList.Add(w);
+        int code = -1;
+        try
+        {
+            using (Process p = Process.Start(info)) if (p.WaitForExit(30000)) code = p.ExitCode;
+        }
+        catch (Win32Exception) { }
+        Note(root, "sc " + string.Join(" ", words) + ": " + (code == 0 ? "done" : code == -1 ? "did not run" : "Windows error " + code));
+        return code;
+    }
+
+    // ---- run by Windows, as the service ----
+
+    static string folder;
+    static Server server;
+    static IntPtr handle;
+    // Kept here, so that they live as long as Windows may call them.
+    static readonly MainProc main = Begin;
+    static readonly Handler handler = Control;
+
+    // Returns when the service has stopped. 0, or Windows' error number: 1063 when it was not Windows that started this.
+    public static int Host(string root)
+    {
+        folder = root;
+        return StartServiceCtrlDispatcherW(new[] { new Entry { Name = Name, Main = main }, new Entry() }) ? 0 : Marshal.GetLastWin32Error();
+    }
+
+    static void Begin(int count, IntPtr words)
+    {
+        handle = RegisterServiceCtrlHandlerExW(Name, handler, IntPtr.Zero);
+        Report(Starting, 0);
+        string problem;
+        try
+        {
+            // Settings are read, never written, here: the tray is where they are changed.
+            Settings settings = Settings.Peek(folder);
+            for (int i = 0; i < 6 && settings.Unread && !settings.Broken; i++) { Thread.Sleep(500); settings = Settings.Peek(folder); }
+            server = new Server(folder, settings);
+            // Ending without a word to Windows makes it start the service again, as it was told at install.
+            server.Exited += line => { Note(folder, "Basalt stopped by itself. " + line); Environment.Exit(1); };
+            // With the defaults in place of the user's settings, Basalt could be open to the network against their wish.
+            problem = settings.Unread ? "settings.json could not be read, so Basalt was not started." : server.Start();
+        }
+        catch (Exception e) { problem = e.Message; }
+        if (problem != null) Note(folder, problem);
+        Report(problem == null ? Up : Stopped, problem == null ? 0 : 1);
+    }
+
+    static int Control(int control, int type, IntPtr data, IntPtr context)
+    {
+        if (control == 4) return 0;                         // asked how it is
+        if (control != 1 && control != 5) return 120;       // 1: stop, 5: Windows shuts down. Nothing else is done here.
+        Report(Stopping, 0);
+        try { if (server != null) server.Stop(control == 5 ? 3000 : 10000); }      // when Windows shuts down it waits for no one long
+        catch (Exception e) { Note(folder, "Stopping: " + e.Message); }      // stopped is reported whatever happens, or Windows would start it again
+        Report(Stopped, 0);
+        return 0;
+    }
+
+    // failure: a number of this program's own, for a start that did not work. The reason is in service.log.
+    static void Report(int state, int failure)
+    {
+        var s = new Status { Type = 0x10, State = state, Accepts = state == Up ? 1 | 4 : 0,      // its own process; takes stop and shutdown
+            ExitCode = failure == 0 ? 0 : 1066, OwnExitCode = failure, WaitHint = state == Starting || state == Stopping ? 20000 : 0 };
+        SetServiceStatus(handle, ref s);
+    }
+
+    // ---- Windows ----
+
+    delegate void MainProc(int count, IntPtr words);
+    delegate int Handler(int control, int type, IntPtr data, IntPtr context);
+
+    [StructLayout(LayoutKind.Sequential)]
+    struct Status { public int Type, State, Accepts, ExitCode, OwnExitCode, CheckPoint, WaitHint; }
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    struct Entry { [MarshalAs(UnmanagedType.LPWStr)] public string Name; public MainProc Main; }
+
+    [DllImport("advapi32.dll", SetLastError = true, CharSet = CharSet.Unicode)] static extern IntPtr OpenSCManagerW(string machine, string database, int rights);
+    [DllImport("advapi32.dll", SetLastError = true, CharSet = CharSet.Unicode)] static extern IntPtr OpenServiceW(IntPtr manager, string name, int rights);
+    [DllImport("advapi32.dll", SetLastError = true)] static extern bool CloseServiceHandle(IntPtr handle);
+    [DllImport("advapi32.dll", SetLastError = true)] static extern bool QueryServiceStatus(IntPtr service, out Status status);
+    [DllImport("advapi32.dll", SetLastError = true, CharSet = CharSet.Unicode)] static extern bool StartServiceW(IntPtr service, int count, IntPtr words);
+    [DllImport("advapi32.dll", SetLastError = true)] static extern bool ControlService(IntPtr service, int control, out Status status);
+    [DllImport("advapi32.dll", SetLastError = true, CharSet = CharSet.Unicode)] static extern bool StartServiceCtrlDispatcherW([In] Entry[] table);
+    [DllImport("advapi32.dll", SetLastError = true, CharSet = CharSet.Unicode)] static extern IntPtr RegisterServiceCtrlHandlerExW(string name, Handler handler, IntPtr context);
+    [DllImport("advapi32.dll", SetLastError = true)] static extern bool SetServiceStatus(IntPtr handle, ref Status status);
+}
