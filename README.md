@@ -1,8 +1,8 @@
 # BasaltTray
 
-![Version](https://img.shields.io/badge/version-0.0.0.1-blue)
+![Version](https://img.shields.io/badge/version-0.0.0.2-blue)
 ![.NET](https://img.shields.io/badge/.NET-11-512BD4)
-![UI](https://img.shields.io/badge/UI-Windows%20Forms-green)
+![UI](https://img.shields.io/badge/UI-WPF-green)
 ![Platform](https://img.shields.io/badge/platform-Windows%2011-lightgrey)
 ![Languages](https://img.shields.io/badge/languages-English%20%7C%20%CE%95%CE%BB%CE%BB%CE%B7%CE%BD%CE%B9%CE%BA%CE%AC-orange)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)

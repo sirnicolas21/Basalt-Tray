@@ -307,6 +307,7 @@ class Fake : Service
     public Fake(string root) : base(root) { }
     public override bool Here { get { return here; } }
     protected override int State { get { return here ? state : 0; } }
+    protected override int Code { get { return 1067; } }       // it ended by itself. Not asked of Windows: this PC may have the real service
     public override string Start() { starts++; if (problem == null) state = 4; return problem; }
     public override void Stop() { stops++; state = 1; }
     public override string LastLine { get { return "last words"; } }
