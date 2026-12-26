@@ -19,8 +19,9 @@ class Tray : ApplicationContext
     readonly string root;
     readonly NotifyIcon icon = new NotifyIcon();
     readonly System.Windows.Forms.Timer timer = new System.Windows.Forms.Timer();
-    readonly ToolStripMenuItem version, status, open, startStop, restart, free, pause, copyKey, autostart, asService, autoupdate, configure, manage, farItem, askItem, check, rollback, log, about, exit;
-    readonly ToolStripSeparator gap = new ToolStripSeparator();
+    readonly Ui.TrayMenu menu;
+    readonly Ui.Entry version, status, open, startStop, restart, free, pause, copyKey, autostart, asService, autoupdate, configure, manage, farItem, askItem, check, rollback, log, about, exit;
+    readonly System.Windows.Controls.Separator gap = new System.Windows.Controls.Separator();
     readonly SynchronizationContext ui;
     readonly Server server;
     readonly Service service;
@@ -63,69 +64,72 @@ class Tray : ApplicationContext
         // A folder that was never set up shows its settings first.
         bool fresh = !File.Exists(Path.Combine(root, "settings.json")) || !File.Exists(Path.Combine(root, "basalt-args.txt"));
         settings = new Settings(root);
-        Look();                                 // before the first control is made
-        var menu = new ContextMenuStrip();      // creating a control installs the UI context
+        Look();                                 // before the first window is made
+        menu = new Ui.TrayMenu();
         ui = new WindowsFormsSynchronizationContext();
         service = new Service(root);
         server = new Server(root, settings, service);
         server.Follow(settings.Active);
         updater = new Updater(root);
         pack = new ModelPack(root, settings);
-        overlay = new Overlay(server, settings);
+        overlay = new Overlay(server, settings) { Whole = menu };
         server.Exited += line => ui.Post(_ => OnCrash(line), null);
 
-        version = new ToolStripMenuItem("Basalt") { Enabled = false };
-        status = new ToolStripMenuItem("") { Enabled = false };
-        open = Item(OpenPage);
-        open.Font = new Font(menu.Font, FontStyle.Bold);
+        version = new Ui.Entry { Text = "Basalt", IsEnabled = false };
+        status = new Ui.Entry { IsEnabled = false };
+        open = new Ui.Entry(OpenPage);
+        open.FontWeight = System.Windows.FontWeights.SemiBold;
         // While another PC's Basalt is followed, the entry is there only as Cancel, and the others about this PC's own are left out.
         // One that is clicked all the same, in a menu that was open when the tray turned, does nothing.
-        startStop = Item(() => { if (busy) Cancel(); else if (server.Remote) return; else if (server.Running) Stop(); else Start(); });
-        restart = Item(() => { if (!server.Remote) Again(); });
-        free = Item(() => Post("/unload", "{}", Lang.T("Basalt is busy. Try again when the request is done.")));
-        pause = Item(TogglePause);
-        copyKey = Item(CopyKey);
-        autostart = Item(() => SetAutostart(!autostart.Checked));
-        asService = Item(ToggleService);
-        autoupdate = Item(() => { settings.UpdateOnStart = !settings.UpdateOnStart; settings.Save(); });
-        configure = Item(() => ShowSettings(false));
-        manage = Item(ShowModels);
-        farItem = Item(() => ShowServers());
-        askItem = Item(() => OpenAsk(settings.Bots[0], "", IntPtr.Zero));
-        check = Item(() => Work(Lang.T("Checking for updates"), j => Prepare(j, true, true), false));
-        rollback = Item(() => { if (server.Remote) return; bool was = server.Running; Stop(); GoBack(null, was); });
-        log = Item(ShowLog);
-        about = Item(ShowAbout);
-        exit = Item(Quit);
-        menu.Items.AddRange(new ToolStripItem[] {
-            version, status, new ToolStripSeparator(),
-            open, askItem, copyKey, log, new ToolStripSeparator(),
-            free, pause, overlay.Menu, new ToolStripSeparator(),
+        startStop = new Ui.Entry(() => { if (busy) Cancel(); else if (server.Remote) return; else if (server.Running) Stop(); else Start(); });
+        restart = new Ui.Entry(() => { if (!server.Remote) Again(); });
+        free = new Ui.Entry(() => Post("/unload", "{}", Lang.T("Basalt is busy. Try again when the request is done.")));
+        pause = new Ui.Entry(TogglePause);
+        copyKey = new Ui.Entry(CopyKey);
+        autostart = new Ui.Entry(() => SetAutostart(!autostart.IsChecked));
+        asService = new Ui.Entry(ToggleService);
+        autoupdate = new Ui.Entry(() => { settings.UpdateOnStart = !settings.UpdateOnStart; settings.Save(); });
+        configure = new Ui.Entry(() => ShowSettings(false));
+        manage = new Ui.Entry(ShowModels);
+        farItem = new Ui.Entry(() => ShowServers());
+        askItem = new Ui.Entry(() => OpenAsk(settings.Bots[0], "", IntPtr.Zero));
+        check = new Ui.Entry(() => Work(Lang.T("Checking for updates"), j => Prepare(j, true, true), false));
+        rollback = new Ui.Entry(() => { if (server.Remote) return; bool was = server.Running; Stop(); GoBack(null, was); });
+        log = new Ui.Entry(ShowLog);
+        about = new Ui.Entry(ShowAbout);
+        exit = new Ui.Entry(Quit);
+        // null: a line between two groups.
+        foreach (System.Windows.Controls.Control c in new System.Windows.Controls.Control[] {
+            version, status, null,
+            open, askItem, copyKey, log, null,
+            free, pause, overlay.Menu, null,
             startStop, restart, gap,
-            farItem, manage, configure, autostart, asService, autoupdate, check, rollback, new ToolStripSeparator(), about, exit });
+            farItem, manage, configure, autostart, asService, autoupdate, check, rollback, null, about, exit }) menu.Items.Add(c ?? new System.Windows.Controls.Separator());
         Name();
-        menu.Opening += (s, e) =>
+        menu.Opening += () =>
         {
             Name();
-            autostart.Checked = AutostartOn();
+            overlay.FillMenu();
+            autostart.IsChecked = AutostartOn();
             // While another PC's Basalt is followed, what is only about this PC's own is left out.
             bool far = server.Remote;
-            copyKey.Visible = far ? server.Key.Length > 0 : server.Shared;
-            log.Visible = restart.Visible = asService.Visible = autoupdate.Visible = check.Visible = !far;
-            startStop.Visible = gap.Visible = !far || busy;     // it is Cancel while a download runs
-            autoupdate.Checked = settings.UpdateOnStart;
-            asService.Checked = server.AsService;
-            asService.Enabled = !busy;
-            rollback.Visible = !far && updater.Previous != null;
-            rollback.Enabled = check.Enabled = !busy;
+            copyKey.Shown = far ? server.Key.Length > 0 : server.Shared;
+            log.Shown = restart.Shown = asService.Shown = autoupdate.Shown = check.Shown = !far;
+            startStop.Shown = !far || busy;     // it is Cancel while a download runs
+            gap.Visibility = startStop.Visibility;
+            autoupdate.IsChecked = settings.UpdateOnStart;
+            asService.IsChecked = server.AsService;
+            asService.IsEnabled = !busy;
+            rollback.Shown = !far && updater.Previous != null;
+            rollback.IsEnabled = check.IsEnabled = !busy;
         };
 
-        icon.ContextMenuStrip = menu;
+        icon.MouseUp += (s, e) => { if (e.Button == MouseButtons.Right) menu.Open(); };
         icon.DoubleClick += (s, e) => OpenPage();
         icon.BalloonTipClicked += (s, e) => { if (balloonLink != null) Launch(balloonLink); };
         Show(State.Stopped, Lang.T("Stopped"));
         icon.Visible = true;
-        settings.Warn = t => Balloon(t, ToolTipIcon.Warning);
+        settings.Warn = Faults.Warn = t => Balloon(t, ToolTipIcon.Warning);
         if (settings.Broken) settings.Warn(Lang.T("settings.json has a mistake in it, so the defaults are used."));
         Astray();
 
@@ -133,7 +137,6 @@ class Tray : ApplicationContext
         if (File.Exists(OldShortcut)) SetAutostart(true);
 
         signals = new Signals(End);
-        signals.Watch(overlay);
         hotkeys = new Hotkey(Pressed);
         Rekey();
 
@@ -159,12 +162,11 @@ class Tray : ApplicationContext
         if (window != null) { window.Activate(); return; }
         var w = window = new SettingsWindow(root, settings, server, first, () => busy);
         signals.Watch(w);
-        w.FormClosed += (s, e) =>
+        w.Closed += (s, e) =>
         {
             window = null;
             if (w.Saved) Apply(w, first);
             else if (first && !quitting) Begin();
-            w.Dispose();
         };
         w.Show();
     }
@@ -233,13 +235,13 @@ class Tray : ApplicationContext
     {
         if (models != null)
         {
-            if (models.WindowState == FormWindowState.Minimized) models.WindowState = FormWindowState.Normal;
+            if (models.WindowState == System.Windows.WindowState.Minimized) models.WindowState = System.Windows.WindowState.Normal;
             models.Activate();
             return;
         }
         var w = models = new ModelsWindow(root, settings) { Busy = () => busy, Download = Download, Use = Use, Cancel = () => { if (busy) job.Cancelled = true; } };
         signals.Watch(w);
-        w.FormClosed += (s, e) => { models = null; w.Dispose(); };
+        w.Closed += (s, e) => models = null;
         w.Show();
     }
 
@@ -249,14 +251,14 @@ class Tray : ApplicationContext
     {
         if (others != null)
         {
-            if (others.WindowState == FormWindowState.Minimized) others.WindowState = FormWindowState.Normal;
+            if (others.WindowState == System.Windows.WindowState.Minimized) others.WindowState = System.Windows.WindowState.Normal;
             if (page > 0) others.Page = page;
             others.Activate();
             return;
         }
         var w = others = new ServersWindow(settings, server, page) { Follow = Follow, Changed = Refollow, Kept = () => { if (botsWindow != null) botsWindow.Ask(); } };
         signals.Watch(w);
-        w.FormClosed += (s, e) => { others = null; w.Dispose(); };
+        w.Closed += (s, e) => others = null;
         w.Show();
     }
 
@@ -265,7 +267,7 @@ class Tray : ApplicationContext
         if (aboutWindow != null) { aboutWindow.Activate(); return; }
         var w = aboutWindow = new AboutWindow(updater.Installed);
         signals.Watch(w);
-        w.FormClosed += (s, e) => { aboutWindow = null; w.Dispose(); };
+        w.Closed += (s, e) => aboutWindow = null;
         w.Show();
     }
 
@@ -309,7 +311,7 @@ class Tray : ApplicationContext
         var w = quick = new AskWindow(settings, server, bot, text, from) { Failed = t => { if (!quitting) Balloon(t, ToolTipIcon.Warning); } };
         signals.Watch(w);
         w.Setup = () => { Settings.Bot at = w.Bot; w.Close(); ShowBots(at); };
-        w.FormClosed += (s, e) => { if (quick == w) quick = null; ui.Post(x => w.Dispose(), null); };
+        w.Closed += (s, e) => { if (quick == w) quick = null; };
         w.Show();
     }
 
@@ -318,7 +320,7 @@ class Tray : ApplicationContext
         if (botsWindow != null) { botsWindow.Activate(); return; }
         var w = botsWindow = new BotsWindow(settings, at) { Servers = () => ShowServers(1) };
         signals.Watch(w);
-        w.FormClosed += (s, e) => { botsWindow = null; if (w.Saved && !quitting) Rekey(); w.Dispose(); };
+        w.Closed += (s, e) => { botsWindow = null; if (w.Saved && !quitting) Rekey(); };
         w.Show();
     }
 
@@ -406,11 +408,6 @@ class Tray : ApplicationContext
         return advised ? Lang.T("Basalt runs {0} now, with the options that Basalt recommends for it.", file) : Lang.T("Basalt runs {0} now.", file);
     }
 
-    static ToolStripMenuItem Item(Action action)
-    {
-        return new ToolStripMenuItem("", null, (s, e) => action());
-    }
-
     // The menu's words, in the language that is set.
     void Name()
     {
@@ -426,7 +423,7 @@ class Tray : ApplicationContext
         manage.Text = Lang.T("Models…");
         farItem.Text = Lang.T("Servers…");
         askItem.Text = Lang.T("Quick ask…");
-        askItem.ShortcutKeyDisplayString = settings.Bots[0].Hotkey;
+        askItem.InputGestureText = settings.Bots[0].Hotkey;
         autostart.Text = Lang.T("Start with Windows");
         asService.Text = Lang.T("Run Basalt as a Windows service");
         autoupdate.Text = Lang.T("Update Basalt on start");
@@ -435,7 +432,7 @@ class Tray : ApplicationContext
         about.Text = Lang.T("About");
         exit.Text = Lang.T("Exit");
         Settings.Remote far = server.Far;
-        version.Text = far != null ? Lang.T("Basalt on {0}", far.Name).Replace("&", "&&") : updater.Installed == null ? Lang.T("Basalt is not installed") : "Basalt " + updater.Installed;
+        version.Text = far != null ? Lang.T("Basalt on {0}", far.Name) : updater.Installed == null ? Lang.T("Basalt is not installed") : "Basalt " + updater.Installed;
     }
 
     // Sets the language and the light or dark look that the settings ask for. True when that changed something.
@@ -445,7 +442,7 @@ class Tray : ApplicationContext
         if (wanted == look) return false;
         look = wanted;
         Lang.Use(settings.Language);
-        Application.SetColorMode(settings.Theme == "dark" ? SystemColorMode.Dark : settings.Theme == "light" ? SystemColorMode.Classic : SystemColorMode.System);
+        Shell.Look(settings.Theme);
         return true;
     }
 
@@ -476,7 +473,8 @@ class Tray : ApplicationContext
 
     void Stop()
     {
-        if (server.Running) { Show(State.Starting, Lang.T("Stopping")); overlay.Update(); }       // it may take a few seconds
+        if (server.Running) { Show(State.Starting, Lang.T("Stopping")); overlay.ShowNow(); }      // it may take a few seconds
+        if (quitting) return;
         server.Stop();
         wantPause = false;
         Show(State.Stopped, Lang.T("Stopped"));
@@ -548,6 +546,7 @@ class Tray : ApplicationContext
         if (quick != null) quick.Close();
         hotkeys.Dispose();
         AskWindow.Settle(hurry ? 1000 : 4000);
+        menu.IsOpen = false;
         overlay.Close();
         // A job starts the Basalt that it had to stop again at its end, and Exit cuts that end off. A Windows service
         // is there to run without this program, so it is started here.
@@ -648,14 +647,12 @@ class Tray : ApplicationContext
     // A question that follows from something the user just did. Waits for the answer.
     bool Ask(string question)
     {
-        using (var q = new Question(question, false))
-        {
-            signals.Watch(q);
-            questions.Add(q);
-            try { q.ShowDialog(); }
-            finally { questions.Remove(q); }
-            return q.Yes;
-        }
+        var q = new Question(question, false);
+        signals.Watch(q);
+        questions.Add(q);
+        try { q.Wait(IntPtr.Zero); }
+        finally { questions.Remove(q); }
+        return q.Yes;
     }
 
     // A question from the background work, on its thread. The tray goes on meanwhile: its menu says what is
@@ -671,7 +668,7 @@ class Tray : ApplicationContext
             q = new Question(question, true);
             signals.Watch(q);
             questions.Add(q);
-            q.FormClosed += (s, e) =>
+            q.Closed += (s, e) =>
             {
                 questions.Remove(q);
                 if (busy && job == j && !quitting) Show(State.Updating, before);
@@ -682,7 +679,6 @@ class Tray : ApplicationContext
         }, null);
         answered.Wait();
         bool yes = q != null && q.Yes;
-        if (q != null) ui.Post(_ => q.Dispose(), null);
         j.Check();          // cancelled meanwhile: not a no, the work ends
         return yes;
     }
@@ -827,11 +823,11 @@ class Tray : ApplicationContext
         overlay.SetStatus(far == null ? text : s == State.Idle || s == State.Loaded ? far.Name : far.Name + ": " + text, ColorOf(s));
         overlay.SetLoad(s == State.Loading ? loading : -1, s == State.Loaded);
         startStop.Text = busy ? Lang.T("Cancel") : up ? Lang.T("Stop") : Lang.T("Start");
-        restart.Enabled = up && !busy;
-        open.Enabled = answering;
-        free.Enabled = s == State.Loaded;
-        pause.Enabled = answering;
-        pause.Checked = s == State.Paused;
+        restart.IsEnabled = up && !busy;
+        open.IsEnabled = answering;
+        free.IsEnabled = s == State.Loaded;
+        pause.IsEnabled = answering;
+        pause.IsChecked = s == State.Paused;
         if (s != state || icon.Icon == null) SetIcon(s);
         state = s;
     }
@@ -889,7 +885,7 @@ class Tray : ApplicationContext
         });
     }
 
-    void OpenPage() { if (open.Enabled) Launch(server.Url); }
+    void OpenPage() { if (open.IsEnabled) Launch(server.Url); }
 
     void ShowLog()
     {

@@ -3,11 +3,13 @@
   <PropertyGroup>
     <OutputType>Exe</OutputType>
     <TargetFramework>net11.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
     <UseWindowsForms>true</UseWindowsForms>
     <Nullable>disable</Nullable>
     <ImplicitUsings>disable</ImplicitUsings>
     <AssemblyName>test</AssemblyName>
-    <NoWarn>SYSLIB0014;CS0618</NoWarn>
+    <NoWarn>SYSLIB0014;CS0618;WPF0001;WFO0003</NoWarn>
     <Src>$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)..\'))</Src>
+    <ApplicationManifest>$(Src)app.manifest</ApplicationManifest>
   </PropertyGroup>
 </Project>

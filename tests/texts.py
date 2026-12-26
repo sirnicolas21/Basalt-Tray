@@ -1,5 +1,5 @@
 # Every text that the program shows, against Locale/Greek.cs: one without Greek, one that nothing shows any more, one that is there twice.
-import collections, glob, os, re, sys
+import collections, glob, html, os, re, sys
 
 src = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 string = r'"((?:[^"\\]|\\.)*)"'
@@ -16,6 +16,12 @@ for f in glob.glob(src + "/**/*.cs", recursive=True):
         k = plain("".join(re.findall(string, m[1])))
         used.add(k)
         if k not in greek: bad.append("no Greek: %s: %r" % (part[-1], k))
+for f in glob.glob(src + "/**/*.xaml", recursive=True):
+    if os.path.relpath(f, src).split(os.sep)[0] in ("bin", "obj", "tests"): continue
+    for m in re.finditer(r"\{l:T '((?:[^'\\]|\\.)*)'\}", read(f)):
+        k = html.unescape(m[1]).replace("\\'", "'")
+        used.add(k)
+        if k not in greek: bad.append("no Greek: %s: %r" % (os.path.basename(f), k))
 bad += ["not used: " + repr(k) for k in greek if k not in used]
 for b in bad: print(b)
 print(len(used), "texts,", len(greek), "in Greek,", len(bad), "problems")

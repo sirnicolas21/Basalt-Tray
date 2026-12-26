@@ -1,4 +1,5 @@
-using System; using System.Collections; using System.Collections.Generic; using System.ComponentModel; using System.Diagnostics; using System.Drawing; using System.Drawing.Imaging; using System.IO; using System.Linq; using System.Net.Http; using System.Reflection; using System.Threading.Tasks; using System.Windows.Forms;
+using System; using System.Collections; using System.Collections.Generic; using System.ComponentModel; using System.Diagnostics; using System.Drawing; using System.Drawing.Imaging; using System.IO; using System.Linq; using System.Net.Http; using System.Reflection; using System.Threading.Tasks; using System.Windows.Forms; using System.Windows.Threading;
+using Button = System.Windows.Controls.Button; using TextBlock = System.Windows.Controls.TextBlock; using TextBox = System.Windows.Controls.TextBox;
 // Following Basalt on another PC, and the servers window. test.exe <prepared folder> <language> <theme> [scan]
 static class T
 {
@@ -6,9 +7,7 @@ static class T
     static X Get<X>(object o, string f) { return (X)o.GetType().GetField(f, F).GetValue(o); }
     static object Call(object o, string m, params object[] a) { return o.GetType().GetMethod(m, F).Invoke(o, a); }
     static int bad, faults;
-    [System.Runtime.InteropServices.DllImport("user32.dll")] static extern IntPtr SendMessage(IntPtr h, int m, IntPtr w, IntPtr l);
     static void Check(string what, bool ok, object seen = null) { if (!ok) bad++; Console.WriteLine((ok ? "ok    " : "FAIL  ") + what + (seen == null ? "" : "  [" + seen + "]")); }
-    static IEnumerable<Control> Parts(Control c) { foreach (Control x in c.Controls) { yield return x; foreach (Control y in Parts(x)) yield return y; } }
     static void Pump(int ms) { var c = Stopwatch.StartNew(); while (c.ElapsedMilliseconds < ms) { Application.DoEvents(); System.Threading.Thread.Sleep(15); } }
     static bool Until(int ms, Func<bool> done) { var c = Stopwatch.StartNew(); while (c.ElapsedMilliseconds < ms) { Application.DoEvents(); if (done()) return true; System.Threading.Thread.Sleep(15); } return done(); }
     static readonly HttpClient http = new HttpClient(new SocketsHttpHandler { UseProxy = false });
@@ -19,17 +18,8 @@ static class T
     static string At(int port) { return "http://127.0.0.1:" + port; }
     static string pics;
     static Action<ServerDialog> fill;
-    static void Shot(Control c, string name) 
-    {
-        using (var b = new Bitmap(c.Width, c.Height))
-        {
-            // A window with the frame that it has on the screen, without the unseen part around it.
-            if (!(c is ServersWindow)) { c.DrawToBitmap(b, new Rectangle(0, 0, c.Width, c.Height)); b.Save(pics + name + ".png", ImageFormat.Png); return; }
-            using (var g = Graphics.FromImage(b)) { IntPtr dc = g.GetHdc(); PrintWindow(c.Handle, dc, 2); g.ReleaseHdc(dc); }
-            int e = (c.Width - c.ClientSize.Width) / 2; using (var cut = b.Clone(new Rectangle(e, 0, b.Width - 2 * e, b.Height - e), b.PixelFormat)) cut.Save(pics + name + ".png", ImageFormat.Png);
-        }
-    }
-    [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool PrintWindow(IntPtr h, IntPtr dc, uint flags);
+    static void Shot(Overlay o, string name) { using (Bitmap b = Wpf.Picture(o)) b.Save(pics + name + ".png", ImageFormat.Png); }
+    static void Shot(Ui.Pane w, string name) { Wpf.Save(w, pics + name + ".png"); }
 
     [STAThread] static int Main(string[] a)
     {
@@ -65,8 +55,8 @@ static class T
         Check("        the address that an answer points to is not asked", pointedTo == 0, pointedTo);
         Check("        nothing there is No answer, and a plain Basalt answers with the time it took", l8.Silent && l8.Why == Lang.T("No answer") && l7.Health != null && l7.Ms >= 0 && l7.Why == null, l8.Why + " | " + l7.Ms);
         Check("        none of them was sent a key", Convert.ToInt32(Seen(A)["auth_headers"]) == 0 && Convert.ToInt32(Seen(Other)["auth_headers"]) == 0);
-        var many = Overlay.Parse(string.Join("\n", Enumerable.Range(0, 9000).Select(i => "basalt_x" + i + " 1")));
-        var few = Overlay.Parse("basalt_a 1e30\nbasalt_b nan\nbasalt_c -1e12\nbasalt_d inf\n");
+        var many = Figure.Parse(string.Join("\n", Enumerable.Range(0, 9000).Select(i => "basalt_x" + i + " 1")));
+        var few = Figure.Parse("basalt_a 1e30\nbasalt_b nan\nbasalt_c -1e12\nbasalt_d inf\n");
         Check("figures: thousands of names are not all kept, and a value that is no figure is left out", many.Count == 2000 && few.Count == 1 && few.ContainsKey("basalt_c"), many.Count + ", " + string.Join(",", few.Keys));
         string cellsOf = string.Join(",", Enumerable.Repeat("\"x\"", 576)), nums = string.Join(",", Enumerable.Repeat("1", 5000));
         var oddMap = ExpertMap.Read("{\"experts_map\": {\"kind\": \"experts\", \"tier\": [" + cellsOf + "], \"routed\": [" + cellsOf + "], \"recent\": [" + cellsOf + "]}, \"requests\": [{\"hit_rate\": \"high\"}], \"best\": {\"decode\": {\"tok_s\": [1]}}}");
@@ -84,8 +74,8 @@ static class T
         try { through = Server.Send(At(B), odder, "GET", "/metrics?format=prometheus", null); } catch (Exception e) { why8 = e.GetType().Name + ": " + e.Message; }
         try { Server.Send(At(B), odder.Insert(3, "\u200b"), "GET", "/metrics?format=prometheus", null); } catch (HttpRequestException e) { turned = e.StatusCode == null ? -1 : (int)e.StatusCode; }
         Set(B, "rekey=key-for-b");
-        Set(B, "nofigs=1"); var lostOne = ServersWindow.Probe(At(B), "key-for-b", true, false); Set(B, "nofigs=0");
-        var gotOne = ServersWindow.Probe(At(B), "key-for-b", true, false); var unasked = ServersWindow.Probe(At(B), "key-for-b", false, false); var wrongOne = ServersWindow.Probe(At(B), "wrong", true, false);
+        Set(B, "nofigs=1"); var lostOne = Probe.Ask(At(B), "key-for-b", true, false); Set(B, "nofigs=0");
+        var gotOne = Probe.Ask(At(B), "key-for-b", true, false); var unasked = Probe.Ask(At(B), "key-for-b", false, false); var wrongOne = Probe.Ask(At(B), "wrong", true, false);
         Check("a look says whether the figures were asked for, and whether they then did not come for another reason than the key",
             lostOne.Asked && lostOne.Lost && lostOne.Figures == null && gotOne.Asked && !gotOne.Lost && gotOne.Figures != null && !unasked.Asked && !unasked.Lost && wrongOne.Asked && !wrongOne.Lost && wrongOne.BadKey,
             lostOne.Asked + " " + lostOne.Lost + " | " + gotOne.Asked + " " + gotOne.Lost + " | " + unasked.Asked + " | " + wrongOne.Lost + " " + wrongOne.BadKey);
@@ -117,8 +107,8 @@ static class T
         Check("a key that only another Windows account can read is empty here, and stays in the file through a save", sy.Servers[1].Key == "" && sy.Servers[1].Kept == foreign && fy.Contains(foreign) && new Settings(folder + "y").Servers[0].Key == "typed-by-hand");
         Check("a server to follow that the list does not have is told apart from none", sy.Stray == "pc9" && sy.Following == "");
         string typedOdd = null, threwOdd = null, typedOwn = "x";
-        using (var oddOne = new ServerDialog(sy, null, "", "", "http://127.0.0.1:70000", 1f)) { Get<TextBox>(oddOne, "address").Text = "192.168.77.7"; try { typedOdd = (string)Call(oddOne, "Typed"); } catch (Exception e) { threwOdd = (e.InnerException ?? e).GetType().Name; } }
-        using (var mine = new ServerDialog(sy, null, "", "", "http://127.0.0.1:18791", 1f)) { Get<TextBox>(mine, "address").Text = Environment.MachineName.ToLower() + ".local:18791"; typedOwn = (string)Call(mine, "Typed"); }
+        { var oddOne = new ServerDialog(sy, null, "", "", "http://127.0.0.1:70000"); Get<TextBox>(oddOne, "address").Text = "192.168.77.7"; try { typedOdd = (string)Call(oddOne, "Typed"); } catch (Exception e) { threwOdd = (e.InnerException ?? e).GetType().Name; } oddOne.Close(); }
+        { var mine = new ServerDialog(sy, null, "", "", "http://127.0.0.1:18791"); Get<TextBox>(mine, "address").Text = Environment.MachineName.ToLower() + ".local:18791"; typedOwn = (string)Call(mine, "Typed"); mine.Close(); }
         Check("the dialog: a port of this PC's own Basalt that is no port does not keep a server from being added, and this PC under a longer name is not added", typedOdd == "http://192.168.77.7:11434" && typedOwn == null, threwOdd + " | " + typedOwn);
         Directory.CreateDirectory(folder + "w"); string fw = folder + "w\\settings.json";
         File.WriteAllText(fw, "{\"servers\": {\"list\": [{\"name\": \"Mine\", \"address\": \"pc1\", \"key\": \"typed-by-hand\"}]}}");
@@ -138,12 +128,12 @@ static class T
         // ---- the tray follows another PC's Basalt ----
         var asked = new List<string>(); Func<string, bool> decide = t => true;
         var answers = new Timer { Interval = 150 }; answers.Tick += (s, e) => Answer.Questions(t => decide(t), (t, y) => asked.Add((y ? "yes: " : "no: ") + t)); 
-        answers.Tick += (s, e) => { if (fill == null) return; ServerDialog sd = Application.OpenForms.OfType<ServerDialog>().FirstOrDefault(x => x.Visible); if (sd == null) return; Action<ServerDialog> f = fill; fill = null; f(sd); };
+        answers.Tick += (s, e) => { if (fill == null) return; ServerDialog sd = System.Windows.Application.Current.Windows.OfType<ServerDialog>().FirstOrDefault(x => x.IsVisible); if (sd == null) return; Action<ServerDialog> f = fill; fill = null; f(sd); };
         var tray = new Tray(folder); answers.Start();
-        var status = Get<ToolStripMenuItem>(tray, "status"); var icon = Get<NotifyIcon>(tray, "icon"); var server = Get<Server>(tray, "server"); var overlay = Get<Overlay>(tray, "overlay"); var settings = Get<Settings>(tray, "settings");
+        var status = Get<Ui.Entry>(tray, "status"); var icon = Get<NotifyIcon>(tray, "icon"); var server = Get<Server>(tray, "server"); var overlay = Get<Overlay>(tray, "overlay"); var settings = Get<Settings>(tray, "settings");
         Func<Process> own = () => Get<Process>(server, "process");
         Func<object> stats = () => overlay.GetType().GetField("stats", F).GetValue(overlay);
-        var omap = Get<ExpertMap>(overlay, "map");
+        var omap = Get<Ui.MapView>(overlay, "map").Map;
         bool ok = Until(6000, () => status.Text == Lang.T("Ready, GPU free") && stats() != null);
         Check("started while another PC is followed: its state shows, under its name, with its figures on the overlay, and no Basalt is started here",
             ok && icon.Text.StartsWith("Workshop PC: ") && !server.Running && own() == null && server.Remote && server.Answers(server.Far), status.Text + " | " + icon.Text + " | figures " + (stats() != null));
@@ -155,11 +145,11 @@ static class T
         ok = Until(8000, () => status.Text == Lang.T("Ready, model on GPU") && omap.HasData && !omap.Loading);
         Check("its model is loaded and it answers a request: the overlay has its expert map", ok, status.Text + ", map " + omap.HasData); Pump(1500); Shot(overlay, "overlay-remote-busy");
 
-        var menu = icon.ContextMenuStrip; typeof(ToolStripDropDown).GetMethod("OnOpening", F).Invoke(menu, new object[] { new CancelEventArgs() });
-        Func<string, bool> there = n => Get<ToolStripMenuItem>(tray, n).Available;
+        var menu = Get<Ui.TrayMenu>(tray, "menu"); menu.Fill();
+        Func<string, bool> there = n => Get<Ui.Entry>(tray, n).Shown;
         Check("the menu leaves out what is only about this PC's own Basalt, and keeps the rest",
             !there("startStop") && !there("restart") && !there("log") && !there("asService") && !there("check") && !there("autoupdate") && !there("rollback") && there("copyKey") && there("farItem") && there("open") && there("pause") && there("manage")
-            && Get<ToolStripMenuItem>(tray, "version").Text == Lang.T("Basalt on {0}", "Workshop PC") && Get<ToolStripMenuItem>(tray, "open").Enabled, Get<ToolStripMenuItem>(tray, "version").Text);
+            && Get<Ui.Entry>(tray, "version").Text == Lang.T("Basalt on {0}", "Workshop PC") && Get<Ui.Entry>(tray, "open").Enabled, Get<Ui.Entry>(tray, "version").Text);
         Call(tray, "TogglePause");
         ok = Until(7000, () => status.Text == Lang.T("Paused, GPU free"));
         var posts = (List<object>)Seen(A)["posts"];
@@ -197,13 +187,13 @@ static class T
         Check("        and it is followed again when it answers", ok, status.Text);
         Set(A, "hostile=1&loading=1&loaded=0"); Pump(7000);
         Check("a percent in words and a model name of 40,000 characters: the tray shows what it can, and nothing ends", faults == 0 && status.Text == Lang.T("Loading model"), status.Text + ", errors " + faults);
-        Set(A, "loading=0&loaded=1&running=1"); Pump(6000); overlay.Refresh();
+        Set(A, "loading=0&loaded=1&running=1"); Pump(6000);
         Check("        a speed far below zero, a temperature far above any, a map of words: the same", faults == 0 && status.Text == Lang.T("Ready, model on GPU"), status.Text + ", errors " + faults);
         var shown = stats() as Dictionary<string, double>;
         Check("        what is no figure is left out, and the bar shows the rest", shown != null && shown.ContainsKey("basalt_requests_running") && !shown.ContainsKey("basalt_decode_tokens_per_second")
             && !shown.ContainsKey("basalt_gpu_temperature_celsius") && !shown.ContainsKey("basalt_gpu_memory_used_bytes") && !shown.ContainsKey("basalt_kv_cache_used_tokens") && !shown.ContainsKey("basalt_request_slots")
-            && (string)Call(overlay, "Jobs") == Lang.T("Requests") + ": 1" && (string)Call(overlay, "Heat") == "" && (string)Call(overlay, "Memory") == "" && (string)Call(overlay, "Context") == "",
-            shown == null ? "none" : string.Join(",", shown.Keys) + " | " + Call(overlay, "Jobs"));
+            && overlay.Jobs == Lang.T("Requests") + ": 1" && overlay.Heat == "" && overlay.Memory == "" && overlay.Context == "",
+            shown == null ? "none" : string.Join(",", shown.Keys) + " | " + overlay.Jobs);
         Shot(overlay, "overlay-hostile"); Set(A, "hostile=0"); Pump(2500);
         int soFar = Convert.ToInt32(Seen(B)["requests"]);
         bool lone = false; try { server.Request(settings.Servers[1], "GET", "/metrics", null); } catch (HttpRequestException e) { lone = e.StatusCode == null; }
@@ -227,7 +217,7 @@ static class T
         ok = Until(9000, () => server.Running && own() != null && status.Text != Lang.T("Starting") && status.Text != Lang.T("Stopped"));
         Process local = own(); int localId = local == null ? 0 : local.Id;
         Check("back to this PC: its own Basalt is started and followed", ok && !server.Remote && settings.Following == "" && icon.Text.StartsWith("Basalt: ") && said == Lang.T("The tray follows Basalt on this PC now."), status.Text + " | " + icon.Text);
-        typeof(ToolStripDropDown).GetMethod("OnOpening", F).Invoke(menu, new object[] { new CancelEventArgs() });
+        menu.Fill();
         Check("        and the menu has everything again", there("startStop") && there("restart") && there("log") && there("asService") && there("check"));
 
         decide = t => false; asked.Clear();
@@ -262,96 +252,74 @@ static class T
         Check("        then the other PC is followed again", ok, status.Text);
 
         // ---- the servers window ----
-        Call(tray, "ShowServers", 0); var w = Get<ServersWindow>(tray, "others"); var cards = Get<IList>(w, "cards");
-        Func<int, string> state = i => (string)Call(w, "State", cards[i], Color.Empty);
+        Call(tray, "ShowServers", 0); var w = Get<ServersWindow>(tray, "others"); var cards = Get<System.Collections.ObjectModel.ObservableCollection<ServerCard>>(w, "cards");
+        Func<int, string> state = i => cards[i].State; var view = Get<Ui.MapView>(w, "map"); var frames = Get<DispatcherTimer>(view, "frames"); Button cb = Get<Button>(w, "close");
+        Func<System.Windows.Window, float> sized = x => Native.Scale(Wpf.Bounds((Ui.Pane)x));
         ok = Until(9000, () => cards.Count == 5 && state(1) == Lang.T("Generating") && state(2) == Lang.T("The API key is not accepted") && state(3) == Lang.T("Not a Basalt server") && state(4) == Lang.T("No answer"));
         Check("the window lists this PC and the four servers, each with its own state", ok && state(0) == Lang.T("Stopped"), string.Join(" | ", Enumerable.Range(0, cards.Count).Select(state)));
-        float ws = Get<float>(w, "scale"); Button cb = Get<Button>(w, "close"); Label hl = Get<Label>(w, "hint");
-        Check("        its buttons and texts have the size that its monitor needs (" + ws * 100 + "%, main monitor " + Native.Scale(Screen.PrimaryScreen.Bounds) * 100 + "%)", Math.Abs(cb.Font.Size - 12 * ws) < .6 && Math.Abs(hl.Font.Size - 12 * ws) < .6 && Math.Abs(cb.Height - 28 * ws) < 2, cb.Font.Size + " px, button " + cb.Height + " high");
+        Pump(300); float ws = sized(w); string tight = Wpf.Tight(w);
+        Check("        it has the size that its monitor needs (" + ws * 100 + "%, main monitor " + Native.Scale(Screen.PrimaryScreen.Bounds) * 100 + "%), and room for its texts", Wpf.Fits(w, ws) && tight == "", Wpf.Bounds(w) + " " + tight);
         Check("        it opens on the one that is followed", Get<object>(w, "chosen") == cards[1] && !Get<Button>(w, "follow").Enabled && Get<Button>(w, "follow").Text == Lang.T("Followed"));
-        ok = Until(6000, () => Get<ExpertMap>(w, "map").HasData && !Get<Rectangle>(w, "mapArea").IsEmpty);
-        Check("        with its expert map, moving", ok && Get<Timer>(w, "frames").Enabled, "map " + Get<ExpertMap>(w, "map").HasData + ", area " + Get<Rectangle>(w, "mapArea"));
+        ok = Until(6000, () => view.Map.HasData && !view.Empty);
+        Check("        with its expert map, moving", ok && frames.IsEnabled && Get<TextBlock>(w, "why").Text == "" && Get<TextBlock>(w, "vram").Text.Contains("%"), "map " + view.Map.HasData + ", " + view.ActualWidth + "x" + view.ActualHeight + " " + Get<TextBlock>(w, "vram").Text);
         Pump(a.Length > 3 && a[3] == "long" ? 60000 : 14000); Shot(w, "servers-1-followed-busy");
-        bool labelled = Get<ToolTip>(w, "tips") != null && Parts(w).OfType<Button>().Where(b => b.Parent == w && b != cb).All(b => Get<ToolTip>(w, "tips").GetToolTip(b).Length > 10); w.Page = 1; Pump(300); bool second = cb.Visible && !Get<Button>(w, "add").Visible && Get<HelpersPage>(w, "helpers").Visible; w.Page = 0; Pump(300);
-        Check("        every button but Close says what it does, and its second page comes and goes", labelled && second && Get<Button>(w, "add").Visible && !Get<HelpersPage>(w, "helpers").Visible, labelled + " " + second);
+        bool labelled = Wpf.All<Button>((System.Windows.DependencyObject)w.Content).Where(b => b.IsVisible && b != cb && b.TemplatedParent == null).All(b => b.ToolTip is string s && s.Length > 10); w.Page = 1; Pump(300);
+        bool second = cb.Visible && !Get<Button>(w, "add").Visible && Get<HelpersPage>(w, "helpers").Visible && !view.Visible; string tight2 = Wpf.Tight(w); Shot(w, "servers-10-page-2"); w.Page = 0; Pump(300);
+        Check("        every button but Close says what it does, and its second page comes and goes", labelled && second && Get<Button>(w, "add").Visible && !Get<HelpersPage>(w, "helpers").Visible && tight2 == "", labelled + " " + second + " " + tight2);
         // What the moving map costs: this program's processor time over four seconds, as a share of one core.
         Func<int, double> cost = every =>
         {
-            Get<Timer>(w, "frames").Interval = every; Pump(500);
+            frames.Interval = TimeSpan.FromMilliseconds(every); Pump(500);
             var me = Process.GetCurrentProcess(); TimeSpan before = me.TotalProcessorTime; var sw = Stopwatch.StartNew(); Pump(4000); me.Refresh();
             return (me.TotalProcessorTime - before).TotalMilliseconds / sw.ElapsedMilliseconds * 100;
         };
-        int usual = Get<Timer>(w, "frames").Interval; Point home = w.Location; Size inner = w.ClientSize; float first = Get<float>(w, "scale");
-        w.TopMost = true;       // what is covered is not drawn, and would cost nothing
-        foreach (Screen sc in new[] { Screen.FromControl(w), Screen.PrimaryScreen }.Distinct())
+        TimeSpan usual = frames.Interval; Rectangle home = Wpf.Bounds(w);
+        w.Topmost = true;       // what is covered is not drawn, and would cost nothing
+        foreach (Screen sc in new[] { Screen.FromRectangle(home), Screen.PrimaryScreen }.Distinct())
         {
-            w.Location = new Point(sc.WorkingArea.X + 40, sc.WorkingArea.Y + 40); Pump(1500);
-            float now = Get<float>(w, "scale");
-            if (now != first)
-            {
-                Size want = new Size((int)Math.Round(inner.Width * now / first), (int)Math.Round(inner.Height * now / first));
-                Check("moved to a monitor at " + now * 100 + "%: the window has the same share of the screen there, and its parts the sizes for it",
-                    Math.Abs(w.ClientSize.Width - want.Width) <= 8 && Math.Abs(w.ClientSize.Height - want.Height) <= 8 && Math.Abs(cb.Font.Size - 12 * now) < .6 && Math.Abs(cb.Height - 28 * now) < 2,
-                    w.ClientSize + " for " + want + ", font " + cb.Font.Size);
-                w.Refresh(); Pump(600); Shot(w, "servers-9-at-" + now * 100);
-            }
+            Wpf.Move(w, sc.WorkingArea.X + 40, sc.WorkingArea.Y + 40); Pump(1500);
+            float now = Native.Scale(sc.Bounds); string cutOff = Wpf.Tight(w);
+            Check("on a monitor at " + now * 100 + "%: the window has the size for it, with room for its texts", Wpf.Fits(w, now) && cutOff == "", Wpf.Bounds(w) + " " + cutOff); Shot(w, "servers-9-at-" + now * 100);
             double rest = cost(100000), at40 = cost(40), at80 = cost(80);
-            Console.WriteLine("note  the window with a moving map on a monitor at " + now * 100 + "%, map " + Get<Rectangle>(w, "mapArea").Size + ": of one core " + rest.ToString("0.0") + "% without frames, "
+            Console.WriteLine("note  the window with a moving map on a monitor at " + now * 100 + "%, map " + view.ActualWidth.ToString("0") + "x" + view.ActualHeight.ToString("0") + ": of one core " + rest.ToString("0.0") + "% without frames, "
                 + at40.ToString("0.0") + "% with one every 40 ms, " + at80.ToString("0.0") + "% every 80 ms");
         }
-        Get<Timer>(w, "frames").Interval = usual; w.Location = home; Pump(1500); w.TopMost = false;
-        Check("        and moved back, it has its first size again", Math.Abs(w.ClientSize.Width - inner.Width) <= 4 && Math.Abs(w.ClientSize.Height - inner.Height) <= 4 && Get<float>(w, "scale") == first, w.ClientSize + " for " + inner);
-        // The scale changes while the window is minimized, as when a laptop is docked. Windows' messages for that are sent by hand here:
-        // to the window and, as Windows does it, to its parts before and after. (A part that is not told keeps the font of its old scale.)
-        Size sizeWas = w.Size; float grown = first * 1.25f; IntPtr box = System.Runtime.InteropServices.Marshal.AllocHGlobal(16);
-        Action<float, Rectangle> rescale = (to, r) =>
-        {
-            int dpi = (int)Math.Round(to * 96), n = 0;
-            foreach (int v in new[] { r.Left, r.Top, r.Right, r.Bottom }) { System.Runtime.InteropServices.Marshal.WriteInt32(box, n, v); n += 4; }
-            IntPtr both = (IntPtr)((dpi << 16) | dpi); var parts = Parts(w).Where(c => c.IsHandleCreated).ToList();
-            foreach (Control c in Enumerable.Reverse(parts)) SendMessage(c.Handle, 0x02E2, both, IntPtr.Zero);
-            SendMessage(w.Handle, 0x02E0, both, box);
-            foreach (Control c in parts) SendMessage(c.Handle, 0x02E3, both, IntPtr.Zero);
-        };
-        w.WindowState = FormWindowState.Minimized; Pump(400); rescale(grown, new Rectangle(-32000, -32000, 160, 28)); float whileDown = Get<float>(w, "scale");
-        w.WindowState = FormWindowState.Normal; Pump(700); Size sizeUp = w.Size; float scaleUp = Get<float>(w, "scale"); float fontUp = cb.Font.Size; int highUp = cb.Height;
-        rescale(first, new Rectangle(home, sizeWas)); Pump(500);
-        Check("the scale changes while the window is minimized: it is arranged for it when it is back, with the share of the screen that it had",
-            whileDown == first && scaleUp == grown && Math.Abs(fontUp - 12 * grown) < .6 && Math.Abs(highUp - 28 * grown) < 2 && Math.Abs(cb.Font.Size - 12 * first) < .6 && Math.Abs(sizeUp.Width - sizeWas.Width * 1.25) <= 3 && Math.Abs(sizeUp.Height - sizeWas.Height * 1.25) <= 3
-            && Get<float>(w, "scale") == first && Math.Abs(w.Width - sizeWas.Width) <= 2 && Math.Abs(w.Height - sizeWas.Height) <= 2,
-            whileDown + " " + scaleUp + " font " + fontUp + ", button " + highUp + " high, " + sizeUp + " for " + sizeWas + " | back: " + w.Size + " at " + Get<float>(w, "scale"));
-        System.Runtime.InteropServices.Marshal.FreeHGlobal(box); w.Location = home; Pump(300);
+        frames.Interval = usual; Wpf.Move(w, home.X, home.Y); Pump(1500); w.Topmost = false;
+        Rectangle back = Wpf.Bounds(w);
+        Check("        and moved back, it has its first size again", Math.Abs(back.Width - home.Width) <= 4 && Math.Abs(back.Height - home.Height) <= 4 && Wpf.Fits(w, ws), back + " for " + home);
+        w.WindowState = System.Windows.WindowState.Minimized; Pump(400); bool resting = !frames.IsEnabled; w.WindowState = System.Windows.WindowState.Normal; Pump(700);
+        Check("        minimized and back too, and its map moves again", Wpf.Bounds(w) == back && frames.IsEnabled, Wpf.Bounds(w) + ", rested meanwhile " + resting);
         Set(A, "loading=1&percent=65&loaded=0&running=0");
-        ok = Until(6000, () => state(1) == Lang.T("Loading model {0}%", 65) && Get<ExpertMap>(w, "map").Loading); Pump(2500); Shot(w, "servers-2-loading");
+        ok = Until(6000, () => state(1) == Lang.T("Loading model {0}%", 65) && view.Map.Loading); Pump(2500); Shot(w, "servers-2-loading");
         Check("        while it loads, the window's comb fills as the overlay's does", ok, state(1));
         Set(A, "loading=0&percent=-1&loaded=1&running=0"); Until(6000, () => state(1) == Lang.T("Ready, model on GPU")); Pump(2000);
         for (int i = 0; i < 5; i++) { Call(w, "Choose", cards[i]); Pump(i == 0 ? 600 : 2600); Shot(w, "servers-3-card-" + i); }
         Call(w, "Choose", cards[1]); string atOnce = state(1); Call(w, "Choose", cards[2]); atOnce += " | " + state(2);
         Check("choosing a card whose state is known does not show Connecting first", !atOnce.Contains(Lang.T("Connecting")), atOnce);
         Call(w, "Choose", cards[1]); Pump(300);
-        Set(A, "hostile=1&loaded=1&running=1"); Pump(5000); w.Refresh(); Pump(300); Shot(w, "servers-6-hostile");
+        Set(A, "hostile=1&loaded=1&running=1"); Pump(5000); Pump(300); Shot(w, "servers-6-hostile");
         Check("the window draws figures and a map that no Basalt sends, and goes on", faults == 0 && state(1) == Lang.T("Generating"), state(1) + ", errors " + faults);
-        Set(A, "hostile=0&running=0&loaded=0&loading=1&percent=50&nomap=1"); Until(7000, () => Get<ExpertMap>(w, "map").Loading);
+        Set(A, "hostile=0&running=0&loaded=0&loading=1&percent=50&nomap=1"); Until(7000, () => view.Map.Loading);
         Set(A, "loading=0&percent=-1&loaded=1"); Pump(13000);
         int framesOn = 0, framesSeen = 0; var sampling = Stopwatch.StartNew();
-        while (sampling.ElapsedMilliseconds < 3000) { Application.DoEvents(); framesSeen++; if (Get<Timer>(w, "frames").Enabled) framesOn++; System.Threading.Thread.Sleep(15); }
+        while (sampling.ElapsedMilliseconds < 3000) { Application.DoEvents(); framesSeen++; if (frames.IsEnabled) framesOn++; System.Threading.Thread.Sleep(15); }
         Check("a model that has no expert map: the full comb does not wait for one for ever, the window says that there is none, and its frames rest",
-            !Get<ExpertMap>(w, "map").Loading && framesOn < framesSeen / 2 && (bool)cards[1].GetType().GetField("Mapless").GetValue(cards[1]), "comb " + Get<ExpertMap>(w, "map").Loading + ", frames on " + framesOn + " of " + framesSeen);
+            !view.Map.Loading && framesOn < framesSeen / 2 && cards[1].Mapless && Get<TextBlock>(w, "why").Text == Lang.T("This model has no expert map."), "comb " + view.Map.Loading + ", frames on " + framesOn + " of " + framesSeen);
         Shot(w, "servers-7-no-map"); Set(A, "nomap=0"); Pump(2500);
         Set(A, "loaded=1&running=1");
         Call(w, "Choose", cards[0]); Pump(300);
         Check("this PC's card, while another is followed: it can be followed, and cannot be edited or removed", Get<Button>(w, "follow").Enabled && !Get<Button>(w, "edit").Enabled && !Get<Button>(w, "remove").Enabled && !Get<Button>(w, "open").Enabled);
         Call(w, "Choose", cards[2]); Pump(300); Call(w, "Turn");
         ok = Until(6000, () => status.Text == Lang.T("The API key is not accepted"));
-        Check("Follow in the window turns the tray to that server", ok && settings.Following == At(B) && !Get<Button>(w, "follow").Enabled && Get<Label>(w, "line").Text == Lang.T("The tray follows Basalt on {0} now.", "Den"), status.Text + " | " + Get<Label>(w, "line").Text);
+        Check("Follow in the window turns the tray to that server", ok && settings.Following == At(B) && !Get<Button>(w, "follow").Enabled && Get<TextBlock>(w, "line").Text == Lang.T("The tray follows Basalt on {0} now.", "Den"), status.Text + " | " + Get<TextBlock>(w, "line").Text);
 
         // The dialog for a server.
-        var d = new ServerDialog(settings, rb, "Den", At(B), server.Here, Get<float>(w, "scale"));
-        Func<string> result = () => Get<Label>(d, "result").Text;
-        Check("the dialog shows a server's address as it is typed, and its key hidden", Get<TextBox>(d, "address").Text == "127.0.0.1:18802" && Get<TextBox>(d, "key").Text == "nope" && Get<TextBox>(d, "key").UseSystemPasswordChar, Get<TextBox>(d, "address").Text);
+        var d = new ServerDialog(settings, rb, "Den", At(B), server.Here);
+        Func<string> result = () => Get<TextBlock>(d, "result").Text;
+        Check("the dialog shows a server's address as it is typed, and its key hidden", Get<TextBox>(d, "address").Text == "127.0.0.1:18802" && Get<Ui.Secret>(d, "key").Text == "nope" && !Get<Ui.Secret>(d, "key").Shown, Get<TextBox>(d, "address").Text);
         Call(d, "Test"); ok = Until(6000, () => result().Contains(Lang.T("The API key is not accepted")));
         Check("Test with the wrong key says that Basalt answers and that the key is not accepted", ok && result().Contains("qwen4:35b-a3b"), result());
-        Get<TextBox>(d, "key").Text = "key-for-b"; Call(d, "Test"); ok = Until(6000, () => result().Contains(Lang.T("The API key is accepted.")));
+        Get<Ui.Secret>(d, "key").Text = "key-for-b"; Call(d, "Test"); ok = Until(6000, () => result().Contains(Lang.T("The API key is accepted.")));
         Check("        and with the right one that it is accepted", ok, result());
         Get<TextBox>(d, "address").Text = "127.0.0.1:18801"; Call(d, "Accept");
         Check("an address that is on the list already is refused", d.Result == null && result() == Lang.T("That server is on the list already."), result());
@@ -359,23 +327,16 @@ static class T
         Check("        and so is what cannot be an address", d.Result == null && result() == Lang.T("Give the address like 192.168.1.20 or pc-name:11434."), result());
         Get<TextBox>(d, "address").Text = "localhost:18791"; Call(d, "Accept"); string own1 = result(); Get<TextBox>(d, "address").Text = "127.0.0.1:18791"; Call(d, "Accept");
         Check("        and so is this PC's own Basalt under another name", d.Result == null && own1 == Lang.T("That is this PC's own Basalt, which the list has as This PC.") && result() == own1, own1);
-        foreach (float sc in new[] { 1f, 1.5f, 2f })
-        {
-            Call(d, "Lay", sc); var parts = d.Controls.Cast<Control>().ToList();
-            var clash = (from p in parts from q in parts where parts.IndexOf(p) < parts.IndexOf(q) && p.Bounds.IntersectsWith(q.Bounds) select p.GetType().Name + " " + p.Bounds + " / " + q.GetType().Name + " " + q.Bounds).ToList();
-            Check("        at " + sc * 100 + "% no part of the dialog lies over another, and all are inside it", clash.Count == 0 && parts.All(c => d.ClientRectangle.Contains(c.Bounds)), string.Join(" | ", clash.Take(3)));
-        }
-        Call(d, "Lay", Get<float>(w, "scale"));
         Get<TextBox>(d, "address").Text = "127.0.0.1:18810"; Call(d, "Test"); ok = Until(9000, () => result() == Lang.T("No answer") + ".");
         Check("        Test on a PC that is off says No answer", ok, result());
         Get<TextBox>(d, "address").Text = " 127.0.0.1:18802/ "; Get<TextBox>(d, "name").Text = ""; Call(d, "Accept");
         Check("OK takes the address in its one form, and the PC's name where none was typed", d.Result != null && d.Result.Address == At(B) && d.Result.Name == "127.0.0.1" && d.Result.Key == "key-for-b", d.Result == null ? "none" : d.Result.Address + " " + d.Result.Name);
-        d.Dispose();
-        d = new ServerDialog(settings, null, "", "", server.Here, Get<float>(w, "scale")); d.Show(w); Pump(500); Shot(d, "dialog-add");
-        Check("the dialog too", Math.Abs(Get<Button>(d, "ok").Font.Size - 12 * ws) < .6 && Math.Abs(Get<Button>(d, "ok").Height - 28 * ws) < 2 && Math.Abs(Get<TextBox>(d, "address").Font.Size - 12 * ws) < .6, Get<Button>(d, "ok").Font.Size + " px, button " + Get<Button>(d, "ok").Height + " high");
-        Get<TextBox>(d, "address").Text = "127.0.0.1:18802"; Get<TextBox>(d, "name").Text = "Den"; Get<TextBox>(d, "key").Text = "key-for-b"; Call(d, "Test"); Until(5000, () => result().Length > 0 && !result().StartsWith("Asking")); 
-        d.Close(); d.Dispose();
-        var d2 = new ServerDialog(settings, rb, "Den", At(B), server.Here, Get<float>(w, "scale")); d2.Show(w); Pump(300); Call(d2, "Test"); Until(5000, () => Get<Label>(d2, "result").Text.Contains("ms")); Pump(200); Shot(d2, "dialog-edit-tested"); d2.Close(); d2.Dispose();
+        d = new ServerDialog(settings, null, "", "", server.Here); d.Show(); Pump(500); Shot(d, "dialog-add");
+        string dialogTight = Wpf.Tight(d);
+        Check("the dialog has the size that its monitor needs, and room for its texts", Wpf.Fits(d, sized(d)) && dialogTight == "", Wpf.Bounds(d) + " " + dialogTight);
+        Get<TextBox>(d, "address").Text = "127.0.0.1:18802"; Get<TextBox>(d, "name").Text = "Den"; Get<Ui.Secret>(d, "key").Text = "key-for-b"; Call(d, "Test"); Until(5000, () => result().Length > 0 && !result().StartsWith("Asking")); 
+        d.Close();
+        var d2 = new ServerDialog(settings, rb, "Den", At(B), server.Here); d2.Show(); Pump(300); Call(d2, "Test"); Until(5000, () => Get<TextBlock>(d2, "result").Text.Contains("ms")); Pump(200); Shot(d2, "dialog-edit-tested"); dialogTight = Wpf.Tight(d2); d2.Close(); Check("        also for what a test says", dialogTight == "", dialogTight);
 
         // Looking for servers: one address at a time here, since the stand-ins are on this PC only.
         var one = typeof(Discover).GetMethod("One", F);
@@ -393,51 +354,49 @@ static class T
             Console.WriteLine("note  a search of this PC's own network took " + clock.ElapsedMilliseconds + " ms and found " + (got == null ? "no private network" : got.Count + ": " + string.Join(", ", got.Select(g => g[0] + " " + g[1]))));
         }
         // A found one, as a card.
-        cards.Add(Activator.CreateInstance(cards[0].GetType())); object fc = cards[cards.Count - 1];
-        fc.GetType().GetField("Found").SetValue(fc, true); fc.GetType().GetField("Name").SetValue(fc, "GAMING-PC"); fc.GetType().GetField("Address").SetValue(fc, "http://127.0.0.1:18804");
+        var fc = new ServerCard { Found = true, Name = "GAMING-PC", Address = "http://127.0.0.1:18804" }; cards.Add(fc);
         Call(w, "Choose", fc); Pump(3000);
         Check("a server that was found is a card that can be added, and not followed before that", Get<Button>(w, "edit").Text == Lang.T("Add this one…") && Get<Button>(w, "edit").Enabled && !Get<Button>(w, "follow").Enabled && settings.Servers.Count == 4);
         Shot(w, "servers-4-found");
         Call(w, "Found", new List<string[]> { new[] { "GAMING-PC", "http://127.0.0.1:18804", null }, new[] { "127.0.0.1", At(B), "Den" } }, true);
-        string found1 = Get<Label>(w, "line").Text; int cardsThen = cards.Count;
-        Call(w, "Found", new List<string[]> { new[] { "127.0.0.1", At(B), "Den" } }, true); string found2 = Get<Label>(w, "line").Text;
+        string found1 = Get<TextBlock>(w, "line").Text; int cardsThen = cards.Count;
+        Call(w, "Found", new List<string[]> { new[] { "127.0.0.1", At(B), "Den" } }, true); string found2 = Get<TextBlock>(w, "line").Text;
         Check("a search that finds again what waits here to be added says that it found it, and one that finds only what the list has says that",
             found1 == Lang.T("Found {0} on the network. Add the ones that are yours, with their API key.", 1) && cardsThen == 6 && found2 == Lang.T("Every Basalt that answered is on the list already.") && Get<object>(w, "chosen") == fc, found1 + " | " + found2 + " | " + cardsThen);
         // Figures that do not come for one look.
-        object apart = Activator.CreateInstance(cards[0].GetType()); apart.GetType().GetField("Name").SetValue(apart, "Lone"); apart.GetType().GetField("Address").SetValue(apart, "http://127.0.0.1:18999");
-        Func<bool> figured = () => apart.GetType().GetField("Stats").GetValue(apart) != null;
+        var apart = new ServerCard { Name = "Lone", Address = "http://127.0.0.1:18999" };
+        Func<bool> figured = () => apart.Stats != null;
         var healthy = new Server.Look { Health = Json.Object("{\"status\":\"ok\",\"service\":\"basalt\",\"loaded\":true}"), Ms = 3 };
-        var withFigures = new ServersWindow.Answer { Look = healthy, Asked = true, Figures = Overlay.Parse("basalt_requests_running 1\nbasalt_decode_tokens_per_second 50\n") };
-        var without = new ServersWindow.Answer { Look = healthy, Asked = true, Lost = true };
+        var withFigures = new Probe { Look = healthy, Asked = true, Figures = Figure.Parse("basalt_requests_running 1\nbasalt_decode_tokens_per_second 50\n") };
+        var without = new Probe { Look = healthy, Asked = true, Lost = true };
         Call(w, "Take", apart, withFigures); bool t1 = figured(); Call(w, "Take", apart, without); bool t2 = figured(); Call(w, "Take", apart, without); bool t3 = figured();
-        Call(w, "Take", apart, withFigures); Call(w, "Take", apart, new ServersWindow.Answer { Look = healthy }); bool t4 = figured(), asked4 = (bool)apart.GetType().GetField("Asked").GetValue(apart);
+        Call(w, "Take", apart, withFigures); Call(w, "Take", apart, new Probe { Look = healthy }); bool t4 = figured(), asked4 = apart.Asked;
         Check("figures that did not come for one look stay as they were, after two looks they are gone, and a look that asked for none is known as that", t1 && t2 && !t3 && !t4 && !asked4, t1 + " " + t2 + " " + t3 + " " + t4 + " " + asked4);
         Call(w, "Remove"); Pump(300);
         Check("        Remove takes it off again without a question", cards.Count == 5);
-        // More cards than fit: the bar at the side.
-        var listC = Get<Control>(w, "list"); object chosenWas = Get<object>(w, "chosen");
-        for (int i = 0; i < 12; i++) { object extra = Activator.CreateInstance(cards[0].GetType()); extra.GetType().GetField("Found").SetValue(extra, true); extra.GetType().GetField("Name").SetValue(extra, "PC-" + i); extra.GetType().GetField("Address").SetValue(extra, "http://127.0.0.1:" + (18900 + i)); cards.Add(extra); }
-        Call(w, "Press", new MouseEventArgs(MouseButtons.Left, 1, listC.Width - 3, listC.Height - 4, 0)); int down = Get<int>(w, "scroll");
-        Call(w, "Drag", new MouseEventArgs(MouseButtons.Left, 0, listC.Width - 3, -400, 0)); int up = Get<int>(w, "scroll");
-        w.GetType().GetField("dragFrom", F).SetValue(w, -1);
-        Check("the bar at the list's side takes the list to its end and back, and chooses no card on the way", down > 0 && up == 0 && Get<object>(w, "chosen") == chosenWas, down + " " + up);
-        var turn = typeof(Control).GetMethod("OnMouseWheel", F); Action<int> wheelBy = delta => turn.Invoke(listC, new object[] { new MouseEventArgs(MouseButtons.None, 0, 10, 10, delta) });
-        int w0 = Get<int>(w, "scroll"); for (int i = 0; i < 60; i++) wheelBy(-1); int w1 = Get<int>(w, "scroll"); wheelBy(-120); int w2 = Get<int>(w, "scroll"); wheelBy(120); wheelBy(60); int w3 = Get<int>(w, "scroll");
-        Check("a notch of the wheel moves the list by a card, and a touchpad's small steps add up to the same", w0 == 0 && w2 - w1 > 40 && Math.Abs(w1 - (w2 - w1) / 2) <= 1 && w3 <= 1, w0 + " " + w1 + " " + w2 + " " + w3);
-        Pump(1200); Shot(w, "servers-8-many"); while (cards.Count > 5) cards.RemoveAt(cards.Count - 1); Call(w, "Clamp"); listC.Invalidate(); Pump(300);
+        // More cards than fit, and the keys and the mouse on them.
+        var listC = Get<System.Windows.Controls.ListBox>(w, "list"); ServerCard chosenWas = Get<ServerCard>(w, "chosen");
+        for (int i = 0; i < 12; i++) cards.Add(new ServerCard { Found = true, Name = "PC-" + i, Address = "http://127.0.0.1:" + (18900 + i) });
+        listC.SelectedItem = null; bool kept = listC.SelectedItem == chosenWas && Get<ServerCard>(w, "chosen") == chosenWas;
+        listC.SelectedItem = cards[cards.Count - 1]; Pump(200);
+        var line = (System.Windows.FrameworkElement)listC.ItemContainerGenerator.ContainerFromIndex(cards.Count - 1); System.Windows.Rect at = line.TransformToAncestor(listC).TransformBounds(new System.Windows.Rect(line.RenderSize));
+        Check("one card is always the chosen one, and one further down than there is room for is brought into view", kept && Get<ServerCard>(w, "chosen") == cards[cards.Count - 1] && at.Top >= -1 && at.Bottom <= listC.ActualHeight + 1, kept + " " + at + " of " + listC.ActualHeight);
+        Pump(1200); Shot(w, "servers-8-many");
+        Action<System.Windows.Input.Key> press = k => listC.RaiseEvent(new System.Windows.Input.KeyEventArgs(System.Windows.Input.Keyboard.PrimaryDevice, System.Windows.PresentationSource.FromVisual(listC), 0, k) { RoutedEvent = System.Windows.Input.Keyboard.PreviewKeyDownEvent });
+        int had0 = cards.Count; press(System.Windows.Input.Key.Delete); Pump(200); Check("        the Delete key takes the chosen one off", cards.Count == had0 - 1 && Get<ServerCard>(w, "chosen") == cards[0], had0 + " -> " + cards.Count);
+        while (cards.Count > 5) cards.RemoveAt(cards.Count - 1); Pump(300);
 
         // A server whose address is changed is another server: its card starts anew. The dialog is filled in as a person would.
-        Func<object, string> addr = c => (string)c.GetType().GetField("Address").GetValue(c);
-        Func<object, int> course = c => ((IList)c.GetType().GetField("Speeds").GetValue(c)).Count;
+        Func<ServerCard, string> addr = c => c.Address; Func<ServerCard, int> course = c => c.Speeds.Count;
         Action<string, string> edit = (address, called) => { fill = sd => { Get<TextBox>(sd, "address").Text = address; Get<TextBox>(sd, "name").Text = called; Call(sd, "Accept"); }; Call(w, "Edit", Get<object>(w, "chosen")); Pump(400); };
-        Call(w, "Choose", cards[1]); Pump(300); object oldCard = cards[1]; int had = course(oldCard);
+        Call(w, "Choose", cards[1]); Pump(300); ServerCard oldCard = cards[1]; int had = course(oldCard);
         edit("localhost:18801", "R&D PC");
-        object newCard = cards[1];
+        ServerCard newCard = cards[1];
         Check("Edit with another address and name: saved, and the card starts without the other address's course", settings.Servers[0].Name == "R&D PC" && settings.Servers[0].Address == "http://localhost:18801" && settings.Servers[0].Key == "key-for-a"
             && addr(newCard) == "http://localhost:18801" && newCard != oldCard && had > 3 && course(newCard) < had && cards.Count == 5 && Get<object>(w, "chosen") == newCard, had + " -> " + course(newCard) + ", " + settings.Servers[0].Address);
         said = (string)Call(tray, "Follow", settings.Servers[0]); ok = Until(8000, () => status.Text == Lang.T("Ready, model on GPU"));
-        typeof(ToolStripDropDown).GetMethod("OnOpening", F).Invoke(menu, new object[] { new CancelEventArgs() });
-        Check("a name with an & in it is shown whole, in the menu, the tip and the window's line", ok && Get<ToolStripMenuItem>(tray, "version").Text == Lang.T("Basalt on {0}", "R&&D PC") && !Get<Label>(w, "line").UseMnemonic && icon.Text.StartsWith("R&D PC: "), status.Text + " | " + Get<ToolStripMenuItem>(tray, "version").Text + " | " + icon.Text);
+        menu.Fill();
+        Check("a name with an & in it is shown as it is, in the menu, the tip and the window's line", ok && Get<Ui.Entry>(tray, "version").Text == Lang.T("Basalt on {0}", "R&D PC") && icon.Text.StartsWith("R&D PC: "), status.Text + " | " + Get<Ui.Entry>(tray, "version").Text + " | " + icon.Text);
         Check("a server that is on the list no more cannot be followed", Call(tray, "Follow", new Settings.Remote("Nobody", "http://127.0.0.1:18877", "")) == null && settings.Following == "http://localhost:18801");
         Call(w, "Choose", cards[1]); Pump(300); edit("127.0.0.1:18801", "Workshop PC");
         ok = Until(8000, () => status.Text == Lang.T("Ready, model on GPU") && icon.Text.StartsWith("Workshop PC: "));
@@ -446,7 +405,7 @@ static class T
 
         // The key is put right in the dialog, while that server is the one followed.
         Call(w, "Choose", cards[2]); Pump(300);
-        fill = sd => { Get<TextBox>(sd, "key").Text = "key-for-b"; Call(sd, "Accept"); }; Call(w, "Edit", Get<object>(w, "chosen")); Pump(400);
+        fill = sd => { Get<Ui.Secret>(sd, "key").Text = "key-for-b"; Call(sd, "Accept"); }; Call(w, "Edit", Get<object>(w, "chosen")); Pump(400);
         ok = Until(12000, () => status.Text == Lang.T("Ready, GPU free") && stats() != null && state(2) == Lang.T("Ready, GPU free"));
         Check("a key that was turned down is put right in the dialog: the tray, the overlay and the window have that server's figures", ok && settings.Servers[1].Key == "key-for-b", status.Text + " | " + state(2));
         Set(B, "rekey=another-key"); ok = Until(15000, () => status.Text == Lang.T("The API key is not accepted"));
@@ -464,7 +423,7 @@ static class T
         Check("this PC's card shows its own Basalt now, as the one that is followed", state(0) != Lang.T("Stopped") && !Get<Button>(w, "follow").Enabled, state(0));
         local = own(); localId = local == null ? 0 : local.Id;
         w.Close(); Pump(300);
-        Check("the window closes, and stops asking", Get<ServersWindow>(tray, "others") == null && !Get<Timer>(w, "timer").Enabled);
+        Check("the window closes, and stops asking", Get<ServersWindow>(tray, "others") == null && !Get<DispatcherTimer>(w, "timer").IsEnabled);
         answers.Stop(); Call(tray, "Quit"); Pump(1500);
         gone = false; try { gone = Process.GetProcessById(localId).HasExited; } catch (ArgumentException) { gone = true; }
         Check("Exit ends this PC's Basalt as before", gone && localId != 0);

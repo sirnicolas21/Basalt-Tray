@@ -1,21 +1,12 @@
 using System.Drawing;
 using System.IO;
 
-// The program's own icon, from the exe itself: for its windows, and for the tray while Basalt's is not there.
+// The program's own icon, from the exe itself, for the tray while Basalt's is not there.
 static class AppIcon
 {
-    static Icon icon;
-
-    public static Icon Icon
+    public static Bitmap At(int size)
     {
-        get
-        {
-            if (icon == null)
-                using (Stream s = typeof(AppIcon).Assembly.GetManifestResourceStream("BasaltTray.ico"))
-                    icon = new Icon(s);
-            return icon;
-        }
+        using (Stream s = typeof(AppIcon).Assembly.GetManifestResourceStream("BasaltTray.ico"))
+        using (var one = new Icon(s, size, size)) return one.ToBitmap();
     }
-
-    public static Bitmap At(int size) { using (var one = new Icon(Icon, size, size)) return one.ToBitmap(); }
 }

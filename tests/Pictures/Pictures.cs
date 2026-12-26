@@ -33,14 +33,16 @@ static class P
         Console.WriteLine(name + " " + r.Width + "x" + r.Height);
     }
     // The window as Windows draws it, without the unseen border it is resized by, and a little of the backdrop around it.
-    static void Shot(Form w, string name)
+    static void Shot(Form w, string name) { Shot(w.Handle, () => { w.TopMost = true; w.Activate(); w.BringToFront(); }, name); }
+    static void Shot(Ui.Pane w, string name) { Rectangle r = Wpf.Bounds(w); Wpf.Move(w, small.WorkingArea.X + (small.WorkingArea.Width - r.Width) / 2, small.WorkingArea.Y + 200); Pump(300); Shot(w.Handle, () => { w.Topmost = false; w.Topmost = true; w.Activate(); }, name); }
+    static void Shot(IntPtr handle, Action front, string name)
     {
         for (int go = 1; ; go++)
         {
-            RECT r; DwmGetWindowAttribute(w.Handle, 9, out r, 16);
+            RECT r; DwmGetWindowAttribute(handle, 9, out r, 16);
             var at = Rectangle.FromLTRB(r.L, r.T, r.R, r.B);
             back.Bounds = Rectangle.Inflate(at, 30, 30); back.TopMost = false; back.TopMost = true; back.BringToFront(); Pump(300);
-            w.TopMost = true; w.Activate(); w.BringToFront(); Pump(700);
+            front(); Pump(700);
             Rectangle all = Rectangle.Inflate(at, 14, 14);
             if (Clean(all)) { Snap(all, name); return; }
             if (go == 5) { Console.WriteLine("Another window lies over " + name + ", so that picture was not taken."); Environment.Exit(4); }
@@ -103,7 +105,7 @@ static class P
     {
         if (a[0] == "watch") { outDir = a[3]; return Watch(a[1], a[2], int.Parse(a[4])); }
         string demo = a[0].TrimEnd('\\') + "\\", menuRoot = a[1].TrimEnd('\\') + "\\", ov = a[2].TrimEnd('\\') + "\\"; outDir = a[3];
-        Lang.Use("en"); Application.SetColorMode(SystemColorMode.Dark);
+        Lang.Use("en"); Shell.Look("dark");
         Application.SetHighDpiMode(HighDpiMode.PerMonitorV2); Application.EnableVisualStyles(); Application.SetUnhandledExceptionMode(UnhandledExceptionMode.ThrowException);
         new System.Threading.Thread(() => { System.Threading.Thread.Sleep(120000); Console.WriteLine("STUCK"); Environment.Exit(3); }) { IsBackground = true }.Start();
         Updater.Releases = "http://127.0.0.1:9/";
@@ -119,7 +121,7 @@ static class P
         Action<string, int, string> bar = (pos, lines, name) =>
         {
             File.WriteAllText(file, json(pos, lines)); File.SetLastWriteTimeUtc(file, DateTime.UtcNow.AddSeconds(++n)); s.Reload(); o.Reload(); Pump(7000);
-            using (var all = new Bitmap(o.Width, o.Height)) { o.DrawToBitmap(all, new Rectangle(0, 0, o.Width, o.Height)); all.Save(Path.Combine(outDir, name), ImageFormat.Png); Console.WriteLine(name + " " + o.Width + "x" + o.Height); }
+            using (Bitmap all = Wpf.Picture(o)) { all.Save(Path.Combine(outDir, name), ImageFormat.Png); Console.WriteLine(name + " " + all.Width + "x" + all.Height); }
         };
         { bar("bar-bottom", 2, "overlay-bar.png"); bar("bar-bottom", 1, "overlay-bar-one-line.png"); bar("top-right", 2, "overlay-panel.png"); }
         o.Close(); Pump(300);
@@ -132,33 +134,33 @@ static class P
         if (!(a.Length > 4 && a[4] == "menu"))
         {
         var ds = Settings.Peek(demo); var dserver = new Server(demo, ds);
-        var sw = new SettingsWindow(demo, ds, dserver, false, () => false); sw.Location = small.WorkingArea.Location; Call(sw, "Arrange", Native.Scale(small.Bounds)); sw.Show(); Pump(2500); Shot(sw, "settings.png"); sw.Close(); sw.Dispose();
+        var sw = new SettingsWindow(demo, ds, dserver, false, () => false); sw.Show(); Pump(2500); Shot(sw, "settings.png"); sw.Close();
         foreach (string lang in new[] { "en", "el" })
         {
             Lang.Use(lang);
-            var mw = new ModelsWindow(demo, ds); Call(mw, "Open", small); mw.Show(); var list = Get<ListView>(mw, "list");
-            Wait(() => list.Items.Cast<ListViewItem>().Count(i => i.SubItems[2].Text != "") >= list.Items.Count - 1, 10000); Pump(500);
+            var mw = new ModelsWindow(demo, ds); mw.Show(); var list = Get<System.Windows.Controls.ListBox>(mw, "list"); Func<object, string, string> of = (x, what) => x.GetType().GetProperty(what).GetValue(x) as string;
+            Wait(() => list.Items.Cast<object>().Count(i => of(i, "Room") != "") >= list.Items.Count - 1, 10000); Pump(500);
             // A download as it looks while it runs: of the second file of the model in use.
-            ListViewItem row = list.Items.Cast<ListViewItem>().First(i => i.SubItems[1].Text == "Qwen4-35B-A3B-MXFP8.basalt");
-            foreach (ListViewItem i in list.Items) i.Selected = false; row.Selected = true; mw.Busy = () => true; Pump(100); Set(mw, "active", row.Tag);
+            object row = list.Items.Cast<object>().First(i => of(i, "File") == "Qwen4-35B-A3B-MXFP8.basalt");
+            list.SelectedItem = row; mw.Busy = () => true; Pump(100); Set(mw, "active", row);
             mw.Status(Lang.T("Model {0}%, {1} of {2} GB", 41, "23.6", "57.6")); mw.Amount(23600L << 20, 57600L << 20, true); System.Threading.Thread.Sleep(1300); mw.Amount((23600L << 20) + (118L << 20), 57600L << 20, true); Pump(3500);
-            list.TopItem = list.Items[Math.Max(0, row.Index - 12)]; Pump(200);
-            Shot(mw, lang == "en" ? "models.png" : "models-greek.png"); mw.Close(); mw.Dispose();
+            list.ScrollIntoView(row); Pump(200);
+            Shot(mw, lang == "en" ? "models.png" : "models-greek.png"); mw.Close();
         }
         }
         Lang.Use("en");
 
         // ---- the tray menu, of a tray that runs a stand-in Basalt ----
-        var tray = new Tray(menuRoot); var status = Get<ToolStripMenuItem>(tray, "status");
+        var tray = new Tray(menuRoot); var status = Get<Ui.Entry>(tray, "status");
         Console.WriteLine("ready: " + Wait(() => status.Text == "Ready, GPU free", 15000) + " (" + status.Text + ")");
-        var menu = Get<NotifyIcon>(tray, "icon").ContextMenuStrip; Rectangle w = small.WorkingArea;
-        back.Bounds = new Rectangle(w.X + w.Width / 2 - 40, w.Y + w.Height / 3 - 40, 520, 620); back.BringToFront(); Pump(200);
-        menu.Show(new Point(w.X + w.Width / 2, w.Y + w.Height / 3)); Pump(900);
-        Snap(Rectangle.Inflate(menu.Bounds, 14, 14), "tray-menu.png"); menu.Close(); Pump(200);
+        var menu = Get<Ui.TrayMenu>(tray, "menu"); Rectangle w = small.WorkingArea;
+        menu.Open(new Point(w.X + w.Width / 2, w.Y + w.Height / 3)); Pump(900);
+        // Drawn by itself: a picture of the screen would have what else is there around it.
+        using (Bitmap b = Wpf.Picture(menu, 1)) { b.Save(Path.Combine(outDir, "tray-menu.png"), ImageFormat.Png); Console.WriteLine("tray-menu.png " + b.Width + "x" + b.Height); } menu.IsOpen = false; Pump(200);
         // The entry opens Quick ask, a second time the same bot's window anew, and Exit closes it.
-        var item = Get<ToolStripMenuItem>(tray, "askItem"); Console.WriteLine("entry: " + item.Text + " | " + item.ShortcutKeyDisplayString);
-        Func<int> open = () => Application.OpenForms.Cast<Form>().Count(f => f is AskWindow);
-        item.PerformClick(); bool first = Wait(() => open() == 1, 2000); Pump(400); item.PerformClick(); Pump(400);
+        var item = Get<Ui.Entry>(tray, "askItem"); Console.WriteLine("entry: " + item.Text + " | " + item.InputGestureText);
+        Func<int> open = () => Shell.Open<AskWindow>().Count();
+        item.Perform(); bool first = Wait(() => open() == 1, 2000); Pump(400); item.Perform(); Pump(400);
         Console.WriteLine("opens: " + first + ", windows after a second click: " + open());
         back.Close(); Call(tray, "Quit"); Pump(600); Console.WriteLine("windows after Exit: " + open());
         return 0;

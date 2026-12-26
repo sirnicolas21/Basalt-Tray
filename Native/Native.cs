@@ -144,6 +144,22 @@ static class Native
 
     public static void KeepUnder(IntPtr window) { SetWindowPos(window, new IntPtr(1), 0, 0, 0, 0, 0x13); }
 
+    [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr window, out Rect area);
+    [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr window, int how);
+    [DllImport("user32.dll")] static extern int GetWindowLongW(IntPtr window, int what);
+    [DllImport("user32.dll")] static extern int SetWindowLongW(IntPtr window, int what, int value);
+
+    public static Rectangle Area(IntPtr window) { Rect r; GetWindowRect(window, out r); return Rectangle.FromLTRB(r.Left, r.Top, r.Right, r.Bottom); }
+    public static void Put(IntPtr window, Rectangle a) { SetWindowPos(window, IntPtr.Zero, a.X, a.Y, a.Width, a.Height, 0x14); }
+    public static void Show(IntPtr window, bool on) { ShowWindow(window, on ? 8 : 0); }     // 8: without taking the keyboard
+
+    // Whether the mouse goes through to what is under this window.
+    public static void LetThrough(IntPtr window, bool on)
+    {
+        int now = GetWindowLongW(window, -20), want = on ? now | 0x20 : now & ~0x20;
+        if (want != now) SetWindowLongW(window, -20, want);
+    }
+
     // ---- bars that reserve their space, like the taskbar ----
 
     static AppBarData Bar(IntPtr window) { return new AppBarData { Size = Marshal.SizeOf(typeof(AppBarData)), Window = window }; }

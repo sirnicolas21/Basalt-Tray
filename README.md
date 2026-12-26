@@ -254,6 +254,7 @@ That runs all of them, in about five minutes. `python tests/run.py Core Models` 
 | `basalt.log` | The server's output since its last start. |
 | `update.log` | What the last install, update or download did. |
 | `overlay.log` | What the overlay got when it asked the server: one line each time that changes. Started anew when it is over 1 MB. |
+| `tray-errors.log` | Errors in the tray's own windows, when there were any. The tray keeps running after one, so that Basalt does too. |
 | `service.log` | Installing, removing and failed starts of the Windows service. |
 | `previous-version.txt`, `skipped-version.txt` | The version to go back to after an update, and the version that is skipped after going back. |
 | `settings.broken.json` | A `settings.json` that had a mistake in it, kept when the tray saved its own again. It is the file as you wrote it, so a key that you typed into it is readable there: delete the file once you have what you need from it. |
@@ -338,20 +339,41 @@ A value that is missing or makes no sense has its default, and a number outside 
 | --- | --- |
 | `Program.cs` | Start: one instance, the Basalt folder, the service's entry points. |
 | `Tray/Tray.cs` | The tray icon, its menu, and the order of the background work. |
-| `Tray/Overlay.cs` | The panel and the docked bar. |
+| `Tray/Overlay.xaml` | The panel and the docked bar. |
+| `Tray/Faults.cs` | Keeps the tray running after an error in one of its windows, and logs it. |
 | `Tray/Signals.cs` | Ending when Windows or `taskkill` asks for it. |
-| `Forms/SettingsWindow.cs` | The settings window. |
-| `Forms/ModelsWindow.cs` | The models window. |
-| `Forms/ServersWindow.cs` | The servers window, the dialog for one server, and the search on the network. |
-| `Forms/HelpersPage.cs` | Its second page: the servers for memory and web search. |
-| `Forms/TabStrip.cs` | The row of page names. |
-| `Forms/AboutWindow.cs` | The About window. |
-| `Forms/Question.cs` | The window for a yes or no question. |
-| `Ask/AskWindow.cs` | The Quick ask window and its conversation with Basalt. |
-| `Ask/BotsWindow.cs` | The window for the bots and their memory banks. |
+| `Forms/SettingsWindow.xaml` | The settings window. |
+| `Forms/ModelsWindow.xaml` | The models window. |
+| `Forms/ServersWindow.xaml` | The servers window. |
+| `Forms/ServerCard.cs` | One server in its list, with its figures. |
+| `Forms/ServerDialog.xaml` | The dialog to add a server or change one. |
+| `Forms/HelpersPage.xaml` | Its second page: the servers for memory and web search. |
+| `Forms/AboutWindow.xaml` | The About window. |
+| `Forms/Question.xaml` | The window for a yes or no question. |
+| `Ui/Shell.cs` | What the windows share: the application object, the theme, the icon. |
+| `Ui/Pane.cs` | The base of every window: where it opens, and how it closes. |
+| `Ui/Theme.xaml` | The styles, on top of WPF's Fluent theme. |
+| `Ui/TrayMenu.cs`, `Ui/Entry.cs` | The menu of the tray icon, and one line of it. |
+| `Ui/T.cs` | `{l:T '…'}`, a translated text in XAML. |
+| `Ui/Secret.cs` | A box for a key, covered until it is shown. |
+| `Ui/Choice.cs` | A box to pick from or to type into. |
+| `Ui/Hint.cs` | The words inside an empty box. |
+| `Ui/Tone.cs` | A line that tells how something went, in the colour for it. |
+| `Ui/Dot.cs`, `Ui/Spark.cs` | The state light, and the small line of the last speeds. |
+| `Ui/Fewer.cs` | A row that leaves out what has no room. |
+| `Ui/Cells.cs` | Draws the cells of a honeycomb. |
+| `Ui/MapView.cs` | The expert map, for any window. |
+| `Ui/CombBar.cs` | The honeycomb as a progress bar, for any window. |
+| `Ui/CombRain.cs` | The falling honeycomb of the About window. |
+| `Ask/AskWindow.xaml` | The Quick ask window. |
+| `Ask/AskWindow.Talk.cs` | Its conversation with Basalt, the searches and what is remembered. |
+| `Ask/BotsWindow.xaml` | The window for the bots and their memory banks. |
 | `Ask/Memory.cs` | Asking a Hindsight server, and handing conversations to it. |
 | `Ask/WebSearch.cs` | Searching the web through a SearXNG server. |
 | `Server/Server.cs` | Starting and stopping `basalt serve`, as a process or as the service, and asking it. |
+| `Server/Crew.cs`, `Server/Probe.cs` | Asking the other servers how they are, and what one answer says. |
+| `Server/Figure.cs` | Reading one of Basalt's figures. |
+| `Server/Discover.cs` | The search for servers on the network. |
 | `Server/Service.cs` | The Windows service: running as it, installing and removing it, starting and stopping it. |
 | `Server/Options.cs` | Reading and writing the server's option line. |
 | `Server/Firewall.cs` | The Windows Firewall rule for sharing. |
@@ -360,9 +382,8 @@ A value that is missing or makes no sense has its default, and a number outside 
 | `Setup/Updater.cs` | Installing Basalt, updating it, going back. |
 | `Setup/Download.cs` | Downloads that resume, checksums, GitHub release files. |
 | `Setup/Tools.cs` | Running programs without a window, uv, unzip. |
-| `Drawing/ExpertMap.cs` | The expert map on the bar and in the servers window. |
-| `Drawing/Comb.cs` | The honeycomb: its cells and colours, how it fills up, and `CombBar`, the progress bar for any window. |
-| `Drawing/CombRain.cs` | The falling honeycomb of the About window. |
+| `Drawing/ExpertMap.cs` | The expert map: which experts glow, how much, and in what order it is drawn. |
+| `Drawing/Comb.cs` | The honeycomb: its cells and colours, and how it fills up. |
 | `Drawing/AppIcon.cs`, `Drawing/BasaltTray.ico` | The program's icon. |
 | `Native/Hotkey.cs` | Shortcuts that work in every program, and fetching and replacing the selected text. |
 | `Native/Native.cs` | Windows functions: job objects, links, monitors, the bar's place on the desktop. |
@@ -373,7 +394,7 @@ A value that is missing or makes no sense has its default, and a number outside 
 
 ### Another language
 
-English is in the code: every text that is shown goes through `Lang.T("…")`, which looks it up by its English wording. For a new language, copy `Locale/Greek.cs`, translate the second text of each line, and add the language's code in `Lang.Use`, in `Settings.Languages` and in the settings window's list. A text without a translation stays English.
+English is in the code: every text that is shown goes through `Lang.T("…")`, or `{l:T '…'}` in XAML, which looks it up by its English wording. For a new language, copy `Locale/Greek.cs`, translate the second text of each line, and add the language's code in `Lang.Use`, in `Settings.Languages` and in the settings window's list. A text without a translation stays English.
 
 ## Author and contributors
 

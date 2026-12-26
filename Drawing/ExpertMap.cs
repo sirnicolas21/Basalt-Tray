@@ -29,7 +29,6 @@ class ExpertMap
     readonly Comb comb = new Comb();
     int merge;                              // how many of the server's cells make one here
     string layoutFor;
-    Bitmap still;                           // the cells without their heat, redrawn once per sample
     // While the model loads the server has no map yet: the cells then fill up with the share that is loaded.
     double load = -1;                       // 0 to 1, or -1 when nothing loads
     readonly CombFill fill = new CombFill();
@@ -41,7 +40,6 @@ class ExpertMap
     Fills fetching;                         // Get or Check
     readonly CombFill got = new CombFill();
     float gotBefore;                        // how far it was drawn a frame ago
-    int stillFor;                           // how much green the kept picture has
 
     public bool HasData { get { return sample != null; } }
     public bool Loading { get { return load >= 0; } }
@@ -67,31 +65,22 @@ class ExpertMap
     }
 
     // share: 0 to 1 of the file, or -1 when that is over. While a model loads, its own filling is what shows.
-    // True when all of it is to be drawn again.
-    public bool Fetch(double share, bool check)
+    public void Fetch(double share, bool check)
     {
         bool was = fetch >= 0;
         if (share < 0)
         {
             fetch = -1;
-            if (was) { layoutFor = null; Release(); }
-            return was;
+            if (was) layoutFor = null;
+            return;
         }
         share = Math.Min(1, share);
         Fills now = check ? Fills.Check : Fills.Get;
         bool anew = !was || now != fetching || share < fetch - .001;
-        if (anew) { got.Start(0); gotBefore = 0; Release(); }
+        if (anew) { got.Start(0); gotBefore = 0; version++; }
         if (!was) layoutFor = null;
         fetching = now;
         fetch = share;
-        return anew;
-    }
-
-    // Lets go of the picture that is kept between frames, when the map is used no more.
-    public void Release()
-    {
-        if (still != null) still.Dispose();
-        still = null;
     }
 
     // Null when the server has no map: no model loaded yet, or one without experts.
@@ -144,6 +133,49 @@ class ExpertMap
         if (layoutFor != null && comb.Cols > 0) Take();      // no columns: it did not fit, so there is nothing to fill
     }
 
+    // Another number: what rests looks different from when it was drawn last, and is drawn anew.
+    public int Resting { get { return version * 5000 + (load >= 0 ? (int)(fill.Filled * comb.Cols * comb.Rows) : fetch >= 0 ? (int)(got.Filled * comb.Cols * comb.Rows) : 0); } }
+    int version;
+
+    // The cells without what glows on them.
+    public void DrawRest(Ui.Cells on, double scale)
+    {
+        if (comb.Cols == 0) return;
+        on.Start(comb, scale);
+        if (load >= 0) { on.Fill(comb, fill, Comb.Cell, Fills.Load, false); return; }
+        if (sample == null) { if (fetch >= 0) on.Fill(comb, got, Comb.Cell, fetching, false); return; }
+        double middle = recent.OrderBy(v => v).ElementAt(recent.Length / 2), wide = Math.Max(.8, comb.Gap * .8);
+        if (middle <= 0) middle = 1;
+        for (int i = 0; i < tier.Length; i++)
+        {
+            double alpha = .14 + .26 * (1 - Math.Exp(-recent[i] / middle / 6));
+            bool has = fetch >= 0 && got.Has(comb, i), green = has || fetch >= 0 && fetching == Fills.Check;
+            on.Add(green ? Color.FromArgb((int)(255 * (.2 + alpha)), Comb.FullOf(has ? fetching : Fills.Get, false)) : Color.FromArgb((int)(255 * alpha), TierColors[tier[i]]), comb.Center(i), comb.High / 2);
+            if (tier[i] >= 2) on.Add(Color.FromArgb(86, 97, 108), comb.Center(i), comb.High / 2, comb.High / 2 - wide * 1.1547);     // off the GPU: an outline
+        }
+    }
+
+    // What changes from one frame to the next.
+    public void DrawGlow(Ui.Cells on)
+    {
+        if (comb.Cols == 0) return;
+        if (load >= 0) { on.Glow(comb, fill, Fills.Load); return; }
+        if (fetch >= 0) on.Glow(comb, got, fetching);
+        if (sample == null) return;
+        // What reaches over other cells first, so that it lies under them.
+        foreach (bool around in new[] { true, false })
+            for (int i = 0; i < heat.Length; i++)
+            {
+                float v = Math.Max(heat[i], spark[i] * .9f);
+                if (v < (around ? .5f : .04f)) continue;
+                PointF c = comb.Center(i);
+                double t = .3 + .56 * Math.Min(1, heat[i] + spark[i] * .45);
+                if (around) { on.Add(Comb.HeatAt(t, (v - .5) * .3), c, comb.High); continue; }
+                on.Add(Comb.HeatAt(t, v * 1.15), c, comb.High / 2 * .96f);
+                if (spark[i] > .3f) on.Add(Comb.HeatAt(.9, (spark[i] - .3) * .8), c, comb.High / 4);
+            }
+    }
+
     // Finds the most cells that are still readable in this space. False when there is no room.
     // most: the most rows of cells. The overlay's bar is low and wide, a window has room for more.
     // widest: the widest that a cell gets, or 0 for no limit. A large window would else have every frame fill a large picture.
@@ -154,6 +186,7 @@ class ExpertMap
         string key = space + "|" + scale + "|" + most + "|" + widest + "|" + count + (Bare ? "|bare" : "");
         if (key == layoutFor) return comb.Cols > 0;
         layoutFor = key;
+        version++;
         comb.Cols = 0;
         float gap = Math.Max(1, scale);
         foreach (int m in new[] { 1, 2, 3, 4, 6 })
@@ -179,20 +212,10 @@ class ExpertMap
         return true;
     }
 
-    // Where it draws, with the glow around it.
-    public Rectangle Area { get { return Rectangle.Ceiling(RectangleF.Inflate(comb.Block, comb.High, comb.High)); } }
-    // What of that changes from one frame to the next. A download can take hours, so without a map only its edge is drawn again.
-    public Rectangle Moving
-    {
-        get
-        {
-            if (load >= 0 || sample != null || fetch < 0 || got.Filled >= 1) return Area;
-            float step = comb.Wide + comb.Gap, from = comb.Block.X + (gotBefore * comb.Cols - CombFill.Band(comb) - 2) * step, to = comb.Block.X + (got.Filled * comb.Cols + 3) * step;
-            Rectangle all = Area;
-            return Rectangle.Intersect(all, Rectangle.Ceiling(RectangleF.FromLTRB(from, all.Top, to, all.Bottom)));
-        }
-    }
     public float Left { get { return comb.Block.Left; } }
+
+    // Whether the cells are those of what was said last. If not, there is nothing right to draw until Place was asked.
+    public bool Placed { get { return layoutFor != null; } }
 
     // Joins neighbouring cells to the drawn number. A joined cell has the home of its busiest part.
     void Take()
@@ -213,10 +236,9 @@ class ExpertMap
         // A cell glows for being busier than most, not for being used at all.
         double[] all = rate.OrderBy(v => v).ToArray();
         low = all[(int)(n * .3)];
+        version++;
         span = Math.Max(1, all[Math.Min(n - 1, (int)(n * .97))] - low);
         sum = all.Sum();
-        if (still != null) still.Dispose();
-        still = null;
     }
 
     double Target(int i) { return Math.Min(1, Math.Max(0, rate[i] - low) / span); }
@@ -244,52 +266,5 @@ class ExpertMap
             if (heat[i] > .01f || spark[i] > .01f) busy = true;
         }
         return busy;
-    }
-
-    void DrawStill()
-    {
-        // In the form that the screen has, so that each frame copies it without working it out anew.
-        still = new Bitmap((int)Math.Ceiling(comb.Block.Width) + 2, (int)Math.Ceiling(comb.Block.Height) + 2, System.Drawing.Imaging.PixelFormat.Format32bppPArgb);
-        double middle = recent.OrderBy(v => v).ElementAt(recent.Length / 2);
-        if (middle <= 0) middle = 1;
-        using (var g = Graphics.FromImage(still))
-        using (var edge = new Pen(Color.FromArgb(86, 97, 108), Math.Max(.8f, comb.Gap * .8f)))
-        {
-            g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
-            for (int i = 0; i < tier.Length; i++)
-            {
-                double alpha = .14 + .26 * (1 - Math.Exp(-recent[i] / middle / 6));
-                PointF c = comb.Center(i);
-                bool has = fetch >= 0 && got.Has(comb, i), green = has || fetch >= 0 && fetching == Fills.Check;
-                Color rest = green ? Color.FromArgb((int)(255 * (.2 + alpha)), Comb.FullOf(has ? fetching : Fills.Get, false)) : Color.FromArgb((int)(255 * alpha), TierColors[tier[i]]);
-                Comb.Fill(g, rest, Comb.Hex(c, comb.High / 2));
-                if (tier[i] >= 2) g.DrawPolygon(edge, Comb.Hex(c, comb.High / 2 - edge.Width / 2));     // off the GPU: an outline
-            }
-        }
-    }
-
-    public void Paint(Graphics g)
-    {
-        if (comb.Cols == 0) return;
-        if (load >= 0) { fill.Paint(g, comb, Comb.Cell, g.ClipBounds); return; }
-        if (sample == null) { if (fetch >= 0) got.Paint(g, comb, Comb.Cell, g.ClipBounds, fetching); return; }
-        int green = fetch < 0 ? 0 : (int)(got.Filled * heat.Length);
-        if (green != stillFor) { Release(); stillFor = green; }
-        if (still == null) DrawStill();
-        var state = g.Save();
-        g.TranslateTransform(comb.Block.X, comb.Block.Y);
-        g.DrawImage(still, 0, 0, still.Width, still.Height);
-        for (int i = 0; i < heat.Length; i++)
-        {
-            float v = Math.Max(heat[i], spark[i] * .9f);
-            PointF c = comb.Center(i);
-            if (fetch >= 0) CombFill.Shine(g, comb, c, got.Glow(comb, i), fetching);
-            if (v < .04f) continue;
-            double t = .3 + .56 * Math.Min(1, heat[i] + spark[i] * .45);
-            if (v > .5f) Comb.Fill(g, Comb.HeatAt(t, (v - .5) * .3), Comb.Hex(c, comb.High));
-            Comb.Fill(g, Comb.HeatAt(t, v * 1.15), Comb.Hex(c, comb.High / 2 * .96f));
-            if (spark[i] > .3f) Comb.Fill(g, Comb.HeatAt(.9, (spark[i] - .3) * .8), Comb.Hex(c, comb.High / 4));
-        }
-        g.Restore(state);
     }
 }

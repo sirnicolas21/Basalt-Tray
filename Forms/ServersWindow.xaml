@@ -1,0 +1,152 @@
+<ui:Pane x:Class="ServersWindow"
+         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+         xmlns:ui="clr-namespace:Ui"
+         xmlns:l="clr-namespace:Words"
+         x:ClassModifier="internal"
+         Title="{l:T 'Servers'}" MinWidth="980" MinHeight="600">
+    <Window.Resources>
+        <Style x:Key="Small" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="11" />
+            <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}" />
+            <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+        </Style>
+        <!-- One server in the list. -->
+        <DataTemplate x:Key="Card">
+            <Grid Margin="10,9,12,10">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="24" />
+                    <ColumnDefinition />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="22" />
+                    <RowDefinition Height="19" />
+                    <RowDefinition Height="19" />
+                </Grid.RowDefinitions>
+                <ui:Dot Fill="{Binding Fill}" Busy="{Binding Busy}" HorizontalAlignment="Left" />
+                <DockPanel Grid.Column="1" Grid.ColumnSpan="2">
+                    <ContentControl DockPanel.Dock="Right" Style="{DynamicResource Pill}" Content="{Binding Mark}" Foreground="{Binding MarkInk}" Background="{Binding MarkTint}" />
+                    <TextBlock Text="{Binding Name}" FontSize="15" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                </DockPanel>
+                <TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding Where}" Style="{StaticResource Small}" VerticalAlignment="Center" />
+                <TextBlock Grid.Row="2" Grid.Column="1" TextTrimming="CharacterEllipsis" FontSize="12" VerticalAlignment="Center"><Run Text="{Binding State, Mode=OneWay}" Foreground="{Binding StateInk}" /><Run Text="{Binding Took, Mode=OneWay}" FontSize="11" Foreground="{DynamicResource TextFillColorSecondaryBrush}" /></TextBlock>
+                <!-- Its speed, and how that went. -->
+                <StackPanel Grid.Row="1" Grid.Column="2" Grid.RowSpan="2" Width="104" Margin="10,0,0,0" Visibility="{Binding Rated}">
+                    <TextBlock Height="20" TextAlignment="Right"><Run Text="{Binding Speed, Mode=OneWay}" FontWeight="Bold" Foreground="{Binding CourseInk}" /><Run Text=" tok/s" FontSize="11" Foreground="{DynamicResource TextFillColorSecondaryBrush}" /></TextBlock>
+                    <ui:Spark Height="17" Values="{Binding Course}" Ink="{Binding CourseInk}" />
+                </StackPanel>
+            </Grid>
+        </DataTemplate>
+        <Style x:Key="CardLine" TargetType="ListBoxItem">
+            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+            <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ListBoxItem">
+                        <Border x:Name="ground" CornerRadius="8" BorderThickness="1" Margin="0,0,12,8" BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" Background="{DynamicResource CardBackgroundFillColorDefaultBrush}">
+                            <Grid>
+                                <!-- The one that the tray follows has its state's colour down the side. -->
+                                <Border x:Name="side" Width="4" CornerRadius="7,0,0,7" HorizontalAlignment="Left" Background="{Binding Fill}" Visibility="Hidden" />
+                                <ContentPresenter Margin="4,0,0,0" />
+                            </Grid>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <DataTrigger Binding="{Binding Followed}" Value="True"><Setter TargetName="side" Property="Visibility" Value="Visible" /></DataTrigger>
+                            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="ground" Property="Background" Value="{DynamicResource SubtleFillColorTertiaryBrush}" /></Trigger>
+                            <Trigger Property="IsSelected" Value="True">
+                                <Setter TargetName="ground" Property="Background" Value="{DynamicResource SubtleFillColorSecondaryBrush}" />
+                                <Setter TargetName="ground" Property="BorderBrush" Value="{DynamicResource AccentFillColorDefaultBrush}" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </Window.Resources>
+    <DockPanel Margin="20,4,20,20">
+        <DockPanel DockPanel.Dock="Bottom" Margin="0,12,0,0">
+            <StackPanel x:Name="left" DockPanel.Dock="Left" Orientation="Horizontal">
+                <Button x:Name="add" Content="{l:T 'Add server…'}" ToolTip="{l:T 'Adds the Basalt of another PC by its address.'}" />
+                <Button x:Name="find" Content="{l:T 'Find on my network'}" Margin="8,0,0,0" ToolTip="{l:T 'Asks the addresses around this PC\'s own whether a Basalt answers there. It adds nothing by itself.'}" />
+                <Button x:Name="edit" Margin="8,0,0,0" MinWidth="80" ToolTip="{l:T 'Changes the selected server\'s name, address or key.'}" />
+                <Button x:Name="remove" Content="{l:T 'Remove'}" Margin="8,0,0,0" ToolTip="{l:T 'Takes the selected server off this list. Nothing changes on that PC.'}" />
+            </StackPanel>
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                <Button x:Name="open" Content="{l:T 'Open web page'}" ToolTip="{l:T 'Opens the selected server\'s own chat page in your browser.'}" />
+                <Button x:Name="follow" MinWidth="150" Margin="8,0,0,0" Style="{DynamicResource AccentButtonStyle}" ToolTip="{l:T 'The tray, the overlay and Quick ask then work with the selected server.'}" />
+                <Button x:Name="close" Content="{l:T 'Close'}" MinWidth="86" Margin="8,0,0,0" IsCancel="True" />
+            </StackPanel>
+        </DockPanel>
+        <TabControl x:Name="tabs" Style="{DynamicResource Pages}">
+            <TabItem Style="{DynamicResource Page}" Header="Basalt">
+                <DockPanel Margin="0,10,0,0">
+                    <TextBlock x:Name="hint" DockPanel.Dock="Top" Style="{DynamicResource Dim}" Margin="2,0,2,10" Text="{l:T 'The tray and the overlay follow one Basalt at a time. Double-click a server to follow it.'}" />
+                    <TextBlock x:Name="line" DockPanel.Dock="Bottom" MinHeight="18" Margin="2,8,2,0" TextTrimming="CharacterEllipsis" />
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="396" />
+                            <ColumnDefinition />
+                        </Grid.ColumnDefinitions>
+                        <ListBox x:Name="list" Background="Transparent" BorderThickness="0" Padding="0" ItemTemplate="{StaticResource Card}" ItemContainerStyle="{StaticResource CardLine}"
+                                 ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.CanContentScroll="False" />
+                        <!-- The selected one. -->
+                        <DockPanel x:Name="detail" Grid.Column="1" Margin="4,0,0,8">
+                            <DockPanel DockPanel.Dock="Top">
+                                <ui:Dot DockPanel.Dock="Left" Fill="{Binding Fill}" Busy="{Binding Busy}" Margin="0,0,8,0" />
+                                <ContentControl DockPanel.Dock="Right" Style="{DynamicResource Pill}" Content="{Binding State}" Foreground="{Binding StateInk}" Background="{Binding StateTint}" />
+                                <ContentControl DockPanel.Dock="Right" Style="{DynamicResource Pill}" Content="{Binding Mark}" Foreground="{Binding MarkInk}" Background="{Binding MarkTint}" />
+                                <TextBlock Text="{Binding Name}" Style="{DynamicResource Head}" FontSize="22" TextTrimming="CharacterEllipsis" />
+                            </DockPanel>
+                            <TextBlock DockPanel.Dock="Top" Margin="24,3,0,0" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}"><Run Text="{Binding Address, Mode=OneWay}" /><Run Text="{Binding Took, Mode=OneWay}" /></TextBlock>
+                            <TextBlock DockPanel.Dock="Top" Margin="24,2,0,0" Text="{Binding Facts}" Style="{DynamicResource Dim}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" MinHeight="18" />
+                            <UniformGrid DockPanel.Dock="Top" Rows="1" Margin="-4,10,-4,8">
+                        <Border Style="{DynamicResource Tile}">
+                            <DockPanel>
+                                <TextBlock DockPanel.Dock="Top" Text="{l:T 'Speed'}" Style="{StaticResource Small}" />
+                                <TextBlock DockPanel.Dock="Top" TextTrimming="CharacterEllipsis" Margin="0,2,0,0"><Run Text="{Binding Speed, Mode=OneWay}" FontSize="24" FontWeight="SemiBold" Foreground="{Binding SpeedInk}" /><Run Text=" " /><Run Text="{Binding SpeedUnit, Mode=OneWay}" FontSize="11" Foreground="{DynamicResource TextFillColorSecondaryBrush}" /></TextBlock>
+                                <Grid Margin="0,2,0,0">
+                                    <ui:Spark Values="{Binding Course}" Ink="{Binding CourseInk}" />
+                                    <TextBlock Text="{Binding Reading}" Style="{StaticResource Small}" VerticalAlignment="Bottom" />
+                                </Grid>
+                            </DockPanel>
+                        </Border>
+                        <Border Style="{DynamicResource Tile}">
+                            <DockPanel>
+                                <TextBlock DockPanel.Dock="Top" Text="{l:T 'GPU memory'}" Style="{StaticResource Small}" />
+                                <TextBlock DockPanel.Dock="Top" TextTrimming="CharacterEllipsis" Margin="0,2,0,0"><Run Text="{Binding Gpu, Mode=OneWay}" FontSize="24" FontWeight="SemiBold" Foreground="{DynamicResource TextFillColorPrimaryBrush}" /><Run Text=" " /><Run Text="{Binding GpuUnit, Mode=OneWay}" FontSize="11" Foreground="{DynamicResource TextFillColorSecondaryBrush}" /></TextBlock>
+                                <ProgressBar Style="{DynamicResource Meter}" VerticalAlignment="Bottom" Margin="0,0,0,4" Value="{Binding GpuShare, Mode=OneWay}" Foreground="{Binding GpuInk}" />
+                            </DockPanel>
+                        </Border>
+                        <Border Style="{DynamicResource Tile}">
+                            <DockPanel>
+                                <TextBlock DockPanel.Dock="Top" Text="{l:T 'Temperature'}" Style="{StaticResource Small}" />
+                                <TextBlock DockPanel.Dock="Top" TextTrimming="CharacterEllipsis" Margin="0,2,0,0"><Run Text="{Binding Heat, Mode=OneWay}" FontSize="24" FontWeight="SemiBold" Foreground="{DynamicResource TextFillColorPrimaryBrush}" /><Run Text=" " /><Run Text="{Binding HeatUnit, Mode=OneWay}" FontSize="11" Foreground="{DynamicResource TextFillColorSecondaryBrush}" /></TextBlock>
+                                <ProgressBar Style="{DynamicResource Meter}" VerticalAlignment="Bottom" Margin="0,0,0,4" Value="{Binding HeatShare, Mode=OneWay}" Foreground="{Binding HeatInk}" />
+                            </DockPanel>
+                        </Border>
+                        <Border Style="{DynamicResource Tile}">
+                            <DockPanel>
+                                <TextBlock DockPanel.Dock="Top" Text="{l:T 'Requests'}" Style="{StaticResource Small}" />
+                                <TextBlock DockPanel.Dock="Top" TextTrimming="CharacterEllipsis" Margin="0,2,0,0"><Run Text="{Binding Jobs, Mode=OneWay}" FontSize="24" FontWeight="SemiBold" Foreground="{Binding JobsInk}" /><Run Text=" " /><Run Text="{Binding JobsUnit, Mode=OneWay}" FontSize="11" Foreground="{DynamicResource TextFillColorSecondaryBrush}" /></TextBlock>
+                                <TextBlock Text="{Binding Below}" Foreground="{Binding BelowInk}" FontSize="11" TextTrimming="CharacterEllipsis" VerticalAlignment="Bottom" />
+                            </DockPanel>
+                        </Border>
+                            </UniformGrid>
+                            <!-- The expert map, on a dark ground in either theme: that is what its colours are made for. -->
+                            <Border Background="#0F1115" CornerRadius="8" BorderThickness="1" BorderBrush="#282C34" ClipToBounds="True">
+                                <Grid Margin="11,8,11,12">
+                                    <TextBlock Text="{l:T 'Expert map'}" FontSize="11" Foreground="#969CA8" />
+                                    <TextBlock x:Name="vram" FontSize="11" Foreground="#969CA8" HorizontalAlignment="Right" />
+                                    <ui:MapView x:Name="map" Most="24" Widest="34" Margin="8,24,8,6" />
+                                    <TextBlock x:Name="why" Foreground="#969CA8" TextWrapping="Wrap" TextAlignment="Center" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="20,24" />
+                                </Grid>
+                            </Border>
+                        </DockPanel>
+                    </Grid>
+                </DockPanel>
+            </TabItem>
+            <TabItem x:Name="second" Style="{DynamicResource Page}" Header="{l:T 'Memory and web search'}" />
+        </TabControl>
+    </DockPanel>
+</ui:Pane>

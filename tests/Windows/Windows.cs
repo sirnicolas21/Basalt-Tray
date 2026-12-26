@@ -78,14 +78,14 @@ static class T
 
         // ---- the settings window on a screen that is not high enough ----
         Screen small = Screen.AllScreens.OrderBy(x => Native.Scale(x.Bounds)).First(); float scale = Native.Scale(small.Bounds);
-        var w = new SettingsWindow(sv, new Settings(sv), server, false, () => false); w.Location = small.WorkingArea.Location; Call(w, "Arrange", scale); w.Show(); Pump(400);
-        int normal = w.ClientSize.Height;
-        Check("the settings window on a monitor with room: no scrolling", !w.AutoScroll && w.Bottom <= small.WorkingArea.Bottom, w.Bounds);
-        int y = Get<int>(w, "y"); Set(w, "y", 4000); Call(w, "Fit"); Pump(300);
-        Check("        higher than the screen: it ends at the screen and scrolls, a scroll bar's width wider", w.AutoScroll && w.Height <= small.WorkingArea.Height && w.AutoScrollMinSize.Height == (int)Math.Round(4000 * scale) && w.VerticalScroll.Visible, w.Bounds + " in " + small.WorkingArea);
-        Set(w, "y", y); Call(w, "Fit"); Pump(300);
-        Check("        and back to its own size when it fits again", !w.AutoScroll && w.ClientSize.Height == normal, w.ClientSize);
-        w.Close(); w.Dispose();
+        var w = new SettingsWindow(sv, new Settings(sv), server, false, () => false); w.Show(); Pump(400); Wpf.Move(w, small.WorkingArea.X, small.WorkingArea.Y); Pump(300);
+        var scroll = Wpf.All<System.Windows.Controls.ScrollViewer>((System.Windows.DependencyObject)w.Content).First(); double normal = w.ActualHeight;
+        Check("the settings window on a monitor with room: no scrolling", scroll.ScrollableHeight == 0 && Wpf.Bounds(w).Bottom <= small.WorkingArea.Bottom && w.MaxHeight <= small.WorkingArea.Height / scale, Wpf.Bounds(w));
+        var filler = new System.Windows.Controls.Border { Height = 4000 }; var inside = (System.Windows.Controls.Panel)scroll.Content; inside.Children.Add(filler); Pump(300);
+        Check("        higher than the screen: it ends at the screen and scrolls, and OK stays in sight", scroll.ScrollableHeight > 1000 && Wpf.Bounds(w).Height <= small.WorkingArea.Height && Get<System.Windows.Controls.Button>(w, "ok").TranslatePoint(new System.Windows.Point(0, 30), w).Y < w.ActualHeight, Wpf.Bounds(w) + " in " + small.WorkingArea);
+        inside.Children.Remove(filler); Pump(300);
+        Check("        and back to its own size when it fits again", scroll.ScrollableHeight == 0 && Math.Abs(w.ActualHeight - normal) < 1, w.ActualHeight);
+        w.Close();
 
         // ---- the overlay: from 85% to 100% ----
         string ov = Path.Combine(W, "o1"); Directory.CreateDirectory(ov); File.WriteAllText(Path.Combine(ov, "basalt-args.txt"), "--port 18798\r\n");
@@ -93,11 +93,11 @@ static class T
         string file = Path.Combine(ov, "settings.json"); File.WriteAllText(file, json(85));
         var os = new Settings(ov); var o = new Overlay(new Server(ov, os), os); o.SetStatus("Ready, GPU free", Color.LimeGreen); Pump(800);
         var white = new Form { FormBorderStyle = FormBorderStyle.None, StartPosition = FormStartPosition.Manual, Bounds = Rectangle.Inflate(o.Bounds, 40, 40), BackColor = Color.White, ShowInTaskbar = false, TopMost = true };
-        white.Show(); Pump(200); o.BringToFront(); Pump(600);
-        int px = o.Left + o.Width - 4, py = o.Top + o.Height / 2, at85 = Grey(px, py);
-        File.WriteAllText(file, json(100)); File.SetLastWriteTimeUtc(file, DateTime.UtcNow.AddSeconds(5)); os.Reload(); o.Reload(); Pump(900); o.BringToFront(); Pump(500);
+        white.Show(); Pump(200); Native.KeepOnTop(o.Handle); Pump(600);
+        int px = o.Bounds.Right - 4, py = o.Bounds.Top + o.Bounds.Height / 2, at85 = Grey(px, py);
+        File.WriteAllText(file, json(100)); File.SetLastWriteTimeUtc(file, DateTime.UtcNow.AddSeconds(5)); os.Reload(); o.Reload(); Pump(900); Native.KeepOnTop(o.Handle); Pump(500);
         int at100 = Grey(px, py);
-        File.WriteAllText(file, json(40)); File.SetLastWriteTimeUtc(file, DateTime.UtcNow.AddSeconds(10)); os.Reload(); o.Reload(); Pump(900); o.BringToFront(); Pump(500);
+        File.WriteAllText(file, json(40)); File.SetLastWriteTimeUtc(file, DateTime.UtcNow.AddSeconds(10)); os.Reload(); o.Reload(); Pump(900); Native.KeepOnTop(o.Handle); Pump(500);
         int at40 = Grey(px, py);
         Check("the overlay over white: lighter at 40% than at 85%, and fully dark at 100%", at100 < 30 && at85 > at100 + 15 && at40 > at85 + 40, "grey at 85%: " + at85 + ", at 100%: " + at100 + ", at 40%: " + at40);
         white.Close(); o.Close(); Pump(200);
@@ -116,15 +116,15 @@ static class T
         no.Tick += (x, e) => Answer.Questions(q => false, (q, y) => asked.Add(q));
         no.Start();
         var tray = new Tray(installed.TrimEnd('\\') + "\\"); var ts = Get<Server>(tray, "server");
-        Func<string> status = () => Get<ToolStripMenuItem>(tray, "status").Text;
+        Func<string> status = () => Get<Ui.Entry>(tray, "status").Text;
         bool up = Wait(() => ts.Running && !Get<bool>(tray, "busy") && status().StartsWith("Ready"), 60000);
         Check("the tray starts the stand-in Basalt", up, status());
         Call(tray, "Stop"); Pump(500); bool down = !ts.Running;
-        Get<ToolStripMenuItem>(tray, "check").PerformClick(); bool began = Get<bool>(tray, "busy");
+        Get<Ui.Entry>(tray, "check").Perform(); bool began = Get<bool>(tray, "busy");
         Wait(() => !Get<bool>(tray, "busy"), 60000); Pump(1500);
         Check("stopped by hand, then Check for updates now: it checks and Basalt stays stopped", down && began && !ts.Running && status() == "Stopped", status() + " | asked: " + string.Join(" / ", asked));
         Call(tray, "Start"); bool back = Wait(() => ts.Running && status().StartsWith("Ready"), 30000);
-        Get<ToolStripMenuItem>(tray, "check").PerformClick(); Wait(() => !Get<bool>(tray, "busy"), 60000); Pump(1500);
+        Get<Ui.Entry>(tray, "check").Perform(); Wait(() => !Get<bool>(tray, "busy"), 60000); Pump(1500);
         Check("running, then Check for updates now: Basalt keeps running", back && ts.Running, status());
         Call(tray, "Quit");
         Console.WriteLine(bad + " failed"); return bad;

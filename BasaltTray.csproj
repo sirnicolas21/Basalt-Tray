@@ -1,13 +1,18 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
-  <!-- BasaltTray: a Windows Forms tray program for .NET 11, made with Visual Studio 2026.
+  <!-- BasaltTray: a WPF tray program for .NET 11, made with Visual Studio 2026.
        It keeps to this folder. To have a Release build put BasaltTray.exe into your Basalt folder, and Debug work on
        that folder, name it in BasaltTray.csproj.user beside this file, which git leaves out. README.md shows how. -->
 
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
     <TargetFramework>net11.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <!-- For the tray icon, which WPF does not have, the monitors, and the message loop. -->
     <UseWindowsForms>true</UseWindowsForms>
+    <!-- WPF still calls its light and dark theme an experiment. -->
+    <NoWarn>$(NoWarn);WPF0001;WFO0003</NoWarn>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
     <SelfContained>false</SelfContained>
     <!-- Also runs on a later .NET when 11 is not on the PC. -->

@@ -330,6 +330,7 @@ static partial class Lang
           "Ο διακομιστής παρέπεμψε σε διεύθυνση που δεν χρησιμοποιείται: {0}" },
         { "The file on the server does not have the size that was announced.",
           "Το αρχείο στον διακομιστή δεν έχει το μέγεθος που δηλώθηκε." },
+        { "The tray had an error, but keeps running. The details are in tray-errors.log.", "Παρουσιάστηκε σφάλμα στο BasaltTray, αλλά συνεχίζει να λειτουργεί. Οι λεπτομέρειες είναι στο tray-errors.log." },
         { "settings.json has a mistake in it, so it is not used.", "Το settings.json έχει λάθος, οπότε δεν χρησιμοποιείται." },
         { "Could not save settings.json.", "Το settings.json δεν αποθηκεύτηκε." },
         { "Servers…",

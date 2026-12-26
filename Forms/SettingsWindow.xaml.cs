@@ -1,22 +1,23 @@
 using System;
 using System.Collections.Generic;
-using System.Drawing;
 using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Net.Http;
-using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using System.Threading;
-using System.Windows.Forms;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Threading;
+using Microsoft.Win32;
 
 // What a new folder does not have yet: which model, where it is kept, the server's options, network sharing,
 // and the program's language and light or dark look.
 // It opens by itself in a folder that was never set up, and from the tray menu.
 // The models to pick from are the ones Basalt lists itself (Catalog), with the options it recommends for each.
 // Any other repository is named in the models window.
-class SettingsWindow : Form
+sealed partial class SettingsWindow : Ui.Pane
 {
     // One line of the model list: one file of one model.
     class Pick
@@ -39,23 +40,12 @@ class SettingsWindow : Form
         }
     }
 
-    const int Edge = 16, Field = 180, Wide = 320, Row = 30, Line = 23;
-
     readonly string root;
     readonly Settings settings;
     readonly Server server;
     readonly Func<bool> busy;
-    readonly List<KeyValuePair<Control, Rectangle>> places = new List<KeyValuePair<Control, Rectangle>>();    // at 100%
-    readonly List<Label> heads = new List<Label>();
-    readonly List<Font> fonts = new List<Font>();
-    readonly ToolTip tips = new ToolTip();
     static readonly string[] AnyKv = { "fp16", "fp8", "int8", "nvfp4", "k8v4", "k8v5" };
-
-    readonly TextBox folder, key, alias, port, context, running, idle, other;
-    readonly ComboBox model, kv, vision, language, theme;
-    readonly Label fileNote;
-    readonly CheckBox lazy, share, show;
-    readonly SynchronizationContext ui = new WindowsFormsSynchronizationContext();
+    readonly SynchronizationContext ui;
     // What Hugging Face has in a repository: file sizes. A null entry: asked, and not known (yet).
     readonly Dictionary<string, Dictionary<string, long>> sizes = new Dictionary<string, Dictionary<string, long>>(StringComparer.OrdinalIgnoreCase);
     Catalog catalog;        // null: Basalt's list of models is not known, so there is only the model that is set
@@ -63,9 +53,7 @@ class SettingsWindow : Form
     // The options that each model had in this window when another one was picked, to come back with it.
     readonly Dictionary<string, string[]> had = new Dictionary<string, string[]>();
     bool filling;           // the fields are being set by the program, not by the user
-    Font plain, bold;
-    int y = 14;
-    float scale = 1;
+    bool gone;
     Settings copied;        // another folder's settings, taken on OK
     bool unreadKey;         // there is a key file that cannot be read
 
@@ -73,215 +61,38 @@ class SettingsWindow : Form
 
     public SettingsWindow(string root, Settings settings, Server server, bool first, Func<bool> busy)
     {
+        InitializeComponent();
+        Limit();
+        ui = new DispatcherSynchronizationContext(Dispatcher);
         this.root = root;
         this.settings = settings;
         this.server = server;
         this.busy = busy;
-        Text = Lang.T("Basalt settings");
-        AutoScaleMode = AutoScaleMode.None;
-        FormBorderStyle = FormBorderStyle.FixedDialog;
-        MaximizeBox = MinimizeBox = false;
-        Icon = AppIcon.Icon;
-        StartPosition = FormStartPosition.Manual;
-
-        if (first)
-        {
-            Put(new Label { Text = Lang.T("This folder is not set up yet. Check the settings, or copy them from a folder where Basalt already runs. "
-                + "Nothing is downloaded before you say yes.") }, Edge, y, Field + Wide - Edge, 50);
-            y += 56;
-        }
-
-        Head(Lang.T("Model"));
-        Caption(Lang.T("Model"));
-        model = Put(new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList }, Field, y, Wide, Line);
-        y += Row - 4;
-        fileNote = Put(new Label { ForeColor = SystemColors.GrayText }, Field, y, Wide, 20);
-        y += 26;
-        Caption(Lang.T("Folder"));
-        folder = Put(new TextBox(), Field, y, Wide - 84, Line);
-        Button browse = Put(new Button { Text = Lang.T("Browse…"), FlatStyle = FlatStyle.System }, Field + Wide - 78, y - 1, 78, Line + 2);
+        if (first) intro.Visibility = Visibility.Visible;
+        foreach (string k in AnyKv) kv.Items.Add(k);
+        foreach (string v in new[] { "off", "dynamic", "cpu" }) vision.Items.Add(v);
+        foreach (string l in new[] { Lang.T("Same as Windows"), "English", "Ελληνικά" }) language.Items.Add(l);
+        foreach (string t in new[] { Lang.T("Same as Windows"), Lang.T("Light"), Lang.T("Dark") }) theme.Items.Add(t);
         browse.Click += (s, e) => Browse();
-        y += Row - 4;
-        Put(new Label { Text = Lang.T("A model file that is already there is used as it is."), ForeColor = SystemColors.GrayText }, Field, y, Wide, 20);
-        y += 26;
-
-        Head(Lang.T("Server"));
-        alias = Box(Lang.T("Name for clients"));
-        port = Box(Lang.T("Port"), 90);
-        context = Box(Lang.T("Longest context"), 90, Lang.T("tokens"));
-        running = Box(Lang.T("Requests at once"), 90);
-        Caption(Lang.T("KV cache"));
-        kv = Put(new ComboBox(), Field, y, 90, Line);
-        kv.Items.AddRange(AnyKv);
-        y += Row;
-        Caption(Lang.T("Images"));
-        vision = Put(new ComboBox(), Field, y, 90, Line);
-        vision.Items.AddRange(new object[] { "off", "dynamic", "cpu" });
-        y += Row;
-        idle = Box(Lang.T("Free the GPU after"), 90, Lang.T("seconds without a request (0: never)"));
-        lazy = Tick(Lang.T("Load the model at the first request, not at start"));
-        other = Box(Lang.T("Other options"));
-
-        Head(Lang.T("Network"));
-        share = Tick(Lang.T("Let other devices on the network connect, with the API key"));
-        Caption(Lang.T("API key"));
-        key = Put(new TextBox { UseSystemPasswordChar = true, PlaceholderText = Lang.T("Empty: a new one is made") }, Field, y, Wide - 96, Line);
-        show = Put(new CheckBox { Text = Lang.T("Show"), FlatStyle = FlatStyle.System }, Field + Wide - 88, y, 88, Line);
-        y += Row;
-        show.CheckedChanged += (s, e) => key.UseSystemPasswordChar = !show.Checked;
-        share.CheckedChanged += (s, e) => key.Enabled = show.Enabled = share.Checked;
-        key.Enabled = show.Enabled = false;
-
-        Head(Lang.T("Program"));
-        Caption(Lang.T("Language and theme"));
-        language = Put(new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList }, Field, y, 155, Line);
-        language.Items.AddRange(new object[] { Lang.T("Same as Windows"), "English", "Ελληνικά" });
-        theme = Put(new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList }, Field + 165, y, 155, Line);
-        theme.Items.AddRange(new object[] { Lang.T("Same as Windows"), Lang.T("Light"), Lang.T("Dark") });
-        y += Row;
-
-        y += 10;
-        Button copy = Put(new Button { Text = Lang.T("Copy from another folder…"), FlatStyle = FlatStyle.System }, Edge, y, 210, 27);
-        Button ok = Put(new Button { Text = Lang.T("OK"), FlatStyle = FlatStyle.System }, Field + Wide - 174, y, 84, 27);
-        Button cancel = Put(new Button { Text = Lang.T("Cancel"), FlatStyle = FlatStyle.System }, Field + Wide - 84, y, 84, 27);
-        y += 27 + Edge;
         copy.Click += (s, e) => Copy();
         ok.Click += (s, e) => Accept();
         cancel.Click += (s, e) => Close();
-        AcceptButton = ok;
-        CancelButton = cancel;
-        ActiveControl = ok;
-
-        tips.SetToolTip(model, Lang.T("The models this Basalt can run. Picking one sets the options Basalt recommends for it. Where a model is listed twice, the larger file is more exact and needs more memory."));
-        tips.SetToolTip(folder, Lang.T("Where the model file is kept. Another Basalt folder's models folder works too."));
-        tips.SetToolTip(alias, Lang.T("The model name that programs ask for."));
-        tips.SetToolTip(port, Lang.T("11434 is Ollama's port, so programs made for Ollama find Basalt there."));
-        tips.SetToolTip(context, Lang.T("The longest conversation, in tokens. More takes more VRAM."));
-        tips.SetToolTip(running, Lang.T("Requests that run at the same time. The others wait."));
-        tips.SetToolTip(kv, Lang.T("How a conversation is kept on the GPU. For a model from the list, these are the kinds Basalt recommends, the first one most."));
-        tips.SetToolTip(vision, Lang.T("Reading images: off, dynamic (on the GPU while an image is read) or cpu (slow)."));
-        tips.SetToolTip(other, Lang.T("Any other option of basalt serve, as on its command line."));
-        tips.SetToolTip(share, Lang.T("Without it only this PC can use Basalt. The key is kept in api-key.txt. The tray menu copies it."));
-        tips.SetToolTip(browse, Lang.T("Picks the folder that the model files are in."));
-        tips.SetToolTip(copy, Lang.T("Takes the settings of another Basalt folder over into this window. Nothing is saved before OK."));
-        tips.SetToolTip(show, Lang.T("Shows the key while this is ticked."));
-        tips.SetToolTip(key, Lang.T("The key that other devices give. Type or paste your own, or leave it empty to get a new one."));
+        show.Checked += (s, e) => key.Shown = true;
+        show.Unchecked += (s, e) => key.Shown = false;
+        share.Checked += (s, e) => key.IsEnabled = show.IsEnabled = true;
+        share.Unchecked += (s, e) => key.IsEnabled = show.IsEnabled = false;
+        key.IsEnabled = show.IsEnabled = false;
 
         Fill(settings, Options.Parse(server.Args()), settings.Models, settings.Share);
         try { if (File.Exists(server.KeyFile)) key.Text = Server.KeyIn(server.KeyFile); }
         catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) { unreadKey = true; }
-        model.SelectedIndexChanged += (s, e) => { if (!filling) Choose(model.SelectedItem as Pick); };
+        model.SelectionChanged += (s, e) => { if (!filling) Choose(model.SelectedItem as Pick); };
         folder.TextChanged += (s, e) => { if (!filling) Note(); };
         Offer(Catalog.Local(root));
         // Not installed yet: the list of the release that would be installed, when GitHub can be reached.
         if (catalog == null) Later(Catalog.Newest, c => { if (c != null && catalog == null) Offer(c); });
-        Screen screen = Screen.FromPoint(Cursor.Position);
-        Location = screen.WorkingArea.Location;
-        Arrange(Native.Scale(screen.Bounds));
-    }
-
-    // ---- layout: every place is kept at 100% and scaled for the monitor ----
-
-    T Put<T>(T c, int x, int top, int w, int h) where T : Control
-    {
-        places.Add(new KeyValuePair<Control, Rectangle>(c, new Rectangle(x, top, w, h)));
-        Controls.Add(c);
-        return c;
-    }
-
-    void Head(string text)
-    {
-        y += 6;
-        heads.Add(Put(new Label { Text = text, TextAlign = ContentAlignment.MiddleLeft }, Edge, y, Field + Wide - Edge, Line));
-        y += Row - 2;
-    }
-
-    void Caption(string text)
-    {
-        Put(new Label { Text = text, TextAlign = ContentAlignment.MiddleLeft }, Edge, y, Field - Edge - 4, Line);
-    }
-
-    TextBox Box(string name, int width = Wide, string unit = null)
-    {
-        Caption(name);
-        TextBox t = Put(new TextBox(), Field, y, width, Line);
-        if (unit != null) Put(new Label { Text = unit, TextAlign = ContentAlignment.MiddleLeft }, Field + width + 6, y, Wide - width - 6, Line);
-        y += Row;
-        return t;
-    }
-
-    CheckBox Tick(string text)
-    {
-        CheckBox c = Put(new CheckBox { Text = text, FlatStyle = FlatStyle.System }, Edge, y, Field + Wide - Edge, Line);
-        y += Row;
-        return c;
-    }
-
-    int S(int v) { return (int)Math.Round(v * scale); }
-
-    void Arrange(float to)
-    {
-        scale = to;
-        // The fonts of an earlier scale are kept until the window closes: a control may still hold one.
-        fonts.Add(plain = new Font("Segoe UI", 12 * scale, GraphicsUnit.Pixel));
-        fonts.Add(bold = new Font(plain, FontStyle.Bold));
-        if (AutoScroll) AutoScrollPosition = Point.Empty;       // the places below are counted from the top
-        SuspendLayout();
-        Font = plain;
-        foreach (Label h in heads) h.Font = bold;
-        foreach (var p in places) p.Key.SetBounds(S(p.Value.X), S(p.Value.Y), S(p.Value.Width), S(p.Value.Height));
-        ResumeLayout();
-        // Windows selects the text of a list box that gets a new size.
-        foreach (ComboBox c in new[] { kv, vision }) if (c.IsHandleCreated && !c.Focused) c.SelectionLength = 0;
-        Fit();
-    }
-
-    // Windows measures the frame for the main monitor's scale, so the inside is measured after it was set.
-    void Fit()
-    {
-        var want = new Size(S(Field + Wide + Edge), S(y));
-        // A screen that is not high enough for all of it: the window ends where the screen does, and its inside scrolls.
-        int free = Screen.FromPoint(Location).WorkingArea.Height - (Height - ClientSize.Height) - S(8);
-        bool scrolls = want.Height > free;
-        AutoScrollMinSize = scrolls ? new Size(0, want.Height) : Size.Empty;
-        AutoScroll = scrolls;
-        if (scrolls) want = new Size(want.Width + SystemInformation.VerticalScrollBarWidth, free);
-        ClientSize = want;
-        if (IsHandleCreated && ClientSize != want) Size = new Size(Width + want.Width - ClientSize.Width, Height + want.Height - ClientSize.Height);
-    }
-
-    // WinForms takes a font to be meant for the main monitor, and resizes it when the window is made on
-    // another one. So the layout is set once more here, after that, with the sizes this monitor needs.
-    protected override void OnLoad(EventArgs e)
-    {
-        base.OnLoad(e);
-        Arrange(scale);
-        Rectangle a = Screen.FromPoint(Location).WorkingArea;
-        Location = new Point(a.X + (a.Width - Width) / 2, a.Y + Math.Max(0, (a.Height - Height) / 2));
-    }
-
-    protected override void OnShown(EventArgs e)
-    {
-        base.OnShown(e);
-        Native.SetForegroundWindow(Handle);
-    }
-
-    protected override void WndProc(ref Message m)
-    {
-        if (m.Msg != 0x02E0) { base.WndProc(ref m); return; }
-        // Dragged to a monitor with another scale: Windows names the new scale and place.
-        float to = ((int)m.WParam.ToInt64() & 0xFFFF) / 96f;
-        var at = new Point(Marshal.ReadInt32(m.LParam, 0), Marshal.ReadInt32(m.LParam, 4));
-        base.WndProc(ref m);        // WinForms resizes the fonts its own way first
-        Arrange(to);
-        Location = at;
-        Fit();
-    }
-
-    protected override void Dispose(bool disposing)
-    {
-        if (disposing) { tips.Dispose(); foreach (Font f in fonts) f.Dispose(); }
-        base.Dispose(disposing);
+        Loaded += (s, e) => { Native.SetForegroundWindow(Handle); ok.Focus(); };
+        Closed += (s, e) => gone = true;
     }
 
     // ---- the model list ----
@@ -293,7 +104,7 @@ class SettingsWindow : Form
         {
             T result;
             try { result = work(); } catch (Exception) { result = default(T); }
-            ui.Post(x => { if (!IsDisposed) then(result); }, null);
+            ui.Post(x => { if (!gone) then(result); }, null);
         });
     }
 
@@ -302,7 +113,7 @@ class SettingsWindow : Form
         if (box.Items.Cast<string>().SequenceEqual(values)) return;
         string text = box.Text;
         box.Items.Clear();
-        box.Items.AddRange(values);
+        foreach (string v in values) box.Items.Add(v);
         box.Text = text;
     }
 
@@ -317,7 +128,7 @@ class SettingsWindow : Form
         chosen = set;
         filling = true;
         model.Items.Clear();
-        model.Items.AddRange(picks.ToArray());
+        foreach (Pick p in picks) model.Items.Add(p);
         model.SelectedItem = set;
         Kinds();
         filling = false;
@@ -400,9 +211,9 @@ class SettingsWindow : Form
         kv.Text = o.Kv;
         vision.Text = o.Vision.Length > 0 ? o.Vision : "off";
         idle.Text = o.Idle.Length > 0 ? o.Idle : "0";
-        lazy.Checked = o.Lazy;
+        lazy.IsChecked = o.Lazy;
         other.Text = o.Other;
-        share.Checked = shared;
+        share.IsChecked = shared;
         language.SelectedIndex = Math.Max(0, Array.IndexOf(Settings.Languages, s.Language));
         theme.SelectedIndex = Math.Max(0, Array.IndexOf(Settings.Themes, s.Theme));
         filling = false;
@@ -419,7 +230,7 @@ class SettingsWindow : Form
         o.Kv = kv.Text.Trim();
         o.Vision = vision.Text.Trim();
         o.Idle = idle.Text.Trim();
-        o.Lazy = lazy.Checked;
+        o.Lazy = lazy.IsChecked == true;
         return o;
     }
 
@@ -430,22 +241,21 @@ class SettingsWindow : Form
 
     void Browse()
     {
-        using (var d = new FolderBrowserDialog { Description = Lang.T("The folder that holds the model file, or will hold it.") })
-        {
-            if (Directory.Exists(folder.Text.Trim())) d.SelectedPath = folder.Text.Trim();
-            if (d.ShowDialog(this) == DialogResult.OK) folder.Text = d.SelectedPath;
-        }
+        var d = new OpenFolderDialog { Title = Lang.T("The folder that holds the model file, or will hold it.") };
+        if (Directory.Exists(folder.Text.Trim())) d.InitialDirectory = Path.GetFullPath(folder.Text.Trim());
+        if (d.ShowDialog(this) == true) folder.Text = d.FolderName;
     }
 
     void Copy()
     {
-        using (var d = new FolderBrowserDialog { Description = Lang.T("A folder where BasaltTray already runs. Its settings are put into this window."), ShowNewFolderButton = false })
-            if (d.ShowDialog(this) == DialogResult.OK) Take(d.SelectedPath);
+        var d = new OpenFolderDialog { Title = Lang.T("A folder where BasaltTray already runs. Its settings are put into this window.") };
+        if (d.ShowDialog(this) == true) Take(d.FolderName);
     }
 
     // Shows another folder's settings here. They are saved with OK, like what is typed.
     void Take(string from)
     {
+        Say("");
         string args = Path.Combine(from, "basalt-args.txt"), theirKey = Path.Combine(from, "api-key.txt");
         if (Same(Path.GetFullPath(from), Path.GetFullPath(root))) { Say(Lang.T("That is this folder.")); return; }
         if (!File.Exists(Path.Combine(from, "settings.json")) && !File.Exists(args)) { Say(Lang.T("There are no Basalt settings in {0}.", from)); return; }
@@ -457,10 +267,10 @@ class SettingsWindow : Form
         Fill(copied, File.Exists(args) ? Options.Parse(File.ReadAllText(args)) : Typed(), theirs ? copied.Models : Path.Combine(root, "models"), copied.Share);
     }
 
-    void Say(string text) { MessageBox.Show(this, text, "Basalt", MessageBoxButtons.OK, MessageBoxIcon.Information); }
+    void Say(string text) { trouble.Text = text; }
 
     // Null when everything typed can be used, else what is wrong and where.
-    string Wrong(out Control where)
+    string Wrong(out UIElement where)
     {
         int n;
         double seconds;
@@ -491,19 +301,19 @@ class SettingsWindow : Form
         if (other.Text.Split('"').Length % 2 == 0) return Lang.T("A quote in the other options is not closed.");
         if (Options.Parse(other.Text).Any) return Lang.T("One of the other options has its own field above.");
         where = key;
-        if (share.Checked && key.Text.Trim().Any(c => c <= ' ' || c > '~')) return Lang.T("The API key has plain letters, digits and signs only, without spaces.");
+        if (share.IsChecked == true && key.Text.Trim().Any(c => c <= ' ' || c > '~')) return Lang.T("The API key has plain letters, digits and signs only, without spaces.");
         return null;
     }
 
     void Accept()
     {
-        Control where;
+        UIElement where;
         string wrong = Wrong(out where);
         if (wrong == null && busy()) wrong = Lang.T("Basalt is downloading or installing right now. Press OK again when that is done.");
         if (wrong != null)
         {
-            MessageBox.Show(this, wrong, "Basalt", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-            where.Focus();
+            Say(wrong);
+            if (where == key) key.Enter(); else where.Focus();
             return;
         }
         Saved = true;
@@ -518,11 +328,11 @@ class SettingsWindow : Form
         settings.ModelFolder = f.Length == 0 || Same(f, Path.Combine(root, "models")) ? "" : f;
         settings.ModelRepo = chosen.Repo;
         settings.ModelFile = chosen.File;
-        settings.Share = share.Checked;
+        settings.Share = share.IsChecked == true;
         settings.Language = Settings.Languages[Math.Max(0, language.SelectedIndex)];
         settings.Theme = Settings.Themes[Math.Max(0, theme.SelectedIndex)];
         settings.Save();
         server.SaveArgs(Typed().ToString());
-        if (share.Checked && !(unreadKey && key.Text.Trim().Length == 0)) server.SetKey(key.Text.Trim());
+        if (share.IsChecked == true && !(unreadKey && key.Text.Trim().Length == 0)) server.SetKey(key.Text.Trim());
     }
 }

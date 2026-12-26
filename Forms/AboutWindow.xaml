@@ -1,0 +1,28 @@
+<ui:Pane x:Class="AboutWindow"
+         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+         xmlns:ui="clr-namespace:Ui"
+         xmlns:l="clr-namespace:Words"
+         x:ClassModifier="internal"
+         Title="{l:T 'About BasaltTray'}" SizeToContent="WidthAndHeight" ResizeMode="NoResize">
+    <Grid Margin="20">
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="Auto" />
+            <ColumnDefinition Width="340" />
+        </Grid.ColumnDefinitions>
+        <ui:CombRain x:Name="rain" Width="264" Height="264" VerticalAlignment="Top" />
+        <DockPanel Grid.Column="1" Margin="24,0,0,0">
+            <Button x:Name="close" DockPanel.Dock="Bottom" Content="{l:T 'Close'}" MinWidth="96" HorizontalAlignment="Right" IsDefault="True" IsCancel="True" Click="Leave" />
+            <StackPanel>
+                <TextBlock Text="BasaltTray" Style="{DynamicResource Head}" Margin="0,-6,0,4" />
+                <TextBlock x:Name="version" Style="{DynamicResource Dim}" />
+                <TextBlock x:Name="basaltVersion" Style="{DynamicResource Dim}" />
+                <TextBlock x:Name="author" Margin="0,14,0,0" TextWrapping="Wrap" />
+                <TextBlock Text="{l:T 'Free software under the MIT License'}" Style="{DynamicResource Dim}" />
+                <TextBlock Text="{l:T 'BasaltTray installs and runs Basalt, a local LLM server. Basalt is a project of its own, by jesdga95.'}" TextWrapping="Wrap" Margin="0,14,0,12" />
+                <TextBlock><Hyperlink x:Name="basalt" Style="{DynamicResource Link}" Click="Open"><Run Text="{l:T 'Basalt on GitHub'}" /></Hyperlink></TextBlock>
+                <TextBlock x:Name="homeLine" Margin="0,4,0,12"><Hyperlink x:Name="home" Style="{DynamicResource Link}" Click="Open"><Run Text="{l:T 'BasaltTray on GitHub'}" /></Hyperlink></TextBlock>
+            </StackPanel>
+        </DockPanel>
+    </Grid>
+</ui:Pane>

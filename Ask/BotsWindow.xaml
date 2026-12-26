@@ -1,0 +1,98 @@
+<ui:Pane x:Class="BotsWindow"
+         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+         xmlns:ui="clr-namespace:Ui"
+         xmlns:l="clr-namespace:Words"
+         x:ClassModifier="internal"
+         Title="{l:T 'Quick ask bots'}" Width="800" SizeToContent="Height" ResizeMode="NoResize">
+    <Window.Resources>
+        <Style x:Key="Caption" TargetType="TextBlock">
+            <Setter Property="VerticalAlignment" Value="Top" />
+            <Setter Property="Margin" Value="0,8,12,0" />
+            <Setter Property="TextWrapping" Value="Wrap" />
+        </Style>
+    </Window.Resources>
+    <Grid Margin="20,14,20,20">
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="200" />
+            <ColumnDefinition />
+        </Grid.ColumnDefinitions>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <DockPanel Grid.ColumnSpan="2" Margin="0,0,0,18">
+            <Button x:Name="servers" DockPanel.Dock="Right" Style="{DynamicResource LinkButton}" VerticalAlignment="Top" Content="{l:T 'Servers…'}"
+                    ToolTip="{l:T 'Opens the page where Hindsight, for memory, and SearXNG, for web search, are set up.'}" />
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition />
+                </Grid.ColumnDefinitions>
+                <Grid.RowDefinitions>
+                    <RowDefinition />
+                    <RowDefinition />
+                </Grid.RowDefinitions>
+                <TextBlock Text="{l:T 'Memory'}" Margin="0,0,16,4" />
+                <TextBlock x:Name="result" Grid.Column="1" Style="{DynamicResource Dim}" Margin="0,0,12,4" />
+                <TextBlock Grid.Row="1" Text="{l:T 'Web search'}" Margin="0,0,16,0" />
+                <TextBlock x:Name="finder" Grid.Row="1" Grid.Column="1" Style="{DynamicResource Dim}" Margin="0,0,12,0" />
+            </Grid>
+        </DockPanel>
+
+        <DockPanel Grid.Row="1" Margin="0,0,20,0">
+            <TextBlock DockPanel.Dock="Top" Text="{l:T 'Bots'}" Style="{DynamicResource Group}" />
+            <UniformGrid DockPanel.Dock="Bottom" Rows="1" Margin="-4,8,-4,0">
+                <Button x:Name="add" Content="{l:T 'Add'}" Margin="4,0" HorizontalAlignment="Stretch" ToolTip="{l:T 'Adds a new bot.'}" />
+                <Button x:Name="remove" Content="{l:T 'Remove'}" Margin="4,0" HorizontalAlignment="Stretch" ToolTip="{l:T 'Removes the selected bot. Its memory bank stays on the server.'}" />
+            </UniformGrid>
+            <ListBox x:Name="list" />
+        </DockPanel>
+
+        <Grid Grid.Row="1" Grid.Column="1">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="150" />
+                <ColumnDefinition />
+            </Grid.ColumnDefinitions>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+            <TextBlock Grid.ColumnSpan="2" Text="{l:T 'The selected bot'}" Style="{DynamicResource Group}" />
+            <TextBlock Grid.Row="1" Text="{l:T 'Name'}" Style="{StaticResource Caption}" />
+            <TextBox x:Name="name" Grid.Row="1" Grid.Column="1" />
+            <TextBlock Grid.Row="2" Text="{l:T 'Shortcut'}" Style="{StaticResource Caption}" Margin="0,16,12,0" />
+            <DockPanel Grid.Row="2" Grid.Column="1" Margin="0,8,0,0">
+                <Button x:Name="none" DockPanel.Dock="Right" Content="{l:T 'None'}" MinWidth="80" Margin="8,0,0,0" ToolTip="{l:T 'The bot then has no shortcut.'}" />
+                <TextBox x:Name="hotkey" IsReadOnly="True" ToolTip="{l:T 'Click here and press the keys, such as Ctrl+Alt+Q. It then opens this bot from any program.'}" />
+            </DockPanel>
+            <TextBlock Grid.Row="3" Text="{l:T 'Instructions'}" Style="{StaticResource Caption}" Margin="0,16,12,0" />
+            <TextBox x:Name="told" Grid.Row="3" Grid.Column="1" Margin="0,8,0,0" Height="110" AcceptsReturn="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto"
+                     ToolTip="{l:T 'What the bot is and does, in your own words. Empty: a general assistant.'}" />
+            <TextBlock Grid.Row="4" Text="{l:T 'Memory bank'}" Style="{StaticResource Caption}" Margin="0,16,12,0" />
+            <StackPanel Grid.Row="4" Grid.Column="1" Margin="0,8,0,0">
+                <ui:Choice x:Name="bank" HorizontalAlignment="Stretch" />
+                <TextBlock Text="{l:T 'Any name. A new one starts empty, and the old bank stays as it is. Leave empty for no memory.'}" Style="{DynamicResource Dim}" FontSize="12" Margin="2,4,0,0" />
+            </StackPanel>
+            <TextBlock Grid.Row="5" Text="{l:T 'Also reads'}" Style="{StaticResource Caption}" Margin="0,16,12,0" />
+            <Border Grid.Row="5" Grid.Column="1" Margin="0,10,0,0" Height="100" CornerRadius="4" BorderThickness="1" BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}"
+                    ToolTip="{l:T 'Banks of your other programs, to read from only. Large ones can take several seconds on a small server.'}" Background="{DynamicResource ControlFillColorDefaultBrush}">
+                <ScrollViewer VerticalScrollBarVisibility="Auto"><StackPanel x:Name="also" Margin="8,2" /></ScrollViewer>
+            </Border>
+            <StackPanel Grid.Row="6" Grid.Column="1" Margin="0,8,0,0">
+                <CheckBox x:Name="atOnce" Content="{l:T 'Does its one job at once on the selected text'}" />
+                <CheckBox x:Name="remember" Content="{l:T 'Remember its conversations unless I untick it'}" />
+                <CheckBox x:Name="web" Content="{l:T 'May search the web'}"
+                          ToolTip="{l:T 'The model searches when a question needs it. The jobs on a text never do. This needs a SearXNG server.'}" />
+            </StackPanel>
+        </Grid>
+
+        <DockPanel Grid.Row="2" Grid.ColumnSpan="2" Margin="0,18,0,0">
+            <Button x:Name="cancel" DockPanel.Dock="Right" Content="{l:T 'Cancel'}" MinWidth="96" Margin="8,0,0,0" IsCancel="True" />
+            <Button x:Name="ok" DockPanel.Dock="Right" Content="{l:T 'OK'}" MinWidth="96" Style="{DynamicResource AccentButtonStyle}" />
+            <TextBlock x:Name="trouble" VerticalAlignment="Center" TextWrapping="Wrap" Margin="0,0,16,0" Foreground="{DynamicResource SystemFillColorCriticalBrush}" />
+        </DockPanel>
+    </Grid>
+</ui:Pane>

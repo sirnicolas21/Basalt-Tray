@@ -48,7 +48,8 @@ static class WebSearch
         {
             // As a browser is given it: with quotes and spaces escaped. One without an end is left out, since a part of it is another page.
             string address = r.TryGetValue("url", out o) && o is string && ((string)o).Length <= 2000 && Plain((string)o) ? new Uri((string)o).AbsoluteUri : "";
-            if (address.Length == 0 || pages.Any(p => p.Address == address)) continue;
+            // Looked at once more: escaped, a few that are broken are no address any more.
+            if (!Plain(address) || pages.Any(p => p.Address == address)) continue;
             string title = Word(r, "title", 200);
             pages.Add(new Page { Title = title.Length > 0 ? title : new Uri(address).Host, Address = address, Text = Word(r, "content", 600) });
             if (pages.Count == Most) break;

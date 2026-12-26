@@ -1,7 +1,12 @@
 <Project>
   <ItemGroup>
     <Compile Include="$(Src)**\*.cs" Exclude="$(Src)Program.cs;$(Src)bin\**;$(Src)obj\**;$(Src)tests\**" LinkBase="Tray" />
+    <Page Include="$(Src)Ui\**\*.xaml" Link="Ui\%(RecursiveDir)%(Filename)%(Extension)" />
+    <Page Include="$(Src)Forms\**\*.xaml" Link="Forms\%(RecursiveDir)%(Filename)%(Extension)" />
+    <Page Include="$(Src)Ask\**\*.xaml" Link="Ask\%(RecursiveDir)%(Filename)%(Extension)" />
+    <Page Include="$(Src)Tray\**\*.xaml" Link="Tray\%(RecursiveDir)%(Filename)%(Extension)" />
     <EmbeddedResource Include="$(Src)Drawing\BasaltTray.ico" LogicalName="BasaltTray.ico" />
+    <Compile Include="$(MSBuildThisFileDirectory)Wpf.cs" />
     <!-- Core asks the real GitHub and Hugging Face for their lists, and the pictures show real sizes. -->
     <Compile Include="$(MSBuildThisFileDirectory)Alone.cs" Condition="'$(MSBuildProjectName)' != 'Core' and '$(MSBuildProjectName)' != 'Pictures'" />
   </ItemGroup>

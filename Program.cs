@@ -25,6 +25,7 @@ static class Program
         }
         Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
         Application.EnableVisualStyles();
+        Faults.Catch(Folder());
         Application.Run(new Tray(Folder()));
     }
 

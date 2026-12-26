@@ -23,9 +23,8 @@ static class Gui
 
     [STAThread] static int Main(string[] a)
     {
-        string th = Environment.GetEnvironmentVariable("THEME"); if (th == "dark") Application.SetColorMode(SystemColorMode.Dark); else if (th == "light") Application.SetColorMode(SystemColorMode.Classic); else if (th == "system") Application.SetColorMode(SystemColorMode.System);
+        string th = Environment.GetEnvironmentVariable("THEME"); if (th != null) Shell.Look(th);
         if (Environment.GetEnvironmentVariable("LANGUAGE") != null) Lang.Use(Environment.GetEnvironmentVariable("LANGUAGE"));
-        Console.WriteLine("colour mode " + Application.ColorMode + ", dark " + Application.IsDarkModeEnabled + ", window colour " + SystemColors.Window + ", control " + SystemColors.Control);
         Application.SetHighDpiMode(HighDpiMode.PerMonitorV2); Application.EnableVisualStyles(); Application.SetUnhandledExceptionMode(UnhandledExceptionMode.ThrowException);
         var main = System.Threading.Thread.CurrentThread;
         if (a[0] == "look" || a[0] == "move" || a[0] == "menu" || a[0] == "overlay") new System.Threading.Thread(() => { System.Threading.Thread.Sleep(20000);
@@ -40,8 +39,8 @@ static class Gui
         var t = new Timer { Interval = 200 };
         Action quit = () => { t.Stop(); Console.WriteLine(bad + " failed"); Call(tray, "Quit"); };
         Func<SettingsWindow> window = () => Get<SettingsWindow>(tray, "window");
-        Func<string, Control> field = n => Get<Control>(window(), n);
-        Action ok = () => ((Button)window().AcceptButton).PerformClick();
+        Func<string, object> field = n => Get<object>(window(), n);
+        Action ok = () => Wpf.Click(Get<System.Windows.Controls.Button>(window(), "ok"));
         t.Tick += (s, e) =>
         {
           try
@@ -59,7 +58,7 @@ static class Gui
                 return true;
             }, IntPtr.Zero);
             Answer.Questions(q => mode == "first" && (q.Contains("and install it here?") || q.StartsWith("Restart Basalt now")), (q, y) => questions.Add((y ? "yes: " : "no: ") + q));
-            string status = Get<ToolStripMenuItem>(tray, "status").Text;
+            string status = Get<Ui.Entry>(tray, "status").Text;
             bool busy = Get<bool>(tray, "busy"); var up = Get<Updater>(tray, "updater"); var server = Get<Server>(tray, "server"); var settings = Get<Settings>(tray, "settings");
             string step = System.Text.RegularExpressions.Regex.Replace(status, @"\d+%.*", "N%");
             if (seen.Count == 0 || seen.Last() != step) seen.Add(step);
@@ -94,9 +93,9 @@ static class Gui
                     && settings.ModelFolder == models && !settings.Show && Text("api-key.txt") == "testkey-not-real", log.Trim());
                 foreach (string q in questions) Console.WriteLine("        " + q.Replace("\n", " "));
                 served = Get<Process>(server, "process").Id; questions.Clear(); seen.Clear();
-                Get<ToolStripMenuItem>(tray, "configure").PerformClick();
-                using (var b = new Bitmap(window().Width, window().Height)) { window().DrawToBitmap(b, new Rectangle(0, 0, b.Width, b.Height)); b.Save(Path.Combine(here, "window-live.png"), ImageFormat.Png); }
-                field("port").Text = "18767"; ((CheckBox)field("share")).Checked = false; field("idle").Text = "600";
+                Get<Ui.Entry>(tray, "configure").Perform();
+                
+                Wpf.Type(field("port"), "18767"); ((System.Windows.Controls.CheckBox)field("share")).IsChecked = false; Wpf.Type(field("idle"), "600");
                 phase = 2; wait = 2; ok();
             }
             else if (phase == 2 && ready)
@@ -105,16 +104,16 @@ static class Gui
                 Check("changed in the window: asks, restarts, this PC only on the new port", questions.Count == 1 && questions[0].StartsWith("yes: Restart Basalt now") && Get<Process>(server, "process").Id != served
                     && log.Contains("--host 127.0.0.1 --alias test --port 18767 --max-context 4096 --idle-unload 600 --lazy --ple-io ram") && server.Url.Contains(":18767") && window() == null, string.Join(" > ", seen) + " | " + log.Trim());
                 served = Get<Process>(server, "process").Id; questions.Clear(); seen.Clear();
-                Get<ToolStripMenuItem>(tray, "configure").PerformClick(); phase = 3; wait = 5; ok();
+                Get<Ui.Entry>(tray, "configure").Perform(); phase = 3; wait = 5; ok();
             }
             else if (phase == 3)
             {
                 Check("OK with nothing changed: no question, no restart", questions.Count == 0 && server.Running && Get<Process>(server, "process").Id == served && window() == null, "");
-                Get<ToolStripMenuItem>(tray, "configure").PerformClick(); field("port").Text = "99999"; phase = 4; wait = 2; ok();
+                Get<Ui.Entry>(tray, "configure").Perform(); Wpf.Type(field("port"), "99999"); phase = 4; wait = 2; ok();
             }
             else if (phase == 4)
             {
-                Check("a wrong entry: said so, window stays, nothing saved", questions.Count == 1 && questions[0].StartsWith("ok: The port is a number") && window() != null && Text("basalt-args.txt").Contains("--port 18767"), questions.FirstOrDefault());
+                Check("a wrong entry: said so, window stays, nothing saved", questions.Count == 0 && window() != null && Wpf.Text(field("trouble")).StartsWith("The port is a number") && Text("basalt-args.txt").Contains("--port 18767"), window() == null ? "" : Wpf.Text(field("trouble")));
                 window().Close(); questions.Clear(); phase = 5; wait = 2;
             }
             else if (phase == 5)
@@ -129,7 +128,6 @@ static class Gui
         t.Start(); Application.Run(tray); return bad;
     }
 
-    static bool Fonts(SettingsWindow w, float scale) { return w.Font.Size == 12 * scale && w.Controls.Cast<Control>().All(c => c.Font.Size == 12 * scale && c.Font.Unit == GraphicsUnit.Pixel); }
     static void Pump(int ms) { var c = Stopwatch.StartNew(); while (c.ElapsedMilliseconds < ms) { Application.DoEvents(); System.Threading.Thread.Sleep(20); } }
     static void Snap(Rectangle r, string file) { using (var b = new Bitmap(r.Width, r.Height)) { using (Graphics g = Graphics.FromImage(b)) { IntPtr to = g.GetHdc(), from = GetDC(IntPtr.Zero); BitBlt(to, 0, 0, r.Width, r.Height, from, r.X, r.Y, 0x00CC0020 | 0x40000000); ReleaseDC(IntPtr.Zero, from); g.ReleaseHdc(to); } b.Save(file, ImageFormat.Png); } }
 
@@ -138,20 +136,15 @@ static class Gui
     {
         var s = new Settings(folder); var server = new Server(folder, s);
         Screen[] all = Screen.AllScreens; Screen first = all.OrderByDescending(x => Native.Scale(x.Bounds)).First();
-        var w = new SettingsWindow(folder, s, server, false, () => false);
-        w.Location = first.WorkingArea.Location; Call(w, "Arrange", Native.Scale(first.Bounds)); w.Show(); Pump(300);
+        Cursor.Position = new Point(first.Bounds.X + 300, first.Bounds.Y + 300); var w = new SettingsWindow(folder, s, server, false, () => false); w.Show(); Pump(300);
         var route = all.Where(x => x != first).Concat(new[] { first }).Concat(all.Where(x => x != first).Take(1)).ToList(); int n = 0;
         foreach (Screen to in route)
         {
-            float scale = Native.Scale(to.Bounds); Rectangle a = to.WorkingArea;
-            w.Location = new Point(a.X + 200, a.Y + 200); Pump(400);
-            int low = w.Controls.Cast<Control>().Max(c => c.Bottom), right = w.Controls.Cast<Control>().Max(c => c.Right);
-            Check("moved to " + to.DeviceName.TrimStart('\\', '.') + " at " + scale * 100 + "%: laid out for it, text too, nothing cut off, still on it",
-                w.ClientSize.Width == (int)Math.Round(516 * scale) && Fonts(w, scale) && low <= w.ClientSize.Height && right <= w.ClientSize.Width && a.IntersectsWith(w.Bounds) && Screen.FromControl(w).DeviceName == to.DeviceName,
-                "inside " + w.ClientSize + ", window " + w.Bounds + ", text " + w.Font.Size + ", lowest " + low + ", rightmost " + right);
-            Snap(w.Bounds, Path.Combine(folder, "moved-" + (++n) + ".png"));
+            float scale = Native.Scale(to.Bounds); Rectangle a = to.WorkingArea; Wpf.Move(w, a.X + 200, a.Y + 200); Pump(400);
+            Check("moved to " + to.DeviceName.TrimStart('\\', '.') + " at " + scale * 100 + "%: laid out for it, nothing cut off, still on it", Wpf.Fits(w, scale) && Wpf.Tight(w) == "" && a.IntersectsWith(Wpf.Bounds(w)), Wpf.Bounds(w) + " " + Wpf.Tight(w));
+            Wpf.Save(w, Path.Combine(folder, "moved-" + (++n) + ".png"));
         }
-        w.Close(); w.Dispose(); Console.WriteLine(bad + " failed"); return bad;
+        w.Close(); Console.WriteLine(bad + " failed"); return bad;
     }
 
     // The overlay as a panel and as a docked bar, on a 100% monitor and on the 200% one. The bar is moved between them.
@@ -167,13 +160,14 @@ static class Gui
             System.Threading.Thread.Sleep(30); File.WriteAllText(file, json(sc, pos)); File.SetLastWriteTimeUtc(file, DateTime.UtcNow.AddSeconds(++n)); s.Reload(); o.Reload(); Pump(1500);
             float scale = Native.Scale(sc.Bounds); bool bar = pos.StartsWith("bar");
             Size want = bar ? new Size(sc.Bounds.Width, (int)Math.Round(56 * scale)) : new Size((int)Math.Round(212 * scale), (int)Math.Round(94 * scale));
-            Check(pos + " on " + sc.DeviceName.TrimStart('\\', '.') + " at " + scale * 100 + "%: has the size for that monitor and is on it", o.Size == want && sc.Bounds.Contains(o.Bounds), "is " + o.Bounds + ", wanted " + want + " in " + sc.Bounds);
-            using (var all = new Bitmap(o.Width, o.Height))
+            Check(pos + " on " + sc.DeviceName.TrimStart('\\', '.') + " at " + scale * 100 + "%: has the size for that monitor and is on it", o.Bounds.Size == want && sc.Bounds.Contains(o.Bounds), "is " + o.Bounds + ", wanted " + want + " in " + sc.Bounds);
+            Snap(new Rectangle(o.Bounds.X, o.Bounds.Y, Math.Min(o.Bounds.Width, (int)(700 * scale)), o.Bounds.Height), Path.Combine(folder, "overlay-" + n + "-" + pos + "-screen.png"));
+            using (Bitmap all = Wpf.Picture(o))
             {
-                o.DrawToBitmap(all, new Rectangle(0, 0, o.Width, o.Height)); int lit = 0, wide = Math.Min(o.Width, (int)(700 * scale));
+                int lit = 0, wide = Math.Min(all.Width, (int)(700 * scale));
                 for (int yy = 0; yy < all.Height; yy += 2) for (int xx = 0; xx < all.Width; xx += 2) { Color c = all.GetPixel(xx, yy); if (c.R + c.G + c.B > 300) lit++; }
                 Check("        and its text is drawn", lit > 40 * scale * scale, lit + " bright points");
-                using (var part = all.Clone(new Rectangle(0, 0, wide, o.Height), all.PixelFormat)) part.Save(Path.Combine(folder, "overlay-" + n + "-" + pos + ".png"), ImageFormat.Png);
+                using (var part = all.Clone(new Rectangle(0, 0, wide, all.Height), all.PixelFormat)) part.Save(Path.Combine(folder, "overlay-" + n + "-" + pos + ".png"), ImageFormat.Png);
             }
         };
         go(small, "top-right"); go(big, "top-right"); go(small, "bar-top"); go(big, "bar-top"); go(small, "bar-top"); go(small, "bottom-left");
@@ -184,26 +178,30 @@ static class Gui
     static int Menu(string folder)
     {
         Updater.Releases = "http://127.0.0.1:9/"; here = folder.TrimEnd('\\') + "\\";
-        var tray = new Tray(here); Pump(300); var menu = Get<NotifyIcon>(tray, "icon").ContextMenuStrip; int n = 0;
+        var tray = new Tray(here); Pump(300); var menu = Get<Ui.TrayMenu>(tray, "menu"); int n = 0;
         foreach (Screen screen in Screen.AllScreens)
         {
             Rectangle a = screen.WorkingArea; float scale = Native.Scale(screen.Bounds);
-            menu.Show(new Point(a.X + a.Width / 2, a.Y + a.Height / 2)); Pump(500);
-            Console.WriteLine("menu on monitor " + (++n) + " at " + scale * 100 + "%: " + menu.Bounds + ", font " + menu.Font.Size + menu.Font.Unit + ", items " + string.Join(" ", menu.Items.Cast<ToolStripItem>().Select(i => i.Height).Distinct()) + ", dpi " + menu.DeviceDpi);
-            Snap(menu.Bounds, Path.Combine(folder, "menu-" + n + ".png")); menu.Close(); Pump(200);
+            foreach (Point at in new[] { new Point(a.X + a.Width / 2, a.Y + a.Height / 2), new Point(a.Right - 4, a.Bottom - 4) })
+            {
+                menu.Open(at); Pump(700); Rectangle b = Wpf.Bounds(menu);
+                Check("menu on monitor " + (++n) + " at " + scale * 100 + "%: open, on that monitor and in its scale", menu.IsOpen && screen.Bounds.Contains(new Rectangle(b.X + b.Width / 2, b.Y + b.Height / 2, 1, 1)) && Math.Abs(System.Windows.Media.VisualTreeHelper.GetDpi(menu).DpiScaleX - scale) < .01, b + " in " + screen.Bounds + ", scale " + System.Windows.Media.VisualTreeHelper.GetDpi(menu).DpiScaleX);
+                var over = menu.Items.OfType<Ui.Entry>().First(i => i.HasItems); over.IsSubmenuOpen = true; Pump(500); Rectangle b2 = Wpf.Bounds(over);
+                Check("        and so is the overlay's part of it", !b2.IsEmpty && screen.Bounds.Contains(b2), b2);
+                Snap(Rectangle.Intersect(screen.Bounds, Rectangle.Union(b, b2)), Path.Combine(folder, "menu-" + n + ".png")); menu.IsOpen = false; Pump(300);
+            }
         }
         if (Environment.GetEnvironmentVariable("LIVE") != null)
         {
             // the settings file is edited while the tray runs
             File.WriteAllText(Path.Combine(folder, "settings.json"), File.ReadAllText(Path.Combine(folder, "settings.json")).Replace("\"language\": \"en\"", "\"language\": \"el\"").Replace("\"theme\": \"light\"", "\"theme\": \"dark\""));
             Pump(4500); Screen two = Screen.AllScreens[1]; Rectangle a2 = two.WorkingArea;
-            Console.WriteLine("after the edit: colour mode " + Application.ColorMode + ", status \"" + Get<ToolStripMenuItem>(tray, "status").Text + "\", tooltip \"" + Get<NotifyIcon>(tray, "icon").Text + "\"");
-            menu.Show(new Point(a2.X + a2.Width / 2, a2.Y + a2.Height / 2)); Pump(500); Snap(menu.Bounds, Path.Combine(folder, "menu-live.png"));
-            var over = (ToolStripMenuItem)menu.Items.Cast<ToolStripItem>().First(i => i is ToolStripMenuItem m && m.HasDropDown || i.Text == Lang.T("Overlay")); over.ShowDropDown(); Pump(500);
-            Console.WriteLine("overlay menu: " + string.Join(" | ", over.DropDownItems.Cast<ToolStripItem>().Select(i => i.Text)));
-            Snap(Rectangle.Union(menu.Bounds, over.DropDown.Bounds), Path.Combine(folder, "menu-live-overlay.png")); menu.Close(); Pump(200);
+            Console.WriteLine("after the edit: dark " + Shell.Dark + ", status \"" + Get<Ui.Entry>(tray, "status").Text + "\", tooltip \"" + Get<NotifyIcon>(tray, "icon").Text + "\"");
+            menu.Open(new Point(a2.X + a2.Width / 2, a2.Y + a2.Height / 2)); Pump(700); var part = menu.Items.OfType<Ui.Entry>().First(i => i.HasItems); part.IsSubmenuOpen = true; Pump(500);
+            Console.WriteLine("overlay menu: " + string.Join(" | ", part.Items.OfType<Ui.Entry>().Select(i => i.Text)));
+            Snap(Rectangle.Union(Wpf.Bounds(menu), Wpf.Bounds(part)), Path.Combine(folder, "menu-live.png")); menu.IsOpen = false; Pump(300);
             Cursor.Position = new Point(a2.X + 300, a2.Y + 300); Call(tray, "ShowSettings", false); Pump(1200); var win = Get<SettingsWindow>(tray, "window");
-            Snap(win.Bounds, Path.Combine(folder, "window-live.png")); win.Close(); Pump(300);
+            Wpf.Save(win, Path.Combine(folder, "window-live.png")); win.Close(); Pump(300);
         }
         Call(tray, "Quit"); return 0;
     }
@@ -214,18 +212,10 @@ static class Gui
         var s = new Settings(folder); var server = new Server(folder, s); int n = 0;
         foreach (Screen screen in Screen.AllScreens)
         {
-            var w = new SettingsWindow(folder, s, server, n == 0, () => false);
-            float scale = Native.Scale(screen.Bounds);
-            Console.WriteLine("monitor " + screen.DeviceName + " " + screen.Bounds + " scale " + scale); w.Location = screen.WorkingArea.Location; Call(w, "Arrange", scale); Console.WriteLine("arranged");
-            w.Show(); Console.WriteLine("shown"); Application.DoEvents(); System.Threading.Thread.Sleep(150); Application.DoEvents(); Console.WriteLine("pumped");
-            var want = new Size((int)Math.Round(516 * scale), 0); Rectangle a = screen.WorkingArea;
-            Check("monitor " + (++n) + " at " + scale * 100 + "%: inside is as laid out, window is on it and centred", w.ClientSize.Width == want.Width && a.Contains(w.Bounds) && Math.Abs(w.Left - a.Left - (a.Right - w.Right)) <= 1, "inside " + w.ClientSize + ", window " + w.Bounds + ", monitor " + a);
-            int low = w.Controls.Cast<Control>().Max(c => c.Bottom), right = w.Controls.Cast<Control>().Max(c => c.Right);
-            Check("        nothing is cut off", low <= w.ClientSize.Height && right <= w.ClientSize.Width, "lowest " + low + " of " + w.ClientSize.Height + ", rightmost " + right + " of " + w.ClientSize.Width);
-            Check("        text has this monitor's size", Fonts(w, scale), "window " + w.Font.Size + ", fields " + string.Join(" ", w.Controls.Cast<Control>().Select(c => c.Font.Size).Distinct()));
-            using (var b = new Bitmap(w.Width, w.Height)) { w.DrawToBitmap(b, new Rectangle(0, 0, b.Width, b.Height)); b.Save(Path.Combine(folder, "window-" + n + ".png"), ImageFormat.Png); }
-            if (Environment.GetEnvironmentVariable("THEME") != null) { w.Activate(); Application.DoEvents(); System.Threading.Thread.Sleep(400); Application.DoEvents(); Snap(w.Bounds, Path.Combine(folder, "screen-" + n + ".png")); }
-            w.Close(); w.Dispose();
+            Cursor.Position = new Point(screen.Bounds.X + 300, screen.Bounds.Y + 300); float scale = Native.Scale(screen.Bounds); Rectangle a = screen.WorkingArea;
+            var w = new SettingsWindow(folder, s, server, n == 0, () => false); w.Show(); Pump(300); Rectangle at = Wpf.Bounds(w);
+            Check("monitor " + (++n) + " at " + scale * 100 + "%: the window is on it, centred and in its scale", a.Contains(at) && Math.Abs(at.Left - a.Left - (a.Right - at.Right)) <= 2 && Wpf.Fits(w, scale), at + " in " + a);
+            Check("        nothing is cut off", Wpf.Tight(w) == "", Wpf.Tight(w)); Wpf.Save(w, Path.Combine(folder, "window-" + n + ".png")); w.Close();
         }
         Console.WriteLine(bad + " failed"); return bad;
     }

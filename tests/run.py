@@ -196,10 +196,13 @@ def stop():
     for b in both: b.result()
     # A whole tray, ended from outside. taskkill meets another window first each time.
     cases = [("taskkill", "en", True, False, "ShowModels"), ("taskkill", "en", False, False, "ShowSettings"), ("taskkill", "en", True, False, "ShowServers"), ("taskkill", "en", True, False, ""),
-             ("taskkill", "el", False, False, ""), ("session", "en", True, False, ""), ("calledoff", "en", False, False, ""), ("session", "en", False, True, "")]
+             ("taskkill", "el", False, False, ""), ("session", "en", True, False, ""), ("calledoff", "en", False, False, ""), ("session", "en", False, True, ""),
+             # Closed again before the end: what WPF leaves behind is met first.
+             ("taskkill", "en", True, False, "ShowModels-"), ("taskkill", "en", False, False, "ShowSettings-"), ("taskkill", "en", True, False, "ShowAbout-"), ("taskkill", "en", True, False, "Menu"), ("taskkill", "en", True, False, "Menu-")]
+    cases += [("front%d" % k, "en", True, False, "Menu-") for k in range(6)]
     def outside(n, how, lang, bar, hang, more):
-        d = make("end-%d" % n, 18770 + n, lang, bar, hang)
-        p = subprocess.run([sys.executable, join(HERE, "Stop", "end.py"), exe("Stop"), d, str(18770 + n), how, more], capture_output=True, text=True)
+        d = make("end-%d" % n, 18830 + n, lang, bar, hang)
+        p = subprocess.run([sys.executable, join(HERE, "Stop", "end.py"), exe("Stop"), d, str(18830 + n), how, more], capture_output=True, text=True)
         return p.stdout + p.stderr, p.returncode
     with concurrent.futures.ThreadPoolExecutor() as pool: done = list(pool.map(lambda c: outside(*c), [(n, *c) for n, c in enumerate(cases, 1)]))
     report("Stop from outside", "".join(t for t, _ in done), max(c for _, c in done))

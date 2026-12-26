@@ -1,5 +1,5 @@
 using System; using System.Collections.Generic; using System.Drawing; using System.Drawing.Imaging; using System.IO; using System.Linq; using System.Reflection; using System.Security.AccessControl;
-using System.Text.RegularExpressions; using System.Windows.Forms;
+using System.Text.RegularExpressions; using System.Windows.Forms; using ComboBox = System.Windows.Controls.ComboBox;
 static class T
 {
     const BindingFlags F = BindingFlags.NonPublic | BindingFlags.Instance;
@@ -10,13 +10,14 @@ static class T
     static string Text(string file) { return File.Exists(file) ? File.ReadAllText(file) : ""; }
     static T Get<T>(object o, string f) { return (T)o.GetType().GetField(f, F).GetValue(o); }
     static string Wrong(SettingsWindow w) { var a = new object[] { null }; return (string)typeof(SettingsWindow).GetMethod("Wrong", F).Invoke(w, a); }
-    static void Shot(SettingsWindow w, float scale, string name)
+    // One of the window's parts, by its text.
+    class Part
     {
-        typeof(SettingsWindow).GetMethod("Arrange", F).Invoke(w, new object[] { scale });
-        w.CreateControl(); typeof(SettingsWindow).GetMethod("Fit", F).Invoke(w, null);
-        using (var b = new Bitmap(w.Width, w.Height)) { w.DrawToBitmap(b, new Rectangle(0, 0, w.Width, w.Height)); b.Save(P(W, name), ImageFormat.Png); }
-        Console.WriteLine("        " + name + ": window " + w.Width + "x" + w.Height + ", inside " + w.ClientSize.Width + "x" + w.ClientSize.Height);
+        public object It; public Part(object it) { It = it; }
+        public string Text { get { return Wpf.Text(It); } set { Wpf.Type(It, value); } }
+        public bool On { get { return ((System.Windows.Controls.CheckBox)It).IsChecked == true; } set { ((System.Windows.Controls.CheckBox)It).IsChecked = value; } }
     }
+    static Part Of(SettingsWindow w, string n) { return new Part(Get<object>(w, n)); }
 
     [STAThread] static int Main(string[] a)
     {
@@ -92,10 +93,9 @@ static class T
         File.WriteAllText(P(from, "basalt-args.txt"), "--port 18765 --alias test --max-context 4096 --lazy --ple-io ram\r\n"); File.WriteAllText(P(from, "api-key.txt"), "testkey-not-real");
         r = Root("w1"); s = new Settings(r); server = new Server(r, s);
         var w = new SettingsWindow(r, s, server, true, () => false);
-        Func<string, Control> f = n => Get<Control>(w, n);
+        Func<string, Part> f = n => Of(w, n);
         Check("a new folder shows the defaults", f("folder").Text == P(r, "models") && chosen(w) == "jesdga/Qwen4-35B-A3B-Basalt/Qwen4-35B-A3B-NVFP4.basalt" && f("port").Text == "11434" && f("context").Text == "262144" && f("kv").Text == "int8"
-            && f("vision").Text == "dynamic" && f("idle").Text == "900" && ((CheckBox)f("lazy")).Checked && !((CheckBox)f("share")).Checked && f("other").Text == "--ple-io direct" && Wrong(w) == null, f("other").Text);
-        Shot(w, 1f, "window-100.png"); Shot(w, 2f, "window-200.png");
+            && f("vision").Text == "dynamic" && f("idle").Text == "900" && f("lazy").On && !f("share").On && f("other").Text == "--ple-io direct" && Wrong(w) == null, f("other").Text);
         var tries = new[] { "port=70000", "port=", "context=many", "running=0", "idle=-5", "idle=soon", "folder=models", "alias=a\"b", "other=--host 0.0.0.0", "other=--api-key-file=k.txt", "other=--port 5", "other=--lazy", "other=--image-dir \"C:\\a b", "kv=a b" };
         var said = new List<string>();
         foreach (string t in tries)
@@ -109,28 +109,27 @@ static class T
         Check("fields may be left empty, for Basalt's own defaults", Wrong(w) == null && typeof(SettingsWindow).GetMethod("Typed", F).Invoke(w, null).ToString() == "--port 11434 --vision dynamic --lazy", typeof(SettingsWindow).GetMethod("Typed", F).Invoke(w, null));
         typeof(SettingsWindow).GetMethod("Take", F).Invoke(w, new object[] { from });
         Check("another folder's settings are put into the fields", f("folder").Text == P(from, "models") && chosen(w) == "own/repo/pack.basalt" && f("model").Text == "pack" && f("port").Text == "18765" && f("alias").Text == "test" && f("context").Text == "4096"
-            && f("kv").Text == "" && f("vision").Text == "off" && f("idle").Text == "0" && f("other").Text == "--ple-io ram" && ((CheckBox)f("share")).Checked, f("folder").Text);
+            && f("kv").Text == "" && f("vision").Text == "off" && f("idle").Text == "0" && f("other").Text == "--ple-io ram" && f("share").On, f("folder").Text);
         Check("nothing is written before OK", !File.Exists(P(r, "api-key.txt")) && s.ModelRepo != "own/repo" && s.Show, "");
-        Shot(w, 1.5f, "window-150-copied.png");
         w.Store(); s2 = new Settings(r);
         Check("OK saves them: model folder, options, key, and the overlay's look", s2.ModelFolder == P(from, "models") && s2.ModelRepo == "own/repo" && s2.Share && !s2.Show && !s2.TwoLines && s2.Opacity == 60 && !s2.UpdateOnStart
             && Text(P(r, "basalt-args.txt")).Trim() == "--alias test --port 18765 --max-context 4096 --lazy --ple-io ram" && Text(P(r, "api-key.txt")) == "testkey-not-real", Text(P(r, "basalt-args.txt")).Trim());
         Check("the other folder is untouched", Directory.GetFileSystemEntries(from).Length == 4 && Text(P(from, "basalt-args.txt")).StartsWith("--port 18765 --alias test"), "");
-        w.Dispose();
+        w.Close();
         // this folder has the model itself: its own models folder stays
         r = Root("w2"); Directory.CreateDirectory(P(r, "models")); File.WriteAllText(P(r, "models", "pack.basalt"), "x"); s = new Settings(r); server = new Server(r, s);
-        w = new SettingsWindow(r, s, server, false, () => true); f = n => Get<Control>(w, n);
+        w = new SettingsWindow(r, s, server, false, () => true); f = n => Of(w, n);
         typeof(SettingsWindow).GetMethod("Take", F).Invoke(w, new object[] { from });
         w.Store(); Check("a folder that has the model keeps its own", f("folder").Text == P(r, "models") && new Settings(r).ModelFolder == "", f("folder").Text);
-        w.Dispose();
+        w.Close();
 
         // ---- the API key ----
         r = Root("k1"); s = new Settings(r); server = new Server(r, s); string keyFile = P(r, "api-key.txt");
-        Func<string, bool, string> save = (typed, on) => { var x = new SettingsWindow(r, s, server, false, () => false); if (typed != null) Get<TextBox>(x, "key").Text = typed; Get<CheckBox>(x, "share").Checked = on; string no = Wrong(x); if (no == null) x.Store(); x.Dispose(); return no; };
+        Func<string, bool, string> save = (typed, on) => { var x = new SettingsWindow(r, s, server, false, () => false); if (typed != null) Of(x, "key").Text = typed; Of(x, "share").On = on; string no = Wrong(x); if (no == null) x.Store(); x.Close(); return no; };
         save("not-shared", false); bool noFile = !File.Exists(keyFile); save(" my-Own_key+1 ", true);
         Check("a key of the user's own is taken, and only when sharing is on", noFile && File.ReadAllText(keyFile) == "my-Own_key+1" && server.HereKey == "my-Own_key+1", noFile);
-        w = new SettingsWindow(r, s, server, false, () => false); Check("it is shown again, covered until Show is ticked", Get<TextBox>(w, "key").Text == "my-Own_key+1" && Get<TextBox>(w, "key").UseSystemPasswordChar && Get<TextBox>(w, "key").Enabled); Get<CheckBox>(w, "show").Checked = true; Check("        and then to be read", !Get<TextBox>(w, "key").UseSystemPasswordChar);
-        typeof(SettingsWindow).GetMethod("Take", F).Invoke(w, new object[] { from }); Check("another folder's key does not replace it", Get<TextBox>(w, "key").Text == "my-Own_key+1"); w.Dispose();
+        w = new SettingsWindow(r, s, server, false, () => false); Check("it is shown again, covered until Show is ticked", Of(w, "key").Text == "my-Own_key+1" && !Get<Ui.Secret>(w, "key").Shown && Get<Ui.Secret>(w, "key").IsEnabled); Of(w, "show").On = true; Check("        and then to be read", Get<Ui.Secret>(w, "key").Shown);
+        typeof(SettingsWindow).GetMethod("Take", F).Invoke(w, new object[] { from }); Check("another folder's key does not replace it", Of(w, "key").Text == "my-Own_key+1"); w.Close();
         save(null, true); bool kept = server.HereKey == "my-Own_key+1", refused = save("two words", true) != null && save("κλειδί", true) != null && server.HereKey == "my-Own_key+1"; save("", true);
         Check("left alone it stays, one that cannot be is refused, and emptied a new one is made", kept && refused && System.Text.RegularExpressions.Regex.IsMatch(server.HereKey, "^[0-9a-f]{64}$"), kept + " " + refused);
         File.WriteAllText(keyFile, "first-line\r\nsecond"); Check("of a key file with more lines the first is the key, as Basalt reads it", server.HereKey == "first-line");
@@ -158,14 +157,13 @@ static class T
 
         // ---- the window with that list ----
         r = Root("w3"); Directory.CreateDirectory(P(r, "current", "docs", "models")); File.WriteAllText(P(r, "current", "docs", "models", "models.json"), real); Directory.CreateDirectory(P(r, "models"));
-        s = new Settings(r); server = new Server(r, s); w = new SettingsWindow(r, s, server, true, () => false); f = n => Get<Control>(w, n);
-        var model = (ComboBox)f("model"); var kv = (ComboBox)f("kv"); int files = cat.Models.Sum(m => m.Packs.Length);
+        s = new Settings(r); server = new Server(r, s); w = new SettingsWindow(r, s, server, true, () => false); f = n => Of(w, n);
+        var model = (ComboBox)f("model").It; var kv = (ComboBox)f("kv").It; int files = cat.Models.Sum(m => m.Packs.Length);
         Func<string, object> entry = pack => model.Items.Cast<object>().First(x => (string)x.GetType().GetField("File").GetValue(x) == pack);
         Check("the window lists them, a line for each file, and shows the one that is set", model.Items.Count == files && files > 13 && model.SelectedItem == entry("Qwen4-35B-A3B-NVFP4.basalt") && string.Join(",", kv.Items.Cast<string>()) == "int8,nvfp4" && kv.Text == "int8"
             && f("context").Text == "262144" && Wrong(w) == null, model.SelectedItem + " / files " + model.Items.Count + " / kv " + string.Join(",", kv.Items.Cast<string>()));
         string[] names = model.Items.Cast<object>().Select(x => x.ToString()).ToArray();
-        Check("no two lines read the same, and each has room in the box", names.Distinct().Count() == names.Length && names.All(x => TextRenderer.MeasureText(x, model.Font).Width + 20 <= model.Width), string.Join(" | ", names));
-        Shot(w, 1f, "window-list-100.png");
+        Check("no two lines read the same, and each has room in the box", names.Distinct().Count() == names.Length && names.All(x => TextRenderer.MeasureText(x, new Font("Segoe UI", 13, GraphicsUnit.Pixel)).Width < 280), string.Join(" | ", names));
         f("context").Text = "8192"; model.SelectedItem = entry("Gemma-4-12B-it-F8.basalt");
         Check("picking a model sets its file and recommended options", chosen(w) == "jesdga/Gemma-4-Basalt/Gemma-4-12B-it-F8.basalt" && kv.Text == "fp8" && f("context").Text == "131072" && f("vision").Text == "off"
             && f("port").Text == "11434" && f("other").Text == "--ple-io direct" && Wrong(w) == null, chosen(w) + " " + kv.Text + " " + f("context").Text + " " + f("vision").Text);
@@ -178,28 +176,28 @@ static class T
         Check("another file of the same model keeps the options, and one that is in the folder is said to be there", f("context").Text == "65536" && kv.Text == "int8" && note.Text == "In the folder already, 0.0 GB.", f("context").Text + " " + note.Text);
         w.Store(); s2 = new Settings(r);
         Check("OK saves the picked file and the options", s2.ModelFile == "Qwen4-35B-A3B-MXFP8.basalt" && s2.ModelRepo == "jesdga/Qwen4-35B-A3B-Basalt" && Text(P(r, "basalt-args.txt")).Contains("--kv int8 --max-context 65536"), s2.ModelFile + " | " + Text(P(r, "basalt-args.txt")).Trim());
-        w.Dispose();
-        s.ModelRepo = "own/repo"; s.ModelFile = "pack.basalt"; w = new SettingsWindow(r, s, server, false, () => false); f = n => Get<Control>(w, n); model = (ComboBox)f("model"); kv = (ComboBox)f("kv");
-        Check("a model from the models window that is not in Basalt's list is shown by its file name and repository, takes any KV kind, and stays set", model.Items.Count == files + 1 && model.Text == "pack  ·  own/repo" && kv.Items.Count == 6 && Wrong(w) == null, model.Text);
+        w.Close();
+        s.ModelRepo = "own/repo"; s.ModelFile = "pack.basalt"; w = new SettingsWindow(r, s, server, false, () => false); f = n => Of(w, n); model = (ComboBox)f("model").It; kv = (ComboBox)f("kv").It;
+        Check("a model from the models window that is not in Basalt's list is shown by its file name and repository, takes any KV kind, and stays set", model.Items.Count == files + 1 && Wpf.Text(model) == "pack  ·  own/repo" && kv.Items.Count == 6 && Wrong(w) == null, Wpf.Text(model));
         f("context").Text = "5000"; f("vision").Text = "off"; object ours = model.SelectedItem; entry = pack => model.Items.Cast<object>().First(x => (string)x.GetType().GetField("File").GetValue(x) == pack);
         model.SelectedItem = entry("Gemma-4-12B-it-F8.basalt"); bool other = f("context").Text == "131072"; model.SelectedItem = ours;
         Check("        and gets its own options back after a look at another model", other && f("context").Text == "5000" && f("vision").Text == "off", f("context").Text + " " + f("vision").Text);
         w.Store(); Check("        and is saved as it was", new Settings(r).ModelRepo == "own/repo" && new Settings(r).ModelFile == "pack.basalt", new Settings(r).ModelFile);
-        w.Dispose();
+        w.Close();
 
         // ---- no Basalt in the folder yet: the newest release's list ----
-        r = Root("w4"); s = new Settings(r); server = new Server(r, s); w = new SettingsWindow(r, s, server, true, () => false); f = n => Get<Control>(w, n); model = (ComboBox)f("model");
+        r = Root("w4"); s = new Settings(r); server = new Server(r, s); w = new SettingsWindow(r, s, server, true, () => false); f = n => Of(w, n); model = (ComboBox)f("model").It;
         for (int i = 0; i < 40; i++) { Application.DoEvents(); System.Threading.Thread.Sleep(50); }
-        var part = new SettingsWindow(P(W, "w3"), new Settings(P(W, "w3")) { ModelRepo = "jesdga/Qwen4-35B-A3B-Basalt", ModelFile = "Qwen4-35B-A3B-OLD.basalt" }, server, false, () => false); Get<TextBox>(part, "context").Text = "7000";
+        var part = new SettingsWindow(P(W, "w3"), new Settings(P(W, "w3")) { ModelRepo = "jesdga/Qwen4-35B-A3B-Basalt", ModelFile = "Qwen4-35B-A3B-OLD.basalt" }, server, false, () => false); Of(part, "context").Text = "7000";
         var parts = Get<ComboBox>(part, "model"); parts.SelectedItem = parts.Items.Cast<object>().First(x => x.ToString() == "Qwen4 35B A3B  ·  NVFP4");
-        Check("from a file that the list has no more to another of the same model: the options stay", Get<TextBox>(part, "context").Text == "7000", Get<TextBox>(part, "context").Text); part.Dispose();
-        Check("GitHub cannot be reached: the model that is set is the only one", model.Items.Count == 1 && model.Text == "Qwen4-35B-A3B-NVFP4" && Wrong(w) == null, model.Items.Count);
-        w.Dispose();
+        Check("from a file that the list has no more to another of the same model: the options stay", Of(part, "context").Text == "7000", Of(part, "context").Text); part.Close();
+        Check("GitHub cannot be reached: the model that is set is the only one", model.Items.Count == 1 && Wpf.Text(model) == "Qwen4-35B-A3B-NVFP4" && Wrong(w) == null, model.Items.Count);
+        w.Close();
         Updater.Releases = realReleases;
-        w = new SettingsWindow(r, s, server, true, () => false); f = n => Get<Control>(w, n); model = (ComboBox)f("model");
+        w = new SettingsWindow(r, s, server, true, () => false); f = n => Of(w, n); model = (ComboBox)f("model").It;
         var end = DateTime.Now.AddSeconds(25); while (model.Items.Count == 1 && DateTime.Now < end) { Application.DoEvents(); System.Threading.Thread.Sleep(50); }
-        Check("REAL GitHub: the list of the newest release arrives and the model that is set is shown", model.Items.Count > 13 && model.Text.StartsWith("Qwen4 35B A3B"), model.Items.Count + " / " + model.SelectedItem);
-        w.Dispose();
+        Check("REAL GitHub: the list of the newest release arrives and the model that is set is shown", model.Items.Count > 13 && Wpf.Text(model).StartsWith("Qwen4 35B A3B"), model.Items.Count + " / " + model.SelectedItem);
+        w.Close();
         Dictionary<string, long> sizes = ModelPack.Sizes("jesdga/Qwen4-35B-A3B-Basalt");
         Check("REAL Hugging Face: the repository's files with their sizes", sizes.Count >= 2 && sizes["qwen4-35b-a3b-nvfp4.basalt"] == 34384266513L, sizes.Count);
 
@@ -219,25 +217,18 @@ static class T
             foreach (bool first in new[] { true, false })
             {
                 r = P(W, "w3"); s = new Settings(r); s.Language = lang; server = new Server(r, s); w = new SettingsWindow(r, s, server, first, () => false);
-                typeof(SettingsWindow).GetMethod("Arrange", F).Invoke(w, new object[] { 1f });
-                foreach (Control c in w.Controls)
-                {
-                    if (!(c is Label || c is Button || c is CheckBox) || c.Text == "") continue;
-                    seen++; int extra = c is Button ? 14 : c is CheckBox ? 20 : 0; Size one = TextRenderer.MeasureText(c.Text, c.Font);
-                    if (one.Width + extra <= c.Width) continue;
-                    Size wrapped = TextRenderer.MeasureText(c.Text, c.Font, new Size(c.Width, 0), TextFormatFlags.WordBreak);
-                    if (c is Label && wrapped.Height <= c.Height && wrapped.Width <= c.Width) continue;
-                    tight.Add("\"" + c.Text.Substring(0, Math.Min(34, c.Text.Length)) + "\" needs " + (one.Width + extra) + " of " + c.Width + (c is Label ? ", wrapped " + wrapped.Height + " of " + c.Height : ""));
-                }
+                w.Show(); for (int k = 0; k < 15; k++) { Application.DoEvents(); System.Threading.Thread.Sleep(20); }
+                seen += Wpf.All<System.Windows.Controls.TextBlock>((System.Windows.DependencyObject)w.Content).Count(); string cut = Wpf.Tight(w); if (cut != "") tight.Add(cut); Wpf.Save(w, P(W, "window-" + lang + (first ? "-first" : "") + ".png"));
                 if (!first)
                 {
-                    f = n => Get<Control>(w, n); var lg = (ComboBox)f("language"); var th = (ComboBox)f("theme");
+                    f = n => Of(w, n); var lg = (ComboBox)f("language").It; var th = (ComboBox)f("theme").It;
                     Check(lang + ": the window shows the language and theme that are set, and OK saves a change", lg.SelectedIndex == (lang == "en" ? 1 : 2) && th.SelectedIndex == 0 && (string)th.Items[2] == (lang == "en" ? "Dark" : "Σκούρο") && Wrong(w) == null, lg.SelectedIndex + " " + th.SelectedIndex);
+                    var box1 = (ComboBox)f("kv").It; box1.SelectedItem = box1.Items[0]; string first1 = box1.Text; box1.Text = "own"; box1.IsDropDownOpen = true; Application.DoEvents(); bool stays = box1.Text == "own"; box1.SelectedItem = box1.Items[0]; box1.IsDropDownOpen = false; Check("        a kind that was typed over can be picked again", first1 != "" && stays && box1.Text == first1, first1 + " " + stays + " " + box1.Text);
                     th.SelectedIndex = 2; lg.SelectedIndex = 0; w.Store(); s2 = new Settings(r); Check("        saved", s2.Theme == "dark" && s2.Language == "system", s2.Theme + " " + s2.Language);
                     th.SelectedIndex = 0; w.Store();
                     if (lang == "el") { f("port").Text = "0"; Check("        a wrong entry is refused in Greek", Wrong(w) == "Η θύρα είναι αριθμός από 1 έως 65535.", Wrong(w)); }
                 }
-                w.Dispose();
+                w.Close();
             }
             Check(lang + ": all " + seen + " labels, boxes and buttons of the window have room for their text", tight.Count == 0, string.Join(" | ", tight));
         }
