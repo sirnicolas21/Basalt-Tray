@@ -25,6 +25,8 @@ static class T
         // ---- the options line ----
         string mine = "--alias qwen4:35b-a3b --port 11434 --max-running 2 --kv int8 --max-context 262144 --ple-io direct --vision dynamic --idle-unload 900 --lazy";
         Options o = Options.Parse(mine);
+        Func<string, string> context = text => { var f = Figure.Parse(text); return Figure.Context(n => { double v; return f.TryGetValue("basalt_" + n, out v) ? v : double.NaN; }); }; string two = "basalt_request_slots 2\nbasalt_max_context_tokens 262144\nbasalt_kv_cache_used_tokens 145000\nbasalt_kv_cache_capacity_tokens ";
+        Check("the context: room for two conversations, less than that, one slot, and no figures", context(two + "524288") == "Context 145k / 2 \u00d7 262k" && context(two + "300000") == "Context 145k / 300k" && context(two.Replace("slots 2", "slots 1") + "262144") == "Context 145k / 262k" && context(two) == "Context 145k" && context("") == "", context(two + "524288"));
         Check("the options in use are read into their fields", o.Alias == "qwen4:35b-a3b" && o.Port == "11434" && o.Running == "2" && o.Kv == "int8" && o.Context == "262144" && o.Vision == "dynamic" && o.Idle == "900" && o.Lazy && o.Other == "--ple-io direct", o.Other);
         Check("and written back with nothing lost", string.Join(" ", o.ToString().Split(' ').OrderBy(x => x)) == string.Join(" ", mine.Split(' ').OrderBy(x => x)), o.ToString());
         o = Options.Parse("--port=9000 --alias \"my model\" --vision --image-dir \"C:\\my pics\" --idle-unload 0 --kv=nvfp4 --port 9001");

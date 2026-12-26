@@ -12,8 +12,21 @@ static class Figure
         { "basalt_decode_tokens_per_second", 99999 }, { "basalt_prefill_tokens_per_second", 999999 },
         { "basalt_gpu_memory_used_bytes", 1e13 }, { "basalt_gpu_memory_total_bytes", 1e13 }, { "basalt_gpu_temperature_celsius", 200 },
         { "basalt_requests_running", 9999 }, { "basalt_requests_waiting", 9999 }, { "basalt_request_slots", 9999 },
-        { "basalt_kv_cache_used_tokens", 1e9 }, { "basalt_kv_cache_capacity_tokens", 1e9 },
+        { "basalt_kv_cache_used_tokens", 1e9 }, { "basalt_kv_cache_capacity_tokens", 1e9 }, { "basalt_max_context_tokens", 1e9 },
     };
+
+    // How much context the running requests hold together, and how much there is. get: a figure by its name, or NaN.
+    // Room for a whole conversation in each slot is shown as "2 × 262k", as one conversation ends at 262k. Basalt can have
+    // less than that, when its experts take the memory: then what there is for all of them is shown.
+    public static string Context(Func<string, double> get)
+    {
+        double used = get("kv_cache_used_tokens"), room = get("kv_cache_capacity_tokens"), slots = get("request_slots"), each = get("max_context_tokens");
+        if (double.IsNaN(used)) return "";
+        string of = !(room > 0) ? "" : slots > 1 && each > 0 && room >= slots * each ? " / " + slots.ToString("0", CultureInfo.InvariantCulture) + " \u00d7 " + Thousands(each) : " / " + Thousands(room);
+        return Lang.T("Context {0}", Thousands(used) + of);
+    }
+
+    static string Thousands(double v) { return (v / 1000).ToString("#,0", CultureInfo.InvariantCulture) + "k"; }
 
     // Prometheus text: name{labels} value. Labels are dropped, and the first series of a name is kept.
     // A value that is no number, or beyond what that figure can be, is left out: what draws these relies on plain numbers.

@@ -62,7 +62,7 @@ The icon is Basalt's own, or BasaltTray's honeycomb until Basalt is installed, w
 
 ![The overlay as a two-line bar](pics/overlay-bar.png)
 
-The overlay shows what the server is doing without opening anything: the state, tokens per second while it writes and while it reads a prompt, how many request slots are busy and how many requests wait, GPU memory and temperature, and, on the bar, how full the context is. The speed is coloured as on Basalt's web page.
+The overlay shows what the server is doing without opening anything: the state, tokens per second while it writes and while it reads a prompt, how many request slots are busy and how many requests wait, GPU memory and temperature, and, on the bar, how full the context is. `145k / 2 × 262k` means that the running requests hold 145k tokens together, and that each of two can hold up to 262k. The speed is coloured as on Basalt's web page.
 
 It is either a small panel in a corner, or a bar along the top or bottom of a monitor. The bar behaves like the taskbar: it takes the whole width, and maximized windows stop at it. The two-line bar also draws the expert map: which experts the model routes to right now, and how many of those lookups were served from VRAM. While the model loads, the map's cells fill up from the left with the share that is loaded.
 

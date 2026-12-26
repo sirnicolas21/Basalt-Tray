@@ -144,7 +144,6 @@ sealed class ServerCard : INotifyPropertyChanged
 
     static Color Mix(Color a, Color b, double t) { return Color.FromArgb((int)(a.R + (b.R - a.R) * t), (int)(a.G + (b.G - a.G) * t), (int)(a.B + (b.B - a.B) * t)); }
     static string Num(double v, string format) { return v.ToString(format, CultureInfo.InvariantCulture); }
-    static string Thousands(double v) { return Num(v / 1000, "#,0") + "k"; }
 
     // Works out all of that anew. followed: the tray follows this one.
     public void Show(bool followed)
@@ -197,11 +196,11 @@ sealed class ServerCard : INotifyPropertyChanged
         HeatShare = heat > 30 ? Math.Min(1, (heat - 30) / 60) : 0;
         HeatInk = Ui.Cells.Frozen(heat >= 83 ? Red : heat >= 72 ? Amber : Blue);
 
-        double running = Stat("requests_running"), slots = Stat("request_slots"), waiting = Stat("requests_waiting"), kv = Stat("kv_cache_used_tokens"), cap = Stat("kv_cache_capacity_tokens");
+        double running = Stat("requests_running"), slots = Stat("request_slots"), waiting = Stat("requests_waiting");
         Jobs = double.IsNaN(running) ? "–" : Num(running, "0");
         JobsUnit = double.IsNaN(slots) ? "" : Lang.T("of {0} slots", Num(slots, "0"));
         JobsInk = !any ? dim : running > 0 ? ink(Green) : plain;
-        Below = waiting > 0 ? Lang.T("{0} waiting", Num(waiting, "0")) : double.IsNaN(kv) ? "" : Lang.T("Context {0}", Thousands(kv) + (cap > 0 ? " / " + Thousands(cap) : ""));
+        Below = waiting > 0 ? Lang.T("{0} waiting", Num(waiting, "0")) : Figure.Context(Stat);
         BelowInk = waiting > 0 ? ink(Amber) : dim;
         if (PropertyChanged != null) PropertyChanged(this, new PropertyChangedEventArgs(null));      // null: all of it
     }

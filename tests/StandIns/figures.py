@@ -11,7 +11,7 @@ class H(http.server.BaseHTTPRequestHandler):
         if self.path == "/health": body, kind = json.dumps({"loaded": True, "paused": False, "loading": False}), "application/json"
         elif self.path.startswith("/metrics?format=prometheus"):
             body = "\n".join("basalt_%s %s" % kv for kv in [("decode_tokens_per_second", 142.6 + 6 * math.sin(t)), ("prefill_tokens_per_second", 2810.0), ("request_slots", 2), ("requests_running", 1), ("requests_waiting", 0),
-                ("gpu_memory_used_bytes", 26.4 * 2 ** 30), ("gpu_memory_total_bytes", 32 * 2 ** 30), ("gpu_temperature_celsius", 67), ("kv_cache_used_tokens", 48210), ("kv_cache_capacity_tokens", 262144)]) + "\n"
+                ("gpu_memory_used_bytes", 26.4 * 2 ** 30), ("gpu_memory_total_bytes", 32 * 2 ** 30), ("gpu_temperature_celsius", 67), ("kv_cache_used_tokens", 48210), ("kv_cache_capacity_tokens", 524288), ("max_context_tokens", 262144)]) + "\n"
             kind = "text/plain"
         else:
             routed = [b * (0.6 + 0.8 * random.random()) for b in base]

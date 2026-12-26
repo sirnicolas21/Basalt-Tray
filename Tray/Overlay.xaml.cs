@@ -491,14 +491,7 @@ sealed partial class Overlay : UserControl, INotifyPropertyChanged
 
     public string Card { get { return Memory + "   " + Heat; } }
 
-    public string Context
-    {
-        get
-        {
-            double used = Get("kv_cache_used_tokens"), room = Get("kv_cache_capacity_tokens");
-            return double.IsNaN(used) ? "" : Lang.T("Context {0}", Num(used / 1000, "#,0") + "k" + (room > 0 ? " / " + Num(room / 1000, "#,0") + "k" : ""));
-        }
-    }
+    public string Context { get { return Figure.Context(Get); } }
 
     double Rate { get { return Get("decode_tokens_per_second"); } }
     double Reads { get { return Get("prefill_tokens_per_second"); } }
