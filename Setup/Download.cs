@@ -17,6 +17,7 @@ class Job
     public volatile bool Cancelled;
     public Action<string> Progress = t => { };
     public Action<long, long, bool> Amount = (done, total, downloading) => { };     // bytes; not downloading: checking
+    public Action<double> Share = share => { };     // how much of a program is here, from 0 to 1, and 0 again when all of it is
     public Func<string, bool> Confirm = question => false;
     public Action StopServer = () => { };       // before a file that Basalt has open is replaced
     readonly object gate = new object();
@@ -32,7 +33,8 @@ class Job
         {
             try
             {
-                if (!logged) File.WriteAllText(logFile, DateTime.Now + Environment.NewLine);
+                if (logFile == null) return;
+                if (!logged) File.WriteAllText(Place.Ready(logFile), DateTime.Now + Environment.NewLine);
                 logged = true;
                 File.AppendAllText(logFile, line + Environment.NewLine);
             }
@@ -161,7 +163,8 @@ static class Web
         string part = file + "." + want.Substring(0, 8) + ".part";
         foreach (string old in Directory.GetFiles(Path.GetDirectoryName(Path.GetFullPath(file)), Path.GetFileName(file) + "*.part"))
             if (!string.Equals(old, Path.GetFullPath(part), StringComparison.OrdinalIgnoreCase)) File.Delete(old);
-        Download(url, part, size, job, Paced(n => percent(size > 0 ? n * 100 / size : 0)));
+        Download(url, part, size, job, Paced(n => { percent(size > 0 ? n * 100 / size : 0); job.Share(size > 0 ? (double)n / size : 0); }));
+        job.Share(0);
         if (Sha256(part, job, n => { }) != want)
         {
             File.Delete(part);

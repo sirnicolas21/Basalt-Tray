@@ -34,6 +34,9 @@ static class T
             bar.Share = .02f; Check("a smaller share: there at once" + at, fill.Filled == .02f);
             bar.What = Fills.Get; bar.Share = 1; Pump(6000); using (Bitmap b = whole()) { b.Save(folder + "bar-" + Math.Round(k * 100) + "-100.png", ImageFormat.Png); double r = reach(b); Color c = b.GetPixel(b.Width / 2, b.Height / 2); Check("full: filled to the end in green, and it rests" + at, fill.Filled == 1 && !frames.IsEnabled && r > .98 && c.G > c.R + 20 && c.G > c.B + 10, r + " " + c); }
             bar.Share = 0; Pump(100); using (Bitmap b = whole()) Check("back to nothing: empty and at rest" + at, !frames.IsEnabled && reach(b) == 0);
+            bar.Busy = true; Func<double> lit = () => { using (Bitmap b = whole()) return reach(b); }; Pump(500); double one = lit(); Pump(500); double two = lit(); using (Bitmap b = whole()) b.Save(folder + "bar-" + Math.Round(k * 100) + "-busy.png", ImageFormat.Png);
+            Check("busy: a light runs along the empty comb" + at, frames.IsEnabled && one > .1 && two > one + .1 && two < .8 && fill.Filled == 0, one + ", " + two);
+            bar.Share = .5f; Pump(3000); double half = lit(); bar.Share = 0; bool on = frames.IsEnabled; bar.Busy = false; Pump(100); Check("        a share takes its place, and it comes back after it" + at, Math.Abs(half - .5) < .03 && on && !frames.IsEnabled && lit() == 0, half);
             bar.Share = float.NaN; bool nan = bar.Share == 0; bar.Share = 7; bool over = bar.Share == 1; bar.Share = -3; Check("odd values are kept within 0 to 1" + at, nan && over && bar.Share == 0);
             bar.Height = 3; Pump(50); bar.Height = 28; bar.Width = 0; Pump(50); Check("no room: draws nothing, no error" + at, true);
             w.Close();

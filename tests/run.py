@@ -128,6 +128,11 @@ def first_start(first, others):
         with Downloads(18821) as d:
             d.set(); test("FirstStart cancel", "FirstStart", "cancel", d.at, folder("cancel"))
             d.set(); test("FirstStart second", "FirstStart", "second", d.at, folder("cancel"))
+        for mode in ("away", "arrive"):
+            d = folder(mode); write(join(d, "settings.json"), {"updateOnStart": False, "language": "en", "theme": "dark", "overlay": {"show": False}}); write(join(d, "basalt-args.txt"), "--port 18769")
+            test("FirstStart " + mode, "FirstStart", mode, "-", d)
+        with StandIn("fakebasalt.py", 18825, "key-r"):
+            for n in ("remote", "remote again"): test("FirstStart " + n, "FirstStart", "remote", "http://127.0.0.1:18825", folder("remote"))
         test("FirstStart overlay", "FirstStart", "overlay", folder("overlay"))
 
 
@@ -155,7 +160,7 @@ def models():
 
 def install():
     with Downloads(18811) as s:
-        for mode in ("install", "model", "offline"): s.set(); test("Install " + mode, "Install", folder("install-" + mode), s.at, mode, limit=300, env={"BASALT_TEST_FILES": FILES})
+        for mode in ("install", "model", "offline", "move"): s.set(); test("Install " + mode, "Install", folder("install-" + mode), s.at, mode, limit=300, env={"BASALT_TEST_FILES": FILES})
 
 
 def questions():
@@ -164,6 +169,7 @@ def questions():
             d = folder("question-%s-%s" % (mode, theme))
             write(join(d, "settings.json"), {"updateOnStart": True, "language": "en", "theme": theme, "network": {"share": False}, "overlay": {"show": False}})
             write(join(d, "basalt-args.txt"), "--port 1875%d" % n)
+            write(join(d, "models", "Qwen4-35B-A3B-NVFP4.basalt"), "dummy")       # without a model too, it would ask what it is for
             s.set(); test("Questions %s %s" % (mode, theme), "Questions", mode, d, s.at)
     test("Questions fit", "Questions", "fit")
 

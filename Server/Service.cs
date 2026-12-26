@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
+using System.IO.Enumeration;
 using System.Linq;
 using System.Runtime.InteropServices;
 using System.Security.AccessControl;
@@ -25,7 +26,7 @@ class Service
     public Service(string root) { this.root = root; }
 
     static string Exe { get { return Environment.ProcessPath; } }
-    static string LogFile(string root) { return Path.Combine(root, "service.log"); }
+    static string LogFile(string root) { return Place.Log(root, "service.log"); }
 
     // ---- what the tray asks and does, without special rights ----
 
@@ -118,20 +119,30 @@ class Service
     }
 
     // What Basalt wrote last, for when it went away by itself.
-    public virtual string LastLine { get { return Last(Path.Combine(root, "basalt.log")); } }
+    public virtual string LastLine { get { return Last(Place.Log(root, "basalt.log")); } }
 
-    // The accounts and groups that can change what the service would run, apart from this user, the administrators and
-    // Windows itself. A file that was moved here keeps the rights of its old place, so the programs are looked at too.
-    public List<string> Writers()
+    // The accounts and groups that can change what the service would run, apart from the administrators and Windows itself.
+    // The folders above count too: whoever may change one of those could put another folder in this one's place.
+    public static List<string> Writers(string root)
     {
-        var found = new List<string>();
-        Add(found, new DirectoryInfo(root));
+        List<string> found = Above(root.TrimEnd('\\'));
         string current = Path.Combine(root, "current", "bin");
         if (Directory.Exists(current)) Add(found, new DirectoryInfo(Native.FinalPath(current) ?? current));
         foreach (string file in new[] { Exe, Path.Combine(current, "basalt.exe"), Path.Combine(root, "settings.json"), Path.Combine(root, "basalt-args.txt") })
             if (File.Exists(file)) Add(found, new FileInfo(file));
         return found.Distinct().ToList();
     }
+
+    // The same for one folder and those above it.
+    static List<string> Above(string folder)
+    {
+        var found = new List<string>();
+        for (string at = folder; at != null && Place.Kept(at); at = Path.GetDirectoryName(at)) Add(found, new DirectoryInfo(at));
+        return found;
+    }
+
+    // The folder is under Program Files, and only administrators can put a file there.
+    public static bool Closed(string folder) { return Place.Kept(folder) && Above(Place.Real(folder)).Count == 0; }
 
     static void Add(List<string> found, FileSystemInfo place)
     {
@@ -144,10 +155,10 @@ class Service
             foreach (FileSystemAccessRule r in rights.GetAccessRules(true, true, kind))
                 if (r.AccessControlType == AccessControlType.Allow && ((int)r.FileSystemRights & Changing) != 0) who.Add(r.IdentityReference);
             foreach (SecurityIdentifier s in who.OfType<SecurityIdentifier>())
-                if (!Trusted.Contains(s.Value) && !s.Equals(WindowsIdentity.GetCurrent().User)) found.Add(NameOf(s));
+                if (!Trusted.Contains(s.Value)) found.Add(NameOf(s));
         }
         // Not known is not the same as safe.
-        catch (Exception e) when (e is IOException || e is UnauthorizedAccessException || e is SystemException) { found.Add(Lang.T("unknown (Windows does not show the rights)")); }
+        catch (Exception e) when (e is IOException || e is UnauthorizedAccessException || e is SystemException) { found.Add("unknown"); }
     }
 
     // To write, add, delete, or change the rights or the owner; and "all" and "write" as an old rule may have them.
@@ -164,20 +175,13 @@ class Service
     }
 
     // Windows asks the user. True when the service then runs this program.
-    public virtual bool Install() { return Elevated("--install-service " + WindowsIdentity.GetCurrent().User.Value) && Here; }
+    public virtual bool Install() { return Place.Raise(300000, "--install-service", WindowsIdentity.GetCurrent().User.Value) == 0 && Here; }
 
     // Windows asks the user. True when there is no service any more.
-    public virtual bool Remove() { return Elevated("--remove-service") && Program == null; }
+    public virtual bool Remove() { return Place.Raise(90000, "--remove-service") == 0 && Program == null; }
 
-    static bool Elevated(string arguments)
-    {
-        try
-        {
-            var info = new ProcessStartInfo(Exe, arguments) { Verb = "runas", UseShellExecute = true };
-            using (Process p = Process.Start(info)) return p != null && p.WaitForExit(90000) && p.ExitCode == 0;
-        }
-        catch (Win32Exception) { return false; }        // the user said no to Windows
-    }
+    // Windows asks the user. True when the service then has the settings that are in this folder.
+    public virtual bool Take(string from) { return Place.Raise(90000, "--take-settings", from) == 0; }
 
     // Opens the service with the rights asked for and does the work. 0, or Windows' error number.
     static int Open(int rights, Func<IntPtr, bool> work)
@@ -196,7 +200,7 @@ class Service
 
     static void Note(string root, string text)
     {
-        try { File.AppendAllText(LogFile(root), DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss ") + text + Environment.NewLine); }
+        try { File.AppendAllText(Place.Ready(LogFile(root)), DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss ") + text + Environment.NewLine); }
         catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) { }
     }
 
@@ -223,15 +227,78 @@ class Service
         return "D:(A;;CCLCSWRPWPDTLOCRRC;;;SY)(A;;CCDCLCSWRPWPDTLOCRSDRCWDWO;;;BA)(A;;CCLCSWLOCRRC;;;IU)(A;;CCLCSWLOCRRC;;;SU)(A;;CCLCSWRPWPLOCRRC;;;" + user + ")";
     }
 
+    // Copies what the service needs of the settings in one folder into its own. False when they cannot be read.
+    public static bool Settle(string from, string to)
+    {
+        Settings s = Settings.Peek(from);
+        if (s.Unread) return false;
+        string args = Path.Combine(from, "basalt-args.txt"), key = Path.Combine(from, "api-key.txt"), kept = Path.Combine(to, "api-key.txt");
+        s.Hand(to);
+        if (File.Exists(args)) File.WriteAllText(Path.Combine(to, "basalt-args.txt"), File.ReadAllText(args).Trim() + Environment.NewLine);
+        if (s.Share && File.Exists(key)) File.WriteAllText(kept, Server.KeyIn(key)); else File.Delete(kept);
+        return true;
+    }
+
+    // --take-settings <folder>
+    public static int Take(string[] args, string root)
+    {
+        if (args.Length != 2 || !Place.Kept(root)) return 1;
+        try { return Settle(args[1], root) ? 0 : 2; }
+        catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) { Note(root, e.Message); return 3; }
+    }
+
+    // Stops the service, whichever folder it runs.
+    public static Action<string> Halt = root =>
+    {
+        if (Program == null) return;
+        Sc(root, "stop", Name);
+        Settled(root);
+    };
+
+    static void Settled(string root) { var service = new Service(root); for (int i = 0; i < 200 && service.State > Stopped; i++) Thread.Sleep(100); }
+
+    // Options that name a program, or a file that can name one. The service would run it with every right on this PC, from
+    // wherever it is. Returns the first of them in the line, or null.
+    public static string Unfit(string args)
+    {
+        // Without the quotes, which may stand anywhere in a word.
+        Match m = Regex.Match(args.Replace("\"", ""), @"(?:^|\s)(--(?:config|vision-exe|engine-bin))(?=[\s=]|$)", RegexOptions.IgnoreCase);
+        return m.Success ? m.Groups[1].Value : null;
+    }
+
+    public static string Refuse(string option) { return Lang.T("The Windows service does not take the option {0}, which can name a program anywhere on this PC. Remove it from the options in the settings first.", option); }
+
+    // The links in a folder that lead out of it.
+    public static List<string> Astray(string root)
+    {
+        string here = Native.FinalPath(root.TrimEnd('\\'));
+        return new FileSystemEnumerable<string>(root, (ref FileSystemEntry e) => e.ToFullPath(), new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = 0, IgnoreInaccessible = false })
+        {
+            ShouldIncludePredicate = (ref FileSystemEntry e) => (e.Attributes & FileAttributes.ReparsePoint) != 0,
+            ShouldRecursePredicate = (ref FileSystemEntry e) => (e.Attributes & FileAttributes.ReparsePoint) == 0
+        }.Where(link => !(Native.FinalPath(link) ?? "").StartsWith(here + "\\", StringComparison.OrdinalIgnoreCase)).ToList();
+    }
+
+    // Nobody but administrators may change what is in this folder. A file that was moved here keeps the rights that it had, and
+    // whoever owns a file may always change them.
+    public static Func<string, bool> Lock = root =>
+    {
+        string at = root.TrimEnd('\\');
+        // icacls goes through links, whatever it is told, and would change the rights of what is there.
+        List<string> leading = Astray(root);
+        if (leading.Count > 0) { Note(root, "Nothing may lead out of this folder, so remove this link first: " + string.Join(", ", leading)); return false; }
+        // Without /C: with it, icacls calls it a success also when it could change nothing.
+        return Tool(root, "icacls.exe", at, "/setowner", "*S-1-5-32-544", "/T", "/L", "/Q") == 0
+            && Tool(root, "icacls.exe", at, "/reset", "/T", "/L", "/Q") == 0;
+    };
+
     // 0, or the number of the step that failed. Every step is written to service.log.
     public static int Setup(string[] args, string root)
     {
-        var service = new Service(root);
-        Action wait = () => { for (int i = 0; i < 200 && service.State > Stopped; i++) Thread.Sleep(100); };
         if (args[0] == "--remove-service")
         {
             Sc(root, "stop", Name);
-            wait();
+            Settled(root);
             int deleted = Sc(root, "delete", Name);
             return deleted == 0 || deleted == 1060 ? 0 : 2;       // 1060: there was none
         }
@@ -239,14 +306,18 @@ class Service
         string user = args.Length > 1 ? args[1] : "";
         // An account of this PC or its domain, or a Microsoft Entra one.
         if (!Regex.IsMatch(user, @"^S-1-(5-21|12-1)(-\d{1,10}){3,5}\z")) { Note(root, "No user was named, so nothing was installed."); return 1; }
+        // It has every right on this PC, so it runs only what nobody can change without the user's permission.
+        if (!Place.Kept(root)) { Note(root, "Not installed: BasaltTray has to be in Program Files for that."); return 4; }
+        if (!Lock(root)) return 5;
+        List<string> writers = Writers(root);
+        if (writers.Count > 0) { Note(root, "Not installed: this folder can also be changed by " + string.Join(", ", writers) + "."); return 6; }
         string run = "\"" + Exe + "\" --service";
         int made;
         if (Program == null) made = Sc(root, "create", Name, "binPath=", run, "start=", "auto", "DisplayName=", "Basalt server");
         else
         {
             // It ran another folder's program: it is moved here.
-            Sc(root, "stop", Name);
-            wait();
+            Halt(root);
             made = Sc(root, "config", Name, "binPath=", run, "start=", "auto");
         }
         if (made != 0) return 2;
@@ -258,17 +329,19 @@ class Service
     }
 
     // Runs Windows' own sc.exe. Its exit code is Windows' error number.
-    static int Sc(string root, params string[] words)
+    static int Sc(string root, params string[] words) { return Tool(root, "sc.exe", words); }
+
+    static int Tool(string root, string name, params string[] words)
     {
-        var info = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "sc.exe")) { UseShellExecute = false, CreateNoWindow = true };
+        var info = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, name)) { UseShellExecute = false, CreateNoWindow = true };
         foreach (string w in words) info.ArgumentList.Add(w);
         int code = -1;
         try
         {
-            using (Process p = Process.Start(info)) if (p.WaitForExit(30000)) code = p.ExitCode;
+            using (Process p = Process.Start(info)) if (p.WaitForExit(120000)) code = p.ExitCode;
         }
         catch (Win32Exception) { }
-        Note(root, "sc " + string.Join(" ", words) + ": " + (code == 0 ? "done" : code == -1 ? "did not run" : "Windows error " + code));
+        Note(root, Path.GetFileNameWithoutExtension(name) + " " + string.Join(" ", words) + ": " + (code == 0 ? "done" : code == -1 ? "did not run" : "Windows error " + code));
         return code;
     }
 
@@ -298,11 +371,13 @@ class Service
             // Settings are read, never written, here: the tray is where they are changed.
             Settings settings = Settings.Peek(folder);
             for (int i = 0; i < 6 && settings.Unread && !settings.Broken; i++) { Thread.Sleep(500); settings = Settings.Peek(folder); }
-            server = new Server(folder, settings);
+            server = new Server(folder, settings) { Guarded = true };
             // Ending without a word to Windows makes it start the service again, as it was told at install.
             server.Exited += line => { Note(folder, "Basalt stopped by itself. " + line); Environment.Exit(1); };
             // With the defaults in place of the user's settings, Basalt could be open to the network against their wish.
-            problem = settings.Unread ? "settings.json could not be read, so Basalt was not started." : server.Start();
+            string unfit = Unfit(server.Args());
+            problem = settings.Unread ? "settings.json could not be read, so Basalt was not started."
+                : unfit != null ? "A service does not take " + unfit + " in basalt-args.txt, so Basalt was not started." : server.Start();
         }
         catch (Exception e) { problem = e.Message; }
         if (problem != null) Note(folder, problem);

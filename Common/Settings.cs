@@ -147,7 +147,18 @@ class Settings
     // Another folder's settings, to copy from. Nothing is written there.
     public static Settings Peek(string folder) { return new Settings(folder, false); }
 
+    // The folder that these settings are kept in.
+    public string Folder { get { return root; } }
+
     public string Models { get { return ModelFolder.Length > 0 ? ModelFolder : Path.Combine(root, "models"); } }
+
+    // Writes what Basalt as a Windows service needs of these settings into its folder: the model and the sharing. No keys of other
+    // servers, and nothing of the tray's.
+    public void Hand(string to)
+    {
+        File.WriteAllLines(Path.Combine(to, "settings.json"), new[] { "{", "  \"model\": {", "    \"repo\": " + Quote(ModelRepo) + ",", "    \"file\": " + Quote(ModelFile) + ",",
+            "    \"folder\": " + Quote(Models), "  },", "  \"network\": {", "    \"share\": " + Bool(Share), "  }", "}" });
+    }
 
     // A folder with its whole path.
     public static bool Rooted(string s)

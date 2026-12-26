@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.IO.Compression;
@@ -11,7 +12,8 @@ static class Tools
     public static string UserBin = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".local", "bin");
 
     // Runs a program without a window, its output into the job's log. False when it failed or took too long.
-    public static bool Run(Job job, string exe, string args, string folder, int minutes)
+    // kept: the Basalt folder, when that is under Program Files. The program then has administrator rights.
+    public static bool Run(Job job, string exe, string args, string folder, int minutes, string kept = null)
     {
         var info = new ProcessStartInfo(exe, args)
         {
@@ -19,6 +21,7 @@ static class Tools
             RedirectStandardOutput = true, RedirectStandardError = true,
             StandardOutputEncoding = Encoding.UTF8, StandardErrorEncoding = Encoding.UTF8
         };
+        if (kept != null) Seclude(info, kept);
         job.Log("> " + Path.GetFileName(exe) + " " + args);
         using (var p = new Process { StartInfo = info })
         {
@@ -52,12 +55,53 @@ static class Tools
         }
     }
 
+    // With administrator rights nothing is used that a program without them could have changed: not the user's programs, settings
+    // for uv and Python, or files that uv keeps for all. The Python that uv gets comes into the Basalt folder too.
+    static void Seclude(ProcessStartInfo info, string root)
+    {
+        Guard(info);
+        var words = info.EnvironmentVariables;
+        words["UV_PYTHON_INSTALL_DIR"] = Path.Combine(root, "python");
+        words["UV_PYTHON_PREFERENCE"] = "only-managed";
+        words["UV_CACHE_DIR"] = Cache(root);
+        words["UV_LINK_MODE"] = "copy";
+        words["UV_NO_CONFIG"] = "1";
+        words["UV_PYTHON_INSTALL_REGISTRY"] = words["UV_PYTHON_INSTALL_BIN"] = "0";      // this Python is for Basalt alone
+        string temp = Path.Combine(Cache(root), "temp");
+        Directory.CreateDirectory(temp);
+        words["TEMP"] = words["TMP"] = temp;
+    }
+
+    // For Basalt with more rights than the user's programs have, at its check and as the service. It is the same for both, so that
+    // what the check finds is there for the service too.
+    public static void Guard(ProcessStartInfo info)
+    {
+        var words = info.EnvironmentVariables;
+        foreach (string name in words.Keys.Cast<string>().Where(n => new[] { "UV_", "PIP_", "PYTHON", "VIRTUAL_ENV", "CONDA" }.Any(p => n.StartsWith(p, StringComparison.OrdinalIgnoreCase))).ToList()) words.Remove(name);
+        words["PATH"] = Search(Environment.GetEnvironmentVariable("PATH", EnvironmentVariableTarget.Machine) ?? "");
+    }
+
+    // What is left of this PC's search path: Windows itself, and the folders under Program Files that only administrators can
+    // change. Basalt looks there for CUDA and FFmpeg, and would load a file of that name from any other folder just as well.
+    public static string Search(string path)
+    {
+        var folders = new List<string> { Environment.SystemDirectory, Environment.GetFolderPath(Environment.SpecialFolder.Windows) };
+        foreach (string p in path.Split(';').Select(p => p.Trim().Trim('"')))
+            if (Path.IsPathFullyQualified(p) && Directory.Exists(p) && Service.Closed(p)) folders.Add(Place.Real(p));
+        return string.Join(";", folders.Distinct(StringComparer.OrdinalIgnoreCase));
+    }
+
+    // What uv keeps while it works under Program Files. It is not needed afterwards.
+    public static string Cache(string root) { return Path.Combine(root, "uv-cache"); }
+
     // uv makes the Python environment that Basalt's server runs in. Null when it is not on this computer.
+    // Under Program Files only the folder's own counts.
     public static string FindUv(string root)
     {
         string own = Path.Combine(root, "uv");
         var places = (Environment.GetEnvironmentVariable("PATH") ?? "").Split(';').Select(p => p.Trim().Trim('"')).ToList();
         places.Add(UserBin);
+        if (Place.Kept(root)) places.Clear();
         places.Add(own);
         foreach (string p in places)
         {

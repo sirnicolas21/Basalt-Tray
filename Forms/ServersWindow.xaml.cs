@@ -62,6 +62,7 @@ sealed partial class ServersWindow : Ui.Pane
         list.PreviewKeyDown += (s, e) =>
         {
             if (e.Key == Key.Enter && follow.IsEnabled) Turn();
+            else if (e.Key == Key.Enter && chosen != null && chosen.Found) Edit(chosen);
             else if (e.Key == Key.Delete && remove.IsEnabled) Remove();
             else if (e.Key == Key.F2 && edit.IsEnabled) Edit(chosen);
             else return;
@@ -193,8 +194,7 @@ sealed partial class ServersWindow : Ui.Pane
     {
         ServerCard c = chosen;
         bool on = c != null, followed = on && Followed(c);
-        edit.Content = on && c.Found ? Lang.T("Add this one…") : Lang.T("Edit…");
-        edit.IsEnabled = on && !c.Here;
+        edit.IsEnabled = on && !c.Here && !c.Found;
         remove.IsEnabled = on && !c.Here;
         open.IsEnabled = on && c.Health != null;
         follow.Content = followed ? Lang.T("Followed") : Lang.T("Follow this server");
@@ -239,7 +239,7 @@ sealed partial class ServersWindow : Ui.Pane
         Settings.Remote asked = c.At;
         if (c.Here)
         {
-            if (!server.Running) { c.Down = true; Take(c, null); return; }
+            if (!server.Running) { c.Down = true; c.Absent = !server.Installed; Take(c, null); return; }
             try { key = server.HereKey; } catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) { key = ""; }
         }
         c.Down = false;
@@ -299,6 +299,21 @@ sealed partial class ServersWindow : Ui.Pane
         ShowAll();
     }
 
+    // The button on the card of one that was found.
+    void Add(object sender, RoutedEventArgs e)
+    {
+        var c = (ServerCard)((FrameworkElement)sender).DataContext;
+        Choose(c);
+        Edit(c);
+    }
+
+    // For someone who has no Basalt on this PC and wants to follow another one: asks for it at once.
+    public void Welcome()
+    {
+        line.Text = Lang.T("Add the server by its address, or press Find on my network.");
+        Edit(null);
+    }
+
     // Adds a server (null), or changes one. One that was found is added with what is known of it.
     void Edit(ServerCard c)
     {
@@ -318,6 +333,8 @@ sealed partial class ServersWindow : Ui.Pane
         Changed();
         line.Text = "";
         Build(made.Address);
+        // Without a Basalt on this PC there is nothing else to follow.
+        if (old == null && settings.Following.Length == 0 && !server.Installed) Turn();
     }
 
     void Forget(ServerCard c)

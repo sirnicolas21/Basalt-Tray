@@ -257,14 +257,14 @@ sealed partial class SettingsWindow : Ui.Pane
     {
         Say("");
         string args = Path.Combine(from, "basalt-args.txt"), theirKey = Path.Combine(from, "api-key.txt");
-        if (Same(Path.GetFullPath(from), Path.GetFullPath(root))) { Say(Lang.T("That is this folder.")); return; }
+        if (Same(Path.GetFullPath(from), Path.GetFullPath(root)) || Same(Path.GetFullPath(from), Path.GetFullPath(settings.Folder))) { Say(Lang.T("That is this folder.")); return; }
         if (!File.Exists(Path.Combine(from, "settings.json")) && !File.Exists(args)) { Say(Lang.T("There are no Basalt settings in {0}.", from)); return; }
         copied = Settings.Peek(from);
         try { if (key.Text.Trim().Length == 0 && File.Exists(theirKey)) key.Text = Server.KeyIn(theirKey); }
         catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) { Say(e.Message); }
         // Its model is used where it is, unless this folder has the file itself.
-        bool theirs = File.Exists(Path.Combine(copied.Models, copied.ModelFile)) && !File.Exists(Path.Combine(root, "models", copied.ModelFile));
-        Fill(copied, File.Exists(args) ? Options.Parse(File.ReadAllText(args)) : Typed(), theirs ? copied.Models : Path.Combine(root, "models"), copied.Share);
+        bool theirs = File.Exists(Path.Combine(copied.Models, copied.ModelFile)) && !File.Exists(Path.Combine(settings.Folder, "models", copied.ModelFile));
+        Fill(copied, File.Exists(args) ? Options.Parse(File.ReadAllText(args)) : Typed(), theirs ? copied.Models : Path.Combine(settings.Folder, "models"), copied.Share);
     }
 
     void Say(string text) { trouble.Text = text; }
@@ -325,7 +325,7 @@ sealed partial class SettingsWindow : Ui.Pane
     {
         if (copied != null) settings.CopyLook(copied);
         string f = folder.Text.Trim();
-        settings.ModelFolder = f.Length == 0 || Same(f, Path.Combine(root, "models")) ? "" : f;
+        settings.ModelFolder = f.Length == 0 || Same(f, Path.Combine(settings.Folder, "models")) ? "" : f;
         settings.ModelRepo = chosen.Repo;
         settings.ModelFile = chosen.File;
         settings.Share = share.IsChecked == true;

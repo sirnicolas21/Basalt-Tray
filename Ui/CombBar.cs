@@ -6,15 +6,16 @@ using System.Windows.Threading;
 namespace Ui
 {
     // A progress bar made of the honeycomb, for any window: set Share. It moves by itself while something is under way, and
-    // rests at 0 and when it is full.
+    // rests at 0 and when it is full. Busy: at 0 a light runs along it, for work of which nobody knows how much is left.
     public class CombBar : FrameworkElement
     {
         const int Rows = 3;
         readonly Comb comb = new Comb();
-        readonly CombFill fill = new CombFill();
+        readonly CombFill fill = new CombFill(), light = new CombFill();
         readonly Cells sheet = new Cells();
         readonly DispatcherTimer frames = new DispatcherTimer(DispatcherPriority.Render) { Interval = TimeSpan.FromMilliseconds(60) };
         float share;
+        bool busy;
         Fills what;
         int lastFrame;
 
@@ -42,9 +43,20 @@ namespace Ui
                 if (value == share) return;
                 if (value < share) { fill.Start(value); InvalidateVisual(); }
                 share = value;
-                if (share == 0) frames.Stop();
-                else if (!frames.IsEnabled) { lastFrame = Environment.TickCount; frames.Start(); }
+                Go();
             }
+        }
+
+        public bool Busy
+        {
+            get { return busy; }
+            set { if (value != busy) { busy = value; light.Start(0); InvalidateVisual(); Go(); } }
+        }
+
+        void Go()
+        {
+            if (share == 0 && !busy) frames.Stop();
+            else if (!frames.IsEnabled) { lastFrame = Environment.TickCount; frames.Start(); }
         }
 
         void Animate()
@@ -53,6 +65,7 @@ namespace Ui
             float dt = Math.Max(0, Math.Min(.25f, (now - lastFrame) / 1000f));
             lastFrame = now;
             fill.Step(share, dt);
+            light.Start((light.Filled + dt / 2) % 1);       // two seconds from one end to the other
             if (fill.Filled >= 1) frames.Stop();
             InvalidateVisual();
         }
@@ -69,11 +82,11 @@ namespace Ui
             // As many cells as reach from one end to the other.
             int cols = (int)Math.Ceiling((space.Width + gap) / (wide + gap) - .5f);
             comb.Set(space, cols, Rows, (space.Width + gap) / (cols + .5f) - gap, gap);
-            bool light = !Shell.Dark;
-            System.Drawing.Color cell = light ? System.Drawing.Color.FromArgb(70, 82, 94) : Comb.Cell;
+            bool bright = !Shell.Dark;
+            System.Drawing.Color cell = bright ? System.Drawing.Color.FromArgb(70, 82, 94) : Comb.Cell;
             sheet.Start(comb, VisualTreeHelper.GetDpi(this).PixelsPerDip);
-            sheet.Fill(comb, fill, cell, what, light);
-            sheet.Glow(comb, fill, what);
+            sheet.Fill(comb, fill, cell, what, bright);
+            sheet.Glow(comb, share == 0 && busy ? light : fill, what);
             sheet.Draw(g);
         }
     }

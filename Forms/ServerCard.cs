@@ -20,6 +20,7 @@ sealed class ServerCard : INotifyPropertyChanged
     public bool NoKey, BadKey;          // it asks for a key and none is kept for it, it turned its key down
     public bool Mapless;                // its model has no expert map
     public bool Asking, Again, Down;    // a look is on its way, one more is wanted right after it, this PC's Basalt does not run
+    public bool Absent;                 // Basalt is not installed on this PC
     public bool Asked;                  // the last look asked for its figures
     public int Missed;                  // looks in a row that nothing answered
     public int Lost;                    // looks in a row whose figures did not come, though they were asked for and no key was in the way
@@ -59,7 +60,7 @@ sealed class ServerCard : INotifyPropertyChanged
     string Doing(out Color colour)
     {
         colour = Grey;
-        if (Down) return Lang.T("Stopped");
+        if (Down) return Absent ? Lang.T("Not set up") : Lang.T("Stopped");
         if (Look == null) return Lang.T("Connecting");
         if (Health == null) { colour = Look.Silent ? Grey : Look.Starting ? Amber : Red; return Look.Why; }
         if (NoKey) { colour = Amber; return Lang.T("It asks for an API key"); }
@@ -86,7 +87,7 @@ sealed class ServerCard : INotifyPropertyChanged
     {
         get
         {
-            return Down ? Lang.T("Basalt on this PC is stopped.")
+            return Down ? (Absent ? Lang.T("Basalt is not installed.") : Lang.T("Basalt on this PC is stopped."))
                 : Look == null ? Lang.T("Connecting")
                 : Health == null ? Look.Why + (Look.Said != null ? "\n\n" + Look.Said : "")       // its own words for why, as it sent them
                 : NoKey || BadKey ? (Found ? Lang.T("Add it with its API key to see its figures.") : Lang.T("Give its API key with Edit to see its figures."))
@@ -102,7 +103,9 @@ sealed class ServerCard : INotifyPropertyChanged
     public string Address { get; set; }
     public bool Busy { get { return Stat("requests_running") > 0; } }
     public bool Followed { get; private set; }
-    public System.Windows.Visibility Rated { get { return Stats != null ? System.Windows.Visibility.Visible : System.Windows.Visibility.Collapsed; } }
+    // Beside its state a card has its speed, and one that was only found the button that adds it.
+    public System.Windows.Visibility Rated { get { return Stats != null && !Found ? System.Windows.Visibility.Visible : System.Windows.Visibility.Collapsed; } }
+    public System.Windows.Visibility Addable { get { return Found ? System.Windows.Visibility.Visible : System.Windows.Visibility.Collapsed; } }
     public string Where { get; private set; }           // its address and its model
     public string Facts { get; private set; }
     public string State { get; private set; }

@@ -214,6 +214,9 @@ static class Native
         return n > 0 && n < 1024 ? b.ToString() : null;
     }
 
+    // A folder that only leads to another one.
+    public static bool IsLink(string folder) { return Directory.Exists(folder) && (File.GetAttributes(folder) & FileAttributes.ReparsePoint) != 0; }
+
     [DllImport("kernel32.dll", SetLastError = true)]
     static extern bool DeviceIoControl(IntPtr device, uint code, byte[] input, int size, IntPtr output, int outputSize, out int returned, IntPtr overlapped);
 

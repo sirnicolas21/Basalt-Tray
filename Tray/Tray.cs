@@ -16,7 +16,7 @@ class Tray : ApplicationContext
     const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
     const string RunName = "BasaltTray";
 
-    readonly string root;
+    readonly string root, data;     // data: where the settings and logs are. Not the Basalt folder when that is under Program Files
     readonly NotifyIcon icon = new NotifyIcon();
     readonly System.Windows.Forms.Timer timer = new System.Windows.Forms.Timer();
     readonly Ui.TrayMenu menu;
@@ -57,20 +57,29 @@ class Tray : ApplicationContext
     bool trial;      // just updated, and the new version has not answered yet
     string look;     // the language and theme that are in use
 
-    // root: the Basalt folder, ending in a backslash.
-    public Tray(string root)
+    // What is to be done after the tray has closed, in its process. Null: nothing.
+    public Action Next;
+
+    // root: the Basalt folder, ending in a backslash. from: the folder that this program was moved from a moment ago, or null.
+    // asked: the user was asked about Program Files a moment ago.
+    public Tray(string root, string from = null, bool asked = false)
     {
         this.root = root;
+        data = Place.Open(root);
+        bool arrived = from != null && data != root && Mover.Arrive(from, data);
         // A folder that was never set up shows its settings first.
-        bool fresh = !File.Exists(Path.Combine(root, "settings.json")) || !File.Exists(Path.Combine(root, "basalt-args.txt"));
-        settings = new Settings(root);
+        bool fresh = !File.Exists(Path.Combine(data, "settings.json")) || !File.Exists(Path.Combine(data, "basalt-args.txt"));
+        settings = new Settings(data);
+        // The models stayed where they were, or lie beside the program.
+        string left = Path.Combine(arrived ? from : root, "models");
+        if (data != root && settings.ModelFolder.Length == 0 && !settings.Unread && Directory.Exists(left)) { settings.ModelFolder = left; settings.Save(); }
         Look();                                 // before the first window is made
         menu = new Ui.TrayMenu();
         ui = new WindowsFormsSynchronizationContext();
         service = new Service(root);
         server = new Server(root, settings, service);
         server.Follow(settings.Active);
-        updater = new Updater(root);
+        updater = new Updater(root) { Hand = Place.Kept(root) ? Hand : null };
         pack = new ModelPack(root, settings);
         overlay = new Overlay(server, settings) { Whole = menu };
         server.Exited += line => Later(() => OnCrash(line));
@@ -144,8 +153,29 @@ class Tray : ApplicationContext
         soon.Tick += (s, e) => { soon.Stop(); Poll(); };
         timer.Tick += (s, e) => { if (settings.Reload()) { Relook(); overlay.Reload(); Astray(); Refollow(); Rekey(); } server.Watch(); Poll(); };
         timer.Start();
-        if (fresh) ShowSettings(true);
+        if (arrived) Settle(from);
+        else if (from != null) Later(() => Balloon(Lang.T("The settings could not be copied from {0}, so nothing was removed there.", from.TrimEnd('\\')), ToolTipIcon.Warning));
+        if (Empty) { Show(State.Stopped, Lang.T("Not set up")); Later(() => Welcome(!fresh)); }
+        else if (fresh) ShowSettings(true);
         else Begin();
+        // Installed by an earlier version, which let it be anywhere.
+        if (!fresh && !asked && !server.Remote && server.AsService && !Place.Kept(root)) Later(() => OfferMove(true));
+    }
+
+    // Neither Basalt nor its model is here, and no other PC is followed: there is nothing yet that this program could do.
+    bool Empty { get { return updater.Installed == null && !pack.Present && settings.Active == null; } }
+
+    // What is it for on this PC? quiet: it was asked before, at an earlier start.
+    void Welcome(bool quiet)
+    {
+        var q = new Question(Lang.T("What should BasaltTray do on this PC?\n\n"
+            + "Run Basalt here: installs Basalt and a model in {0}. That takes a recent NVIDIA graphics card. You see the settings first, and nothing is downloaded before you say yes.\n\n"
+            + "Follow another PC: shows and controls the Basalt that runs there. Nothing is installed here.", root.TrimEnd('\\')),
+            quiet, Lang.T("Run Basalt here"), Lang.T("Not now"), Lang.T("Follow another PC"));
+        Wait(q);
+        if (quitting || busy || !Empty) return;     // the menu was used meanwhile
+        if (q.Other) { ShowServers(); others.Welcome(); }
+        else if (q.Yes) ShowSettings(true);
     }
 
     void Begin()
@@ -166,7 +196,7 @@ class Tray : ApplicationContext
         {
             window = null;
             if (w.Saved) Apply(w, first);
-            else if (first && !quitting) Begin();
+            else if (first && !quitting && !Empty) Begin();
         };
         w.Show();
     }
@@ -213,6 +243,8 @@ class Tray : ApplicationContext
     // the tray itself runs none here then, and the status stays the other PC's.
     void Again()
     {
+        string not = server.Give();     // before it is stopped: without the permission it goes on as it was
+        if (not != null) { Balloon(not, ToolTipIcon.Warning); return; }
         if (!server.Remote) { Stop(); Start(); return; }
         if (!server.AsService) return;
         server.Stop();
@@ -487,21 +519,21 @@ class Tray : ApplicationContext
     {
         if (busy || server.Remote) return;
         bool was = server.Running;
+        string unfit = server.AsService ? null : Service.Unfit(server.Args());
+        if (unfit != null) { Balloon(Service.Refuse(unfit), ToolTipIcon.Warning); return; }
+        if (!server.AsService && !Place.Kept(root)) { OfferMove(false); return; }
         if (!server.AsService)
         {
             string other = service.Elsewhere;
-            List<string> writers = service.Writers();
             if (!Ask(Lang.T("Install Basalt as a Windows service?\n\nBasalt then starts with the PC, before anyone signs in, and keeps running when this program exits. "
                 + "It runs under the Local System account. Windows asks for permission.")
-                + (other == null ? "" : "\n\n" + Lang.T("The service runs {0} now, and would be moved to this folder.", other))
-                + (writers.Count == 0 ? "" : "\n\n" + Lang.T("Warning: these can also change files in this folder, and the service would run what they put there with full rights over this PC: {0}. "
-                + "Install it only if you trust everyone who uses this PC.", string.Join(", ", writers))))) return;
+                + (other == null ? "" : "\n\n" + Lang.T("The service runs {0} now, and would be moved to this folder.", other)))) return;
             if (busy || server.Remote) return;      // a job began while the question was open, or the tray turned to another PC
             Stop();
             if (quitting) return;
             bool done = service.Install();
             server.Refresh();
-            if (!done) Balloon(Lang.T("The service was not installed. Details are in service.log."), ToolTipIcon.Warning);
+            if (!done) Balloon(Lang.T("The service was not installed. Details are in logs\\service.log."), ToolTipIcon.Warning);
             else Balloon(Lang.T("Basalt is now a Windows service."), ToolTipIcon.Info);
             if (done || was) Start();
             return;
@@ -509,13 +541,78 @@ class Tray : ApplicationContext
         if (!Ask(Lang.T("Remove the Basalt service?\n\nBasalt then runs only while this program does. Windows asks for permission.")) || busy || server.Remote) return;
         bool gone = service.Remove();
         server.Refresh();
-        if (!gone) { Balloon(Lang.T("The service was not removed. Details are in service.log."), ToolTipIcon.Warning); return; }
+        if (!gone) { Balloon(Lang.T("The service was not removed. Details are in logs\\service.log."), ToolTipIcon.Warning); return; }
         Show(State.Stopped, Lang.T("Stopped"));
         if (was) Start();
     }
 
+    // A service has every right on this PC. What it runs must lie where nobody can change it without the user's permission.
+    // quiet: nobody asked for this, the service is there already.
+    void OfferMove(bool quiet)
+    {
+        bool on = server.AsService;
+        string here = root.TrimEnd('\\'), there = Place.Home.TrimEnd('\\');
+        var q = new Question(Lang.T("Basalt should not run as a Windows service from here, only from Program Files.\n\n"
+            + "A service has full rights over this PC, and any program can change the files in {0}. In Program Files that takes your permission.", here) + "\n\n"
+            + Lang.T("To move, BasaltTray closes completely, moves itself and its settings to {0}, and starts again from there with the service. "
+            + "Basalt is downloaded again for that (about 100 MB, and its Python), and its old copy here is deleted. The models stay where they are.", there),
+            quiet, Lang.T("Move it now"), Lang.T("Cancel"), Lang.T("I'll move it myself"));
+        Wait(q);
+        if (quitting || !q.Yes && !q.Other) return;
+        if (busy) { Balloon(Lang.T("Basalt is downloading or installing right now. Try again when that is done."), ToolTipIcon.Info); return; }
+        if (q.Yes) { Move(); return; }
+        // The models are found from the new place too.
+        string was = settings.ModelFolder;
+        settings.ModelFolder = settings.Models;
+        if (!settings.Save()) { settings.ModelFolder = was; return; }
+        server.Args();
+        var steps = new List<string>();
+        if (on) steps.Add(Lang.T("Turn off “Run Basalt as a Windows service” in the tray menu."));
+        steps.Add(Lang.T("Exit BasaltTray."));
+        steps.Add(Lang.T("Move BasaltTray.exe, settings.json, basalt-args.txt and, if it is there, api-key.txt from {0} to {1}.", here, there));
+        steps.Add(Lang.T("Start BasaltTray there. It asks before it downloads Basalt."));
+        steps.Add(Lang.T("Turn on “Run Basalt as a Windows service”."));
+        var how = new Question(string.Join("\n\n", steps.Select((s, i) => i + 1 + ". " + s)) + "\n\n" + Lang.T("The models stay where they are."), false, Lang.T("Open the folders"), Lang.T("Close"));
+        Wait(how);
+        if (how.Yes && !quitting) { Launch(root); Launch(Place.Programs); }
+    }
+
+    // Closes everything, as Exit does and the service too, and goes on in Mover when nothing of the tray is left.
+    void Move()
+    {
+        if (server.AsService) Stop();
+        string tag = updater.Installed;
+        Next = () => Mover.Go(root, tag, settings.Language, settings.Theme);
+        End(false);
+    }
+
+    // After the move: this program starts with Windows if the old one did, and the old folder is cleared.
+    void Settle(string from)
+    {
+        using (var k = Registry.CurrentUser.OpenSubKey(RunKey))
+            if (k != null && string.Equals(k.GetValue(RunName) as string, "\"" + Path.Combine(from, "BasaltTray.exe") + "\"", StringComparison.OrdinalIgnoreCase)) SetAutostart(true);
+        ThreadPool.QueueUserWorkItem(_ =>
+        {
+            List<string> left = Mover.Clear(from);
+            string text = Lang.T("BasaltTray is in {0} now, and Basalt is a Windows service. The models are where they were.", root.TrimEnd('\\'));
+            Later(() => Balloon(left.Count == 0 ? text : text + " " + Lang.T("Not removed from the old folder: {0}.", string.Join(", ", left)), left.Count == 0 ? ToolTipIcon.Info : ToolTipIcon.Warning));
+        });
+    }
+
+    // On a worker thread: another program puts this version of Basalt to use, with administrator rights and a window of its own.
+    bool Hand(Job j, string tag, bool back)
+    {
+        if (!server.AsService) j.StopServer();      // the service is stopped by that program, as late as can be
+        j.Progress(Lang.T("Installing Basalt {0}", tag));
+        int code = Place.Raise(-1, "--basalt", tag, back ? "back" : "up", settings.Language, settings.Theme);
+        server.Refresh();
+        if (code == -1 || code == Mover.Cancelled) throw new OperationCanceledException();
+        return code == 0;
+    }
+
     void OnCrash(string lastLine)
     {
+        if (lastLine == null && busy) return;       // a job had it stopped, and says how far it is
         Show(State.Stopped, Lang.T("Stopped"));
         if (lastLine == null) return;       // the service was stopped by someone, not by a fault
         if (trial) { GoBack(Lang.T("The new version did not start.") + " " + lastLine); return; }
@@ -607,7 +704,7 @@ class Tray : ApplicationContext
         busy = true;
         Show(State.Updating, text);
         idled = false;
-        var j = job = new Job(Path.Combine(root, "update.log"));
+        var j = job = new Job(Place.Log(data, "update.log"));
         j.Progress = t => Later(() => { if (busy && job == j) Show(State.Updating, t); });
         j.Amount = (done, total, downloading) => Later(() =>
         {
@@ -666,11 +763,16 @@ class Tray : ApplicationContext
     bool Ask(string question)
     {
         var q = new Question(question, false);
+        Wait(q);
+        return q.Yes;
+    }
+
+    void Wait(Question q)
+    {
         signals.Watch(q);
         questions.Add(q);
         try { q.Wait(IntPtr.Zero); }
         finally { questions.Remove(q); }
-        return q.Yes;
     }
 
     // A question from the background work, on its thread. The tray goes on meanwhile: its menu says what is

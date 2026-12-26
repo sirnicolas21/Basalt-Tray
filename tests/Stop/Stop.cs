@@ -34,7 +34,7 @@ static class T
         {
             string wrong = server.Start(); bool up = Wait(() => Up(port), 25000); Thread.Sleep(mode == "real" ? 1500 : 300);
             Check("start " + round, wrong == null && up, wrong);
-            File.Delete(app + "saved"); var c = Stopwatch.StartNew(); server.Stop(mode == "hang" ? 2500 : 10000); long ms = c.ElapsedMilliseconds; string log = File.ReadAllText(folder + "basalt.log");
+            File.Delete(app + "saved"); var c = Stopwatch.StartNew(); server.Stop(mode == "hang" ? 2500 : 10000); long ms = c.ElapsedMilliseconds; string log = File.ReadAllText(folder + "logs\\basalt.log");
             if (mode == "hang") Check("        one that does not end is ended after the wait, and the log says so", ms > 2400 && ms < 5000 && log.Contains("[server] stopping") && log.Contains("[tray] Basalt did not stop in time"), ms + " ms");
             else Check("        it ends by itself, with its last words in the log", ms < (mode == "real" ? 8000 : 3500) && (mode == "real" || ms > 1400 && File.Exists(app + "saved")) && log.Contains("[server] stopping") && log.Contains("[server] stopped") && !log.Contains("[tray]"), ms + " ms");
             Check("        nothing is left, it is not taken for a crash, and this program goes on as before", !Up(port) && !server.Running && said == null && GetConsoleProcessList(new uint[4], 4) == 0 && std.SequenceEqual(new[] { GetStdHandle(-10), GetStdHandle(-11), GetStdHandle(-12) }), said);

@@ -16,7 +16,7 @@ static class Faults
     // For the thread that calls it, which is the one with the windows. Windows Forms and WPF each have their own way.
     public static void Catch(string folder)
     {
-        file = Path.Combine(folder, "tray-errors.log");
+        file = Place.Log(folder, "tray-errors.log");
         Application.ThreadException += (s, e) => Note(e.Exception);
         Dispatcher.CurrentDispatcher.UnhandledException += (s, e) => { Note(e.Exception); e.Handled = true; };
     }
@@ -30,9 +30,9 @@ static class Faults
         {
             var old = new FileInfo(file);
             if (old.Exists && old.Length > 1024 * 1024) old.Delete();
-            File.AppendAllText(file, DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss ") + what + Environment.NewLine + Environment.NewLine);
+            File.AppendAllText(Place.Ready(file), DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss ") + what + Environment.NewLine + Environment.NewLine);
         }
         catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) { }
-        if (seen.Count == 1) Warn(Lang.T("The tray had an error, but keeps running. The details are in tray-errors.log."));
+        if (seen.Count == 1) Warn(Lang.T("The tray had an error, but keeps running. The details are in logs\\tray-errors.log."));
     }
 }

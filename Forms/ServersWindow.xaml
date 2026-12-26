@@ -36,6 +36,8 @@
                     <TextBlock Height="20" TextAlignment="Right"><Run Text="{Binding Speed, Mode=OneWay}" FontWeight="Bold" Foreground="{Binding CourseInk}" /><Run Text=" tok/s" FontSize="11" Foreground="{DynamicResource TextFillColorSecondaryBrush}" /></TextBlock>
                     <ui:Spark Height="17" Values="{Binding Trace}" Ink="{Binding CourseInk}" />
                 </StackPanel>
+                <Button Grid.Row="1" Grid.Column="2" Grid.RowSpan="2" Content="{l:T 'Add this one…'}" Click="Add" Focusable="False" Visibility="{Binding Addable}" Padding="12,4" Margin="10,4,0,0" VerticalAlignment="Center"
+                        ToolTip="{l:T 'Puts this server on your list, with its name and API key.'}" />
             </Grid>
         </DataTemplate>
         <Style x:Key="CardLine" TargetType="ListBoxItem">
@@ -69,7 +71,7 @@
             <StackPanel x:Name="left" DockPanel.Dock="Left" Orientation="Horizontal">
                 <Button x:Name="add" Content="{l:T 'Add server…'}" ToolTip="{l:T 'Adds the Basalt of another PC by its address.'}" />
                 <Button x:Name="find" Content="{l:T 'Find on my network'}" Margin="8,0,0,0" ToolTip="{l:T 'Asks the addresses around this PC\'s own whether a Basalt answers there. It adds nothing by itself.'}" />
-                <Button x:Name="edit" Margin="8,0,0,0" MinWidth="80" ToolTip="{l:T 'Changes the selected server\'s name, address or key.'}" />
+                <Button x:Name="edit" Content="{l:T 'Edit…'}" Margin="8,0,0,0" MinWidth="80" ToolTip="{l:T 'Changes the selected server\'s name, address or key.'}" />
                 <Button x:Name="remove" Content="{l:T 'Remove'}" Margin="8,0,0,0" ToolTip="{l:T 'Takes the selected server off this list. Nothing changes on that PC.'}" />
             </StackPanel>
             <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">

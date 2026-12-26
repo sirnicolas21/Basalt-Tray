@@ -241,7 +241,7 @@ static class T
         else Check("no service on this PC: not here, not elsewhere, not running", !real0.Here && real0.Elsewhere == null && !real0.Running, real0.Elsewhere);
         var tick = System.Diagnostics.Stopwatch.StartNew(); string cannot = installed ? "" : real0.Start(); if (!installed) real0.Stop();
         if (!installed) Check("starting and stopping it says why not, at once", cannot == "Windows does not let this account start or stop the Basalt service." && tick.ElapsedMilliseconds < 2000, cannot + " " + tick.ElapsedMilliseconds + " ms");
-        File.WriteAllText(P(r, "basalt.log"), "12:00:01 first\r\n12:00:02 [server] last words\r\n\r\n");
+        File.WriteAllText(Place.Ready(P(r, "logs", "basalt.log")), "12:00:01 first\r\n12:00:02 [server] last words\r\n\r\n");
         Check("the last line of Basalt's log, without its time", real0.LastLine == "[server] last words" && new Service(Root("v0")).LastLine == "", real0.LastLine);
         Check("who may start and stop it: Windows' usual list and the one user", Service.Access("S-1-5-21-1-2-3-1001").EndsWith("(A;;CCLCSWLOCRRC;;;SU)(A;;CCLCSWRPWPLOCRRC;;;S-1-5-21-1-2-3-1001)") && Service.Access("x").StartsWith("D:(A;;CCLCSWRPWPDTLOCRRC;;;SY)(A;;CCDCLCSWRPWPDTLOCRSDRCWDWO;;;BA)"), "");
 
@@ -257,12 +257,60 @@ static class T
             if (x is DirectorySecurity ds) new DirectoryInfo(path).SetAccessControl(ds); else new FileInfo(path).SetAccessControl((FileSecurity)x);
         };
         // The test program stands for BasaltTray.exe, and its own folder's rights are not this test's.
-        Func<string[]> writers = () => { var own = new List<string>(); typeof(Service).GetMethod("Add", BindingFlags.NonPublic | BindingFlags.Static).Invoke(null, new object[] { own, new FileInfo(Environment.ProcessPath) }); return new Service(r).Writers().Except(own.Where(n => n != name3)).ToArray(); };
+        string me4 = me3.Translate(typeof(System.Security.Principal.NTAccount)).Value, programs = Place.Programs, home = Place.Mine; Place.Programs = W;
+        Func<string[]> writers = () => { var own = new List<string>(); typeof(Service).GetMethod("Add", BindingFlags.NonPublic | BindingFlags.Static).Invoke(null, new object[] { own, new FileInfo(Environment.ProcessPath) }); return Service.Writers(r).Except(own.Where(n => n != name3 && n != me4)).ToArray(); };
         foreach (string x in new[] { r, P(r, "current", "bin"), exe3, args3 }) give(x, 0, false);
-        Check("a folder that only this user can write to: nobody to warn about", writers().Length == 0, string.Join(", ", writers()));
-        give(r, FileSystemRights.ReadAndExecute, true); Check("        others who can only read it: nobody either", writers().Length == 0, string.Join(", ", writers()));
-        give(r, FileSystemRights.Modify, true); Check("        others who can change it are named, once", writers().SequenceEqual(new[] { name3 }), string.Join(", ", writers()));
-        give(r, 0, false); give(exe3, FileSystemRights.Write, true); Check("        and so are those who can change only Basalt's program", writers().SequenceEqual(new[] { name3 }), string.Join(", ", writers()));
+        Check("a folder that this user can write to: named, as the service would have more rights than the user's programs", writers().SequenceEqual(new[] { me4 }), string.Join(", ", writers()));
+        give(r, FileSystemRights.ReadAndExecute, true); Check("        others who can only read it are not", writers().SequenceEqual(new[] { me4 }), string.Join(", ", writers()));
+        give(r, FileSystemRights.Modify, true); Check("        others who can change it are, once", writers().OrderBy(n => n).SequenceEqual(new[] { me4, name3 }.OrderBy(n => n)), string.Join(", ", writers()));
+        give(r, 0, false); give(exe3, FileSystemRights.Write, true); Check("        and so are those who can change only Basalt's program", writers().Contains(name3), string.Join(", ", writers()));
+        give(exe3, 0, false); give(r, FileSystemRights.Modify, true); string inner = P(r, "inner"); Directory.CreateDirectory(inner); give(inner, 0, false);
+        Check("        and those who can change a folder above it", Service.Writers(inner).Contains(name3), string.Join(", ", Service.Writers(inner)));
+
+        // ---- where a Basalt with more rights looks for CUDA ----
+        Place.Programs = programs; string common = P(programs, "Common Files"), windows = Environment.SystemDirectory + ";" + Environment.GetFolderPath(Environment.SpecialFolder.Windows); Native.MakeJunction(P(r, "to-common"), common);
+        string found5 = Tools.Search(string.Join(";", r, " \"" + common + "\\\" ", ".", "", "x:bad|", P(programs, "not there"), P(r, "to-common"), Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), P(common, "..", "..", "Users")));
+        Check("search path: Windows, and folders under Program Files, where they really are. None that the user can write to", found5 == windows + ";" + common, found5); Directory.Delete(P(r, "to-common"));
+        Place.Programs = W; Check("        nor one under Program Files that others can change", Place.Kept(inner) && Tools.Search(inner) == windows, Tools.Search(inner));
+
+        Place.Programs = programs; string own5 = Tools.Search(Environment.GetEnvironmentVariable("PATH", EnvironmentVariableTarget.Machine) ?? ""); Check("        what is left of this PC's own", own5.StartsWith(windows) && own5.Substring(windows.Length).Split(';', StringSplitOptions.RemoveEmptyEntries).All(x => Place.Kept(x)), own5.Substring(windows.Length)); Place.Programs = W;
+
+        // ---- logs ----
+        string old5 = Root("v6"); File.WriteAllText(P(old5, "basalt.log"), "one"); File.WriteAllText(P(old5, "overlay.log"), "old"); File.WriteAllText(P(old5, "mine.log"), "x"); Place.Ready(Place.Log(old5, "overlay.log")); File.WriteAllText(P(old5, "logs", "overlay.log"), "new");
+        using (new FileStream(P(old5, "update.log"), FileMode.Create, FileAccess.Write, FileShare.Read)) Place.Gather(old5); bool held = File.Exists(P(old5, "update.log")); Place.Gather(old5);
+        Check("logs that lie beside the settings go into their folder, one in use the next time, and no other file does", held && Text(P(old5, "logs", "basalt.log")) == "one" && File.Exists(P(old5, "logs", "update.log")) && Text(P(old5, "logs", "overlay.log")) == "new" && File.Exists(P(old5, "mine.log")) && !File.Exists(P(old5, "basalt.log")), string.Join(", ", Directory.GetFiles(old5, "*", SearchOption.AllDirectories).Select(Path.GetFileName)));
+
+        // ---- Program Files, with a folder of the test in its place ----
+        string pf = Root("pf"); Place.Programs = pf; Place.Mine = P(Root("v4"), "mine"); r = Place.Home; Directory.CreateDirectory(r); string outside = Root("v5");
+        Native.MakeJunction(P(outside, "to-pf"), r.TrimEnd('\\')); Directory.CreateDirectory(pf + "x\\BasaltTray");
+        Check("a folder is under Program Files: itself, through a link, and not by a like name", r == P(pf, "BasaltTray") + "\\" && Place.Kept(r) && Place.Kept(P(outside, "to-pf")) && !Place.Kept(outside) && !Place.Kept(pf) && !Place.Kept(pf + "x\\BasaltTray"), r);
+        Check("        only there the tray's own files are apart", Place.Data(r) == Place.Mine + "\\" && Place.Data(outside) == outside, Place.Data(r));
+        File.WriteAllText(P(r, "settings.json"), "{\"theme\": \"dark\"}"); File.WriteAllText(P(r, "basalt-args.txt"), "--port 18770"); string data = Place.Open(r);
+        File.WriteAllText(P(r, "settings.json"), "{\"theme\": \"light\"}"); Place.Open(r);
+        Check("        settings that someone moved there are taken once, and the user's own stay after that", new Settings(data).Theme == "dark" && Text(P(data, "basalt-args.txt")) == "--port 18770", Text(P(data, "settings.json")));
+        Check("the service is not installed from another folder, and service.log says why", Service.Setup(new[] { "--install-service", "S-1-5-21-1-2-3-1001" }, outside) == 4 && Text(P(outside, "logs", "service.log")).Contains("has to be in Program Files"), Text(P(outside, "logs", "service.log")).Trim());
+        Native.MakeJunction(P(r, "in"), data.TrimEnd('\\')); Directory.CreateDirectory(P(r, "real")); Native.MakeJunction(P(r, "real", "fine"), P(r, "real"));
+        Check("        nor with a link in it that leads out of it. One inside is fine", Service.Astray(r).SequenceEqual(new[] { P(r, "in") }) && !Service.Lock(r) && Text(P(r, "logs", "service.log")).Contains("remove this link first: " + P(r, "in")) && !Text(P(r, "logs", "service.log")).Contains("icacls"), string.Join(", ", Service.Astray(r)));
+        Directory.Delete(P(r, "in")); Directory.Delete(P(r, "real", "fine"));
+        if (!new System.Security.Principal.WindowsPrincipal(System.Security.Principal.WindowsIdentity.GetCurrent()).IsInRole(System.Security.Principal.WindowsBuiltInRole.Administrator))
+            Check("        and rights that could not be set are not taken for set", !Service.Lock(r) && Text(P(r, "logs", "service.log")).Contains("/setowner") && !Text(P(r, "logs", "service.log")).Contains(": done"), Text(P(r, "logs", "service.log")).Trim());
+        var unfit = new[] { "--config x.json", "--port 1 --vision-exe=C:\\x.exe", "--port 1\r\n--config x", "\"--vision-exe\" x", "--vis\"ion-exe\" x", "--ENGINE-BIN x", "--port 1\t--config" }; var fit = new[] { "", "--port 11434 --vision dynamic", "--alias my--config", "--alias x --configure" };
+        Check("options that name a program are seen, however they are written", unfit.All(u => Service.Unfit(u) != null) && fit.All(u => Service.Unfit(u) == null), string.Join(" | ", unfit.Where(u => Service.Unfit(u) == null).Concat(fit.Where(u => Service.Unfit(u) != null))));
+
+        // The service under Program Files has settings of its own, and the tray has to ask to change them.
+        File.WriteAllText(P(data, "settings.json"), "{\"model\":{\"repo\":\"own/repo\",\"file\":\"pack.basalt\",\"folder\":" + System.Text.Json.JsonSerializer.Serialize(outside) + "},\"network\":{\"share\":true},\"servers\":{\"list\":[{\"name\":\"other\",\"address\":\"http://10.0.0.9:1\",\"key\":\"far-key\"}]}}");
+        File.WriteAllText(P(data, "basalt-args.txt"), "--port 18771\r\n"); File.WriteAllText(P(data, "api-key.txt"), "here-key"); s = new Settings(data); var far = new Fake(r); var apart = new Server(r, s, far);
+        string first4 = apart.Give(); var kept4 = Settings.Peek(r);
+        Check("the service gets the model, the options and the key, and nothing else of the tray's", first4 == null && far.taken == 1 && kept4.Models == outside && kept4.ModelFile == "pack.basalt" && kept4.ModelRepo == "own/repo" && kept4.Share && Text(P(r, "basalt-args.txt")).Trim() == "--port 18771" && Text(P(r, "api-key.txt")).Trim() == "here-key" && !Text(P(r, "settings.json")).Contains("10.0.0.9"), Text(P(r, "settings.json")));
+        s.Theme = "light"; s.Save(); Check("        a change that is not its business: Windows is not asked again", apart.Give() == null && far.taken == 1, far.taken);
+        apart.SaveArgs("--port 18772"); far.allow = false; string no4 = apart.Give();
+        Check("        a no to Windows: said so, and it keeps what it had", no4 != null && no4.StartsWith("The service still has its old settings") && Text(P(r, "basalt-args.txt")).Trim() == "--port 18771", no4);
+        far.allow = true; Check("        a yes: it has the new ones", apart.Give() == null && Text(P(r, "basalt-args.txt")).Trim() == "--port 18772", Text(P(r, "basalt-args.txt")));
+        s.Share = false; s.Save(); Check("        sharing turned off: its key goes too", apart.Give() == null && !File.Exists(P(r, "api-key.txt")) && !Settings.Peek(r).Share, "");
+        int before4 = far.taken; apart.SaveArgs("--port 18772 --vision-exe C:\\x.exe"); no4 = apart.Give();
+        Check("        an option that names a program: no4 before Windows is asked", no4 != null && no4.Contains("--vision-exe") && far.taken == before4, no4);
+        Check("        logs: the service's beside the program, the tray's own in the user's folder", apart.LogFile == P(r, "logs", "basalt.log") && apart.OverlayLog == P(data, "logs", "overlay.log"), apart.LogFile);
+        Directory.Delete(P(outside, "to-pf")); Place.Programs = programs; Place.Mine = home;
 
         // ---- the job that ends Basalt with the tray ----
         int loose; IntPtr job3 = Native.KillOnCloseJob(new IntPtr(0x7ffffff0), out loose); Native.CloseHandle(job3);
@@ -297,14 +345,15 @@ static class T
         Check("the service removed: not a service any more, nothing running", !sv2.AsService && !sv2.Running, "");
         string own = sv2.Start(); System.Threading.Thread.Sleep(800); bool ran = sv2.Running; int asked = fake.starts;
         sv2.Watch(); sv2.Leave(); System.Threading.Thread.Sleep(300);
-        Check("        start then makes the tray's own server, which ends with the tray", own == null && ran && asked == 2 && !sv2.Running && Text(P(r, "basalt.log")).Contains("stand-in started"), own + " " + ran + " | " + Text(P(r, "basalt.log")).Trim());
+        Check("        start then makes the tray's own server, which ends with the tray", own == null && ran && asked == 2 && !sv2.Running && Text(P(r, "logs", "basalt.log")).Contains("stand-in started"), own + " " + ran + " | " + Text(P(r, "logs", "basalt.log")).Trim());
         Console.WriteLine(bad + " failed"); return bad;
     }
 }
 class Fake : Service
 {
-    public bool here = true; public int state = 1, starts, stops; public string problem;
-    public Fake(string root) : base(root) { }
+    public bool here = true; public int state = 1, starts, stops, taken; public bool allow = true; public string problem; readonly string at;
+    public Fake(string root) : base(root) { at = root; }
+    public override bool Take(string from) { taken++; return allow && Settle(from, at); }
     public override bool Here { get { return here; } }
     protected override int State { get { return here ? state : 0; } }
     protected override int Code { get { return 1067; } }       // it ended by itself. Not asked of Windows: this PC may have the real service

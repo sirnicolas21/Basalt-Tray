@@ -285,9 +285,9 @@ static class T
             Console.WriteLine("note  the window with a moving map on a monitor at " + now * 100 + "%, map " + view.ActualWidth.ToString("0") + "x" + view.ActualHeight.ToString("0") + ": of one core " + rest.ToString("0.0") + "% without frames, "
                 + at40.ToString("0.0") + "% with one every 40 ms, " + at80.ToString("0.0") + "% every 80 ms");
         }
-        frames.Interval = usual; Wpf.Move(w, home.X, home.Y); Pump(1500); w.Topmost = false;
+        frames.Interval = usual; Wpf.Move(w, home.X, home.Y); Pump(1500); w.Topmost = false; var settle = Stopwatch.StartNew(); Until(5000, () => Wpf.Fits(w, ws));
         Rectangle back = Wpf.Bounds(w);
-        Check("        and moved back, it has its first size again", Math.Abs(back.Width - home.Width) <= 4 && Math.Abs(back.Height - home.Height) <= 4 && Wpf.Fits(w, ws), back + " for " + home);
+        Check("        and moved back, it has its first size again", Math.Abs(back.Width - home.Width) <= 4 && Math.Abs(back.Height - home.Height) <= 4 && Wpf.Fits(w, ws), back + " for " + home + ", after " + (1500 + settle.ElapsedMilliseconds) + " ms, " + w.ActualWidth + "x" + w.ActualHeight + " at " + System.Windows.Media.VisualTreeHelper.GetDpi(w).DpiScaleX + " and not " + ws);
         w.WindowState = System.Windows.WindowState.Minimized; Pump(400); bool resting = !frames.IsEnabled; w.WindowState = System.Windows.WindowState.Normal; Pump(700);
         Check("        minimized and back too, and its map moves again", Wpf.Bounds(w) == back && frames.IsEnabled, Wpf.Bounds(w) + ", rested meanwhile " + resting);
         Set(A, "loading=1&percent=65&loaded=0&running=0");
@@ -357,7 +357,13 @@ static class T
         // A found one, as a card.
         var fc = new ServerCard { Found = true, Name = "GAMING-PC", Address = "http://127.0.0.1:18804" }; cards.Add(fc);
         Call(w, "Choose", fc); Pump(3000);
-        Check("a server that was found is a card that can be added, and not followed before that", Get<Button>(w, "edit").Text == Lang.T("Add this one…") && Get<Button>(w, "edit").Enabled && !Get<Button>(w, "follow").Enabled && settings.Servers.Count == 4);
+        Check("a server that was found is a card that can be added, and not followed before that", !Get<Button>(w, "edit").Enabled && !Get<Button>(w, "follow").Enabled && settings.Servers.Count == 4);
+        Func<ServerCard, Button> adder = c => { var todo = new Queue<System.Windows.DependencyObject>(); todo.Enqueue(Get<System.Windows.Controls.ListBox>(w, "list").ItemContainerGenerator.ContainerFromItem(c)); while (todo.Count > 0) { var x = todo.Dequeue(); if (x is Button b && b.IsVisible) return b; for (int i = 0; i < System.Windows.Media.VisualTreeHelper.GetChildrenCount(x); i++) todo.Enqueue(System.Windows.Media.VisualTreeHelper.GetChild(x, i)); } return null; };
+        Button adds = adder(fc); var cardLine = (System.Windows.FrameworkElement)Get<System.Windows.Controls.ListBox>(w, "list").ItemContainerGenerator.ContainerFromItem(fc);
+        var spot = adds == null ? new System.Windows.Rect() : adds.TransformToAncestor(cardLine).TransformBounds(new System.Windows.Rect(adds.RenderSize));
+        Check("        with a button on its card, inside it, and on no other card", adds != null && adds.Text == Lang.T("Add this one…") && spot.Top > 30 && spot.Bottom < cardLine.ActualHeight - 8 && spot.Right < cardLine.ActualWidth && cards.Where(c => c != fc).All(c => adder(c) == null), spot + " in " + cardLine.RenderSize);
+        string offered = null; var pressed = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(300) }; pressed.Tick += (s1, e1) => { var dd = Shell.Open<ServerDialog>().FirstOrDefault(x => x.IsVisible); if (dd == null) return; pressed.Stop(); offered = Get<TextBox>(dd, "address").Text + " " + Get<TextBox>(dd, "name").Text; dd.Close(); };
+        pressed.Start(); Wpf.Click(adds); pressed.Stop(); Check("        which asks for its key, with the address and the name filled in", offered == "127.0.0.1:18804 GAMING-PC" && settings.Servers.Count == 4 && cards.Contains(fc), offered);
         Shot(w, "servers-4-found");
         Call(w, "Found", new List<string[]> { new[] { "GAMING-PC", "http://127.0.0.1:18804", null }, new[] { "127.0.0.1", At(B), "Den" } }, true);
         string found1 = Get<TextBlock>(w, "line").Text; int cardsThen = cards.Count;
@@ -445,7 +451,7 @@ static class T
         bool halted = Until(6000, () => stand.stops == 1); int startsThen = stand.starts;
         answers.Stop(); Call(tray2, "Quit"); Pump(300);
         Check("Exit while a job has Basalt as a Windows service stopped starts that service again", halted && startsThen == 0 && stand.starts == 1 && stand.state == 4,
-            stand.stops + " stops, " + stand.starts + " starts, " + (File.Exists(folder + "update.log") ? File.ReadAllLines(folder + "update.log").LastOrDefault() : "no log"));
+            stand.stops + " stops, " + stand.starts + " starts, " + (File.Exists(folder + "logs\\update.log") ? File.ReadAllLines(folder + "logs\\update.log").LastOrDefault() : "no log"));
         hold.Set();
         Check("nothing went wrong on the tray's own thread in all of this", faults == 0, faults);
         Console.WriteLine(bad + " failed"); return bad;

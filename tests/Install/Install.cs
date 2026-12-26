@@ -7,7 +7,7 @@ static class T
     static void Check(string what, bool ok, object seen = null) { if (!ok) bad++; Console.WriteLine((ok ? "ok    " : "FAIL  ") + what + (seen == null || "".Equals(seen) ? "" : "  [" + seen.ToString().Replace("\n", " ") + "]")); }
     static string Http(string path) { using (var w = new WebClient()) return w.DownloadString(B + path); }
     static string[] Log() { return ((List<object>)Json.Read(Http("/log"))).Cast<string>().ToArray(); }
-    static Job NewJob(string root) { var j = new Job(P(root, "update.log")); j.Confirm = q => { asked.Add(q); return answer; }; j.Progress = t => { lock (said) said.Add(t); }; j.StopServer = () => stops++; return j; }
+    static Job NewJob(string root) { var j = new Job(P(root, "logs", "update.log")); j.Confirm = q => { asked.Add(q); return answer; }; j.Progress = t => { lock (said) said.Add(t); }; j.StopServer = () => stops++; return j; }
     static void Reset() { asked.Clear(); lock (said) said.Clear(); stops = 0; Http("/log"); }
     static string P(params string[] parts) { return Path.Combine(parts); }
     static string Sha(string file) { using (var s = SHA256.Create()) using (var f = File.OpenRead(file)) return BitConverter.ToString(s.ComputeHash(f)); }
@@ -19,7 +19,7 @@ static class T
         W = a[0]; B = a[1];
         Tools.UvRelease = B + "/uv/latest"; ModelPack.Host = B + "/hf/";
         Updater.Releases = a[2] == "offline" ? "http://127.0.0.1:9/" : B + "/gh/releases/";
-        if (a[2] == "offline") Offline(); else if (a[2] == "model") Model(); else Basalt();
+        if (a[2] == "offline") Offline(); else if (a[2] == "model") Model(); else if (a[2] == "move") Move(); else Basalt();
         Console.WriteLine(bad + " failed"); return bad;
     }
 
@@ -32,7 +32,7 @@ static class T
         Check("first install", o.Error == null && up.Installed == "v9.8.0" && File.Exists(P(r, "current", "bin", "basalt.exe")) && File.Exists(P(r, "versions", "v9.8.0", ".install-complete")) && Directory.Exists(P(app98, ".venv")), o.Error ?? o.Message);
         if (Tools.FindUv(r) == null || Directory.Exists(P(r, "uv"))) Console.WriteLine("skip  there is no uv on this PC, so a stand-in was used");
         else Check("real uv made the environment", File.Exists(P(app98, ".venv", "Scripts", "python.exe")) && !Directory.Exists(P(r, "uv")) && !asked[0].Contains("uv, which"), "");
-        Check("download removed, steps in update.log", Directory.GetFiles(P(r, "versions")).Length == 0 && Text(P(r, "update.log")).Contains("doctor: all checks passed") && Text(P(r, "update.log")).Contains("Checksum OK"), "");
+        Check("download removed, steps in update.log", Directory.GetFiles(P(r, "versions")).Length == 0 && Text(P(r, "logs", "update.log")).Contains("doctor: all checks passed") && Text(P(r, "logs", "update.log")).Contains("Checksum OK"), "");
         Check("took the x64 zip through a relative redirect", log.Any(l => l.StartsWith("GET /blob/basalt-v9.8.0-windows-x64.zip")) && !log.Any(l => l.Contains("arm64") || l.Contains("manifest")), "");
         Http("/set?latest=v9.9.0");
         Reset(); o = up.Prepare(NewJob(r), false); Check("no update unless asked for", up.Installed == "v9.8.0" && Log().Length == 0, "");
@@ -43,21 +43,21 @@ static class T
         Check("going back downloads nothing", o.Error == null && up.Installed == "v9.8.0" && Log().Length == 0 && Text(P(r, "current", "VERSION")) == "v9.8.0", o.Error ?? o.Message);
         Reset(); o = up.Prepare(NewJob(r), true); Check("the version that was left is skipped", up.Installed == "v9.8.0" && !o.Updated && o.Error == null, "");
         Http("/set?latest=v9.9.5"); Reset(); o = up.Prepare(NewJob(r), true);
-        Check("wrong checksum: refused, nothing unpacked", o.Error != null && up.Installed == "v9.8.0" && !Directory.Exists(P(r, "versions", "v9.9.5")) && Directory.GetFiles(P(r, "versions")).Length == 0 && Text(P(r, "update.log")).Contains("Checksum mismatch"), o.Error);
+        Check("wrong checksum: refused, nothing unpacked", o.Error != null && up.Installed == "v9.8.0" && !Directory.Exists(P(r, "versions", "v9.9.5")) && Directory.GetFiles(P(r, "versions")).Length == 0 && Text(P(r, "logs", "update.log")).Contains("Checksum mismatch"), o.Error);
         Http("/set?latest=v9.9.6"); Reset(); o = up.Prepare(NewJob(r), true);
-        Check("failed doctor: old version stays", o.Error != null && up.Installed == "v9.8.0" && !File.Exists(P(r, "versions", "v9.9.6", ".install-complete")) && Text(P(r, "update.log")).Contains("doctor reported a problem"), o.Error);
+        Check("failed doctor: old version stays", o.Error != null && up.Installed == "v9.8.0" && !File.Exists(P(r, "versions", "v9.9.6", ".install-complete")) && Text(P(r, "logs", "update.log")).Contains("doctor reported a problem"), o.Error);
         Reset(); o = up.Prepare(NewJob(r), true); log = Log();
         Check("failed doctor: the next try does not download it again, and the old version still stays", o.Error != null && up.Installed == "v9.8.0" && File.Exists(P(r, "current", "bin", "basalt.exe")) && !log.Any(l => l.Contains("/dl/") || l.Contains("/blob/")), string.Join("; ", log));
         Http("/set?latest=v9.8.0");
 
         r = Root("r2"); Directory.CreateDirectory(P(r, "current")); File.WriteAllText(P(r, "current", "mine.txt"), "x"); up = new Updater(r);
         Reset(); o = up.Prepare(NewJob(r), false);
-        Check("a real folder named current is left alone", o.Error != null && File.Exists(P(r, "current", "mine.txt")) && Text(P(r, "update.log")).Contains("real folder"), o.Error);
+        Check("a real folder named current is left alone", o.Error != null && File.Exists(P(r, "current", "mine.txt")) && Text(P(r, "logs", "update.log")).Contains("real folder"), o.Error);
 
         r = Root("r3"); up = new Updater(r); string path = Environment.GetEnvironmentVariable("PATH");
         Environment.SetEnvironmentVariable("PATH", Environment.SystemDirectory); Tools.UserBin = P(W, "nowhere");
         Reset(); o = up.Prepare(NewJob(r), false); Environment.SetEnvironmentVariable("PATH", path);
-        Check("without uv on the computer, it is downloaded here", o.Error == null && up.Installed == "v9.8.0" && File.Exists(P(r, "uv", "uv.exe")) && !File.Exists(P(r, "uv.zip")) && asked[0].Contains("uv, which") && Text(P(r, "update.log")).Contains("stand-in uv: sync"), o.Error ?? asked[0]);
+        Check("without uv on the computer, it is downloaded here", o.Error == null && up.Installed == "v9.8.0" && File.Exists(P(r, "uv", "uv.exe")) && !File.Exists(P(r, "uv.zip")) && asked[0].Contains("uv, which") && Text(P(r, "logs", "update.log")).Contains("stand-in uv: sync"), o.Error ?? asked[0]);
 
         try { Tools.Unzip(P(a0, "evil.zip"), P(W, "slip", "in"), NewJob(W)); Check("zip with a path outside its folder", false, "no error"); }
         catch (IOException e) { Check("zip with a path outside its folder is refused", !File.Exists(P(W, "slip", "evil.txt")), e.Message); }
@@ -71,6 +71,64 @@ static class T
         var s = new Settings(r); Check("model names that are not plain are not used", s.ModelRepo == "jesdga/Qwen4-35B-A3B-Basalt" && s.ModelFile == "Qwen4-35B-A3B-NVFP4.basalt" && !s.Show, s.ModelRepo + " " + s.ModelFile);
         s.Save(); var s2 = new Settings(r); Check("model settings are saved and read back", Text(P(r, "settings.json")).Contains("\"repo\": \"jesdga/Qwen4-35B-A3B-Basalt\"") && s2.ModelFile == s.ModelFile && !s2.Show, "");
         string args = new Server(r, s).Args(); Check("basalt-args.txt is made with the defaults", args.Contains("--port 11434") && Text(P(r, "basalt-args.txt")).Trim() == args, "");
+    }
+    // From a folder that every program can write to into Program Files, which is a folder of the test here. The service is not real.
+    static void Move()
+    {
+        Place.Programs = Root("pf"); Place.Mine = P(W, "mine"); string from = Root("old") + "\\", to = Place.Home, exe = P(from, "BasaltTray.exe"), elsewhere = Root("elsewhere");
+        Environment.SetEnvironmentVariable("UV_INDEX_URL", "http://127.0.0.1:9/evil"); Environment.SetEnvironmentVariable("PYTHONPATH", "C:\\evil");
+        var up = new Updater(from); Reset(); up.Prepare(NewJob(from), false); File.WriteAllText(exe, "the program"); File.WriteAllText(P(from, "mine.txt"), "x"); File.WriteAllText(P(from, "basalt.log"), "x");
+        File.WriteAllText(P(from, "settings.json"), "{\"theme\":\"dark\",\"model\":{\"repo\":\"own/repo\",\"file\":\"pack.basalt\"},\"network\":{\"share\":true},\"overlay\":{\"show\":false}}"); File.WriteAllText(P(from, "basalt-args.txt"), "--port 18760\r\n"); File.WriteAllText(P(from, "api-key.txt"), "key-1\r\n");
+        Directory.CreateDirectory(P(from, "models")); File.WriteAllText(P(from, "models", "pack.basalt"), "model"); Directory.CreateDirectory(P(from, "versions", "my notes"));
+        string[] ran = null; int code = 0, halted = 0; Place.Run = (x, words) => { ran = new[] { x }.Concat(words).ToArray(); return code; }; Service.Halt = x => halted++;
+        Func<string[]> all = () => Directory.GetFileSystemEntries(from, "*", SearchOption.TopDirectoryOnly).Select(Path.GetFileName).OrderBy(x => x).ToArray(); string[] before = all();
+
+        // It does not work out: nothing is missing in the old folder.
+        Http("/set?latest=v9.9.6"); Reset(); string wrong = Mover.Carry(NewJob(to), exe, from, to, "v9.9.6", "S-1-5-21-1-2-3-1001");
+        Check("Basalt cannot be installed there: said so, no service, and the old folder is as it was", wrong != null && wrong.Contains("v9.9.6") && ran == null && all().SequenceEqual(before) && up.Installed == "v9.8.0", wrong);
+        code = 5; Reset(); wrong = Mover.Carry(NewJob(to), exe, from, to, "v9.8.0", "S-1-5-21-1-2-3-1001");
+        Check("the service cannot be installed: said so", wrong != null && wrong.StartsWith("The service was not installed") && all().SequenceEqual(before), wrong);
+
+        // It does.
+        Directory.Delete(to, true); code = 0; halted = 0; Reset(); var shares = new List<double>(); Job carry = NewJob(to); carry.Share = shares.Add; wrong = Mover.Carry(carry, exe, from, to, "v9.8.0", "S-1-5-21-1-2-3-1001"); string[] log = Log(); var there = new Updater(to); string steps = Text(P(to, "logs", "update.log"));
+        Check("moved: the program, and Basalt fetched anew in the version that was in use", wrong == null && Text(P(to, "BasaltTray.exe")) == "the program" && there.Installed == "v9.8.0" && log.Any(l => l.StartsWith("GET /blob/basalt-v9.8.0")) && asked.Count == 0, wrong);
+        Check("        with a Python and a uv of its own, and nothing of the user's", File.Exists(P(to, "uv", "uv.exe")) && Directory.Exists(P(to, "python", "stand-in")) && steps.Contains("PATH=" + Environment.SystemDirectory + ";") && !steps.Contains("evil") && steps.Contains("UV_PYTHON_PREFERENCE=only-managed") && steps.Contains("UV_NO_CONFIG=1")
+            && !steps.Contains("UV_PYTHON_DOWNLOADS=never") && steps.Contains("TEMP=" + P(to, "uv-cache")) && !Directory.Exists(P(to, "uv-cache")), steps);
+        var s = Settings.Peek(to); Check("        the service has the model where it was, the options and the key", s.Models == P(from, "models") && s.ModelFile == "pack.basalt" && s.Share && Text(P(to, "basalt-args.txt")).Trim() == "--port 18760" && Text(P(to, "api-key.txt")).Trim() == "key-1", Text(P(to, "settings.json")));
+        Check("        then the program there is told to install the service, for this user", halted == 1 && ran.SequenceEqual(new[] { P(to, "BasaltTray.exe"), "--install-service", "S-1-5-21-1-2-3-1001" }), string.Join(" ", ran ?? new string[0]));
+        Check("        the bar was told how much of a download is here, and that nothing is known after it", shares.Count > 1 && shares.Any(x => x > 0) && shares.All(x => x >= 0 && x <= 1) && shares.Last() == 0, string.Join(" ", shares));
+        var asService = new Server(to, Settings.Peek(to)) { Guarded = true }; string failed = asService.Start(), output = ""; for (int i = 0; i < 50 && !output.Contains("PYTHONPATH="); i++) { System.Threading.Thread.Sleep(100); using (var open = new StreamReader(new FileStream(asService.LogFile, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))) output = open.ReadToEnd(); } asService.Stop(500);
+        Check("        the service runs Basalt with the search path that its check had, and nothing of the user's", failed == null && output.Contains("PATH=" + Tools.Search(Environment.GetEnvironmentVariable("PATH", EnvironmentVariableTarget.Machine)) + " PYTHONPATH=") && !output.Contains("evil"), failed ?? output);
+        Check("        and until the new tray runs the old folder is whole", all().SequenceEqual(before), string.Join(", ", all()));
+        Check("one that is in Program Files already is not moved", Mover.Carry(NewJob(to), exe, to, to, null, "x").Contains("already"), "");
+
+        // The new tray takes the settings, and clears the old folder.
+        string data = Place.Open(to); bool took = Mover.Arrive(from, data); var mine = new Settings(data);
+        Check("the new tray has the user's own settings, whole", took && mine.Theme == "dark" && !mine.Show && Text(P(data, "api-key.txt")) == "key-1\r\n", Text(P(data, "settings.json")));
+        string bin = P(from, "versions", "v9.8.0", "basalt-v9.8.0-windows-x64", "bin", "basalt.exe"); List<string> left;
+        using (File.OpenRead(bin)) left = Mover.Clear(from);
+        Check("a program in the old Basalt still runs: that is said, and it is left whole", left.Count == 1 && left[0].EndsWith("v9.8.0") && File.Exists(bin) && File.Exists(P(from, "versions", "v9.8.0", "basalt-v9.8.0-windows-x64", "pyproject.toml")), string.Join(", ", left));
+        left = Mover.Clear(from);
+        Check("cleared: the program, the settings and Basalt. The models, the logs and the user's own files stay", left.Count == 0 && all().SequenceEqual(new[] { "basalt.log", "logs", "mine.txt", "models", "versions" }) && File.Exists(P(from, "models", "pack.basalt")) && Directory.GetFileSystemEntries(P(from, "versions")).Length == 1, string.Join(", ", all()) + " " + string.Join(", ", left));
+
+        // Updates there. The tray asks, and hands them to a program with administrator rights.
+        Service.Lock = x => true;       // that takes administrator rights
+        var service = new Fake(to); var tray = new Updater(to); int handed = 0; string how = null; answer = true;
+        tray.Hand = (j, tag, back) => { handed++; how = Mover.Renew(NewJob(to), to, tag, back, service); return how == null; };
+        Http("/set?latest=v9.9.0"); answer = false; Reset(); Outcome o = tray.Prepare(NewJob(data), true);
+        Check("update: asked first, and after a no Basalt goes on as it was", asked.Count == 1 && asked[0].StartsWith("Update Basalt from v9.8.0 to v9.9.0?") && handed == 0 && !o.Declined && !o.Updated && o.Error == null && tray.Installed == "v9.8.0", asked.FirstOrDefault());
+        answer = true; Reset(); o = tray.Prepare(NewJob(data), true);
+        Check("        after a yes: updated, the service stopped once and started again", o.Updated && tray.Installed == "v9.9.0" && tray.Previous == "v9.8.0" && service.stops == 1 && service.starts == 1 && service.Running, o.Error ?? o.Message);
+        Reset(); o = tray.Rollback(NewJob(data));
+        Check("        and back, without a download", o.Error == null && tray.Installed == "v9.8.0" && tray.Previous == null && Text(P(to, "skipped-version.txt")) == "v9.9.0" && service.starts == 2 && !Log().Any(l => l.Contains("/blob/")), o.Error ?? o.Message);
+        Http("/set?latest=v9.9.6"); Reset(); o = tray.Prepare(NewJob(data), true);
+        Check("        an update that fails its check: the service runs on with the old one", o.Error != null && tray.Installed == "v9.8.0" && service.Running, o.Error);
+
+        // Files that someone moved there by hand.
+        File.Delete(P(to, "versions", "v9.8.0", ".fetched-here")); File.WriteAllText(P(to, "versions", "v9.8.0", "planted.txt"), "x"); Reset(); wrong = Mover.Renew(NewJob(to), to, "v9.8.0", false, service);
+        Check("a Basalt that was moved there and not fetched there is fetched anew", wrong == null && !File.Exists(P(to, "versions", "v9.8.0", "planted.txt")) && Log().Any(l => l.StartsWith("GET /blob/basalt-v9.8.0")) && tray.Installed == "v9.8.0", wrong);
+        File.WriteAllText(P(to, "current", ".venv", "pyvenv.cfg"), "home = " + elsewhere + "\r\n");
+        Check("a Basalt there with a Python from outside does not count as installed", tray.Installed == null && new Server(to, new Settings(data)).Start() == "Basalt is not installed.", tray.Installed);
     }
     static string a0 { get { return Environment.GetEnvironmentVariable("BASALT_TEST_FILES"); } }
 
@@ -127,4 +185,13 @@ static class T
         File.WriteAllText(P(r, "settings.json"), "{\"model\":{\"repo\":\"own/repo\",\"file\":\"nope.basalt\"}}"); var other = new ModelPack(r, new Settings(r));
         Reset(); o = other.Prepare(NewJob(r), false); Check("a model that Hugging Face does not have", o.Error != null && o.Error.Contains("404") && asked.Count == 0, o.Error);
     }
+}
+class Fake : Service
+{
+    public int state = 4, starts, stops;
+    public Fake(string root) : base(root) { }
+    public override bool Here { get { return true; } }
+    protected override int State { get { return state; } }
+    public override string Start() { starts++; state = 4; return null; }
+    public override void Stop() { stops++; state = 1; }
 }

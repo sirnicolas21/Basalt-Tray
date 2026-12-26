@@ -100,10 +100,10 @@ static class T
         Check("Windows says that the taskbar is new while Explorer still knows the bar: it is a bar again, where it was", Get<bool>(o, "docked") && o.Bounds == whole, "docked " + Get<bool>(o, "docked") + ", at " + o.Bounds);
 
         // ---- a fault in a window ----
-        int told = 0; Faults.Warn = t => told++; Faults.Catch(folder); File.Delete(folder + "tray-errors.log");
+        int told = 0; Faults.Warn = t => told++; Faults.Catch(folder); File.Delete(folder + "logs\\tray-errors.log");
         for (int i = 0; i < 3; i++) Dispatcher.CurrentDispatcher.BeginInvoke(new Action(() => { throw new InvalidOperationException("in WPF"); }));
         var forms = new System.Windows.Forms.Timer { Interval = 20 }; forms.Tick += (q, e) => { forms.Stop(); throw new InvalidOperationException("in Windows Forms"); }; forms.Start(); Pump(500);
-        string log = File.Exists(folder + "tray-errors.log") ? File.ReadAllText(folder + "tray-errors.log") : ""; Func<string, int> times = w => log.Split(w).Length - 1;
+        string log = File.Exists(folder + "logs\\tray-errors.log") ? File.ReadAllText(folder + "logs\\tray-errors.log") : ""; Func<string, int> times = w => log.Split(w).Length - 1;
         Check("a fault in a window does not end the program: each is logged once, and the user hears of it once", times("in WPF") == 1 && times("in Windows Forms") == 1 && told == 1, times("in WPF") + " " + times("in Windows Forms") + " " + told);
         o.Close(); Pump(300); Console.WriteLine(bad + " failed"); return bad;
     }

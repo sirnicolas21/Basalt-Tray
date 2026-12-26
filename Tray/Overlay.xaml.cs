@@ -437,7 +437,7 @@ sealed partial class Overlay : UserControl, INotifyPropertyChanged
             // A Basalt that keeps changing its mind, as another PC's may, does not fill the disk: the log starts anew.
             var file = new System.IO.FileInfo(server.OverlayLog);
             if (file.Exists && file.Length > 1024 * 1024) file.Delete();
-            System.IO.File.AppendAllText(server.OverlayLog, DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss ") + outcome + ", " + ms + " ms"
+            System.IO.File.AppendAllText(Place.Ready(server.OverlayLog), DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss ") + outcome + ", " + ms + " ms"
                 + Environment.NewLine + (detail == null ? "" : detail.Substring(0, Math.Min(1500, detail.Length)) + Environment.NewLine));
         }
         catch (Exception e) when (e is System.IO.IOException || e is UnauthorizedAccessException) { }

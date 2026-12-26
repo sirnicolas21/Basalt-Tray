@@ -14,7 +14,7 @@ using System.Threading;
 // In its place the Basalt of another PC can be followed: that one is only asked, and never started or stopped from here.
 class Server
 {
-    readonly string root;
+    readonly string root, data;     // data: where the settings and logs are. Not the Basalt folder for a tray under Program Files
     readonly Settings settings;
     readonly Service service;       // null: there is none to ask, as in the service itself
     volatile Settings.Remote far;   // the Basalt on another PC that is followed in place of this one's, or null
@@ -30,6 +30,9 @@ class Server
     string lastLine = "";
     int port = 11434;
 
+    // This is the service, which has every right on this PC.
+    public bool Guarded;
+
     public event Action<string> Exited;
 
     public Server(string root, Settings settings, Service service = null)
@@ -37,7 +40,9 @@ class Server
         this.root = root;
         this.settings = settings;
         this.service = service;
-        if (AsService) port = Port;     // it may run already
+        data = settings.Folder;
+        // It may run already, with the settings that it has.
+        if (AsService) port = PortIn(Apart ? ArgsIn(root) : Args());
     }
 
     // One at a time: the overlay asks from a thread of its own, and what it read before a stop must not stand after it.
@@ -96,20 +101,51 @@ class Server
     // The server's options, from basalt-args.txt. The file is made with the defaults when it is missing.
     public string Args()
     {
-        string file = Path.Combine(root, "basalt-args.txt");
+        string file = Path.Combine(data, "basalt-args.txt");
         if (!File.Exists(file)) File.WriteAllText(file, DefaultArgs + Environment.NewLine);
         return File.ReadAllText(file).Trim();
     }
 
     public void SaveArgs(string line)
     {
-        File.WriteAllText(Path.Combine(root, "basalt-args.txt"), line + Environment.NewLine);
+        File.WriteAllText(Path.Combine(data, "basalt-args.txt"), line + Environment.NewLine);
     }
 
     // The port that the options name. Basalt's own is 8080.
     public int Port
     {
-        get { int p; return int.TryParse(Options.Parse(Args()).Port, out p) ? p : 8080; }
+        get { return PortIn(Args()); }
+    }
+
+    static int PortIn(string args) { int p; return int.TryParse(Options.Parse(args).Port, out p) ? p : 8080; }
+    static string ArgsIn(string folder)
+    {
+        try { return File.ReadAllText(Path.Combine(folder, "basalt-args.txt")).Trim(); }
+        catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) { return ""; }
+    }
+
+    // ---- a service that has settings of its own ----
+
+    // Under Program Files the service has a copy of the settings that only an administrator can change. Whoever can change
+    // what it is started with could have it run any program.
+    bool Apart { get { return !string.Equals(root.TrimEnd('\\'), data.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase); } }
+
+    // What a service in this folder is started with.
+    static string Said(Settings s, string folder)
+    {
+        string file = Path.Combine(folder, "api-key.txt");
+        return string.Join("\n", Path.Combine(s.Models, s.ModelFile), ArgsIn(folder), s.Share && File.Exists(file) ? KeyIn(file) : "");
+    }
+
+    // Gives the service the settings as they are now, when it has others. Windows asks the user. Null when it has them, else what to tell.
+    public string Give()
+    {
+        if (!AsService || !Apart) return null;
+        string unfit = Service.Unfit(Args());
+        if (unfit != null) return Service.Refuse(unfit);
+        try { if (Said(Settings.Peek(root), root) == Said(settings, data)) return null; }
+        catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) { }     // not known is not the same
+        return service.Take(data) ? null : Lang.T("The service still has its old settings. Windows did not get the permission to change them.");
     }
 
     string Model { get { return Path.Combine(settings.Models, settings.ModelFile); } }
@@ -132,10 +168,11 @@ class Server
     // The key in a key file: its first line, as Basalt reads it.
     public static string KeyIn(string file) { return (File.ReadLines(file).FirstOrDefault() ?? "").Trim(); }
 
-    public string KeyFile { get { return Path.Combine(root, "api-key.txt"); } }
+    public string KeyFile { get { return Path.Combine(data, "api-key.txt"); } }
     public bool Shared { get { return settings.Share && File.Exists(KeyFile); } }
-    public string LogFile { get { return Path.Combine(root, "basalt.log"); } }
-    public string OverlayLog { get { return Path.Combine(root, "overlay.log"); } }
+    // The service writes its log beside the program.
+    public string LogFile { get { return Place.Log(AsService ? root : data, "basalt.log"); } }
+    public string OverlayLog { get { return Place.Log(data, "overlay.log"); } }
     // Where this PC's own Basalt answers. While it does not run: where it would, by its options.
     public string Here
     {
@@ -147,7 +184,14 @@ class Server
         }
     }
     // The key of this PC's own Basalt. While it runs, the one that it was started with: another may be in the file since.
-    public string HereKey { get { string k = started; return process != null && k != null ? k : Shared ? KeyIn(KeyFile) : ""; } }
+    public string HereKey
+    {
+        get
+        {
+            string k = started, file = AsService && Running ? Path.Combine(root, "api-key.txt") : KeyFile;      // the service's own copy
+            return process != null && k != null ? k : Shared && File.Exists(file) ? KeyIn(file) : "";
+        }
+    }
     string started;
     // The page and the key of the one that is followed, for the tray's menu.
     public string Url { get { Settings.Remote r = far; return (r != null ? r.Address : "http://127.0.0.1:" + port) + "/"; } }
@@ -155,13 +199,15 @@ class Server
     // This PC's own Basalt runs, started here or as the service.
     public bool Running { get { if (process != null) return true; See(); return serviceUp; } }
 
+    string Exe { get { return Path.Combine(root, "current", "bin", "basalt.exe"); } }
+    public bool Installed { get { return File.Exists(Exe) && Place.Sound(root); } }
+
     // Returns null when started, else what is wrong.
     public string Start()
     {
         if (Running) return null;
-        string home = Path.Combine(root, "current");
-        string exe = Path.Combine(Path.Combine(home, "bin"), "basalt.exe");
-        if (!File.Exists(exe)) return Lang.T("Basalt is not installed.");
+        string home = Path.Combine(root, "current"), exe = Exe;
+        if (!Installed) return Lang.T("Basalt is not installed.");
         if (!File.Exists(Model)) return Lang.T("The model {0} is not in {1}.", settings.ModelFile, settings.Models);
 
         port = Port;
@@ -169,7 +215,7 @@ class Server
             return Lang.T("Port {0} is in use. Quit Ollama, or close the other Basalt window.", port);
         if (AsService)
         {
-            string problem = service.Start();
+            string problem = Give() ?? service.Start();
             Refresh();
             watched = problem == null;
             return problem;
@@ -181,11 +227,12 @@ class Server
             RedirectStandardOutput = true, RedirectStandardError = true,
             StandardOutputEncoding = Encoding.UTF8, StandardErrorEncoding = Encoding.UTF8
         };
+        if (Guarded) Tools.Guard(info);
         info.EnvironmentVariables["PYTHONUNBUFFERED"] = "1";
 
         try
         {
-            log = new StreamWriter(new FileStream(LogFile, FileMode.Create, FileAccess.Write, FileShare.ReadWrite)) { AutoFlush = true };
+            log = new StreamWriter(new FileStream(Place.Ready(LogFile), FileMode.Create, FileAccess.Write, FileShare.ReadWrite)) { AutoFlush = true };
             lastLine = "";
             var p = new Process { StartInfo = info, EnableRaisingEvents = true };
             p.OutputDataReceived += (s, e) => Write(e.Data);

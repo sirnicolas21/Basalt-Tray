@@ -8,7 +8,7 @@ static class P {
             return fail ? 1 : 0; }
         if (a.Length > 0 && a[0] == "serve") {
             int port = 8080; for (int i = 0; i < a.Length - 1; i++) if (a[i] == "--port") port = int.Parse(a[i + 1]);
-            Console.WriteLine("[server] stand-in started with: " + string.Join(" ", a));
+            Console.WriteLine("[server] stand-in started with: " + string.Join(" ", a)); Console.WriteLine("PATH=" + Environment.GetEnvironmentVariable("PATH") + " PYTHONPATH=" + Environment.GetEnvironmentVariable("PYTHONPATH"));
             var l = new TcpListener(IPAddress.Loopback, port); l.Start();
             while (true) using (TcpClient c = l.AcceptTcpClient()) try {
                 var s = c.GetStream(); var b = new byte[4096]; s.Read(b, 0, b.Length);

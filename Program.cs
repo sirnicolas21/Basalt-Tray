@@ -17,6 +17,10 @@ static class Program
         // Started by Windows as the service, or by the tray to install or remove it: no tray, no window.
         if (args.Length > 0 && args[0] == "--service") { Environment.ExitCode = Service.Host(Folder()); return; }
         if (args.Length > 0 && (args[0] == "--install-service" || args[0] == "--remove-service")) { Environment.ExitCode = Service.Setup(args, Folder()); return; }
+        // Started by the tray with administrator rights, for what is under Program Files.
+        if (args.Length > 0 && args[0] == "--take-settings") { Environment.ExitCode = Service.Take(args, Folder()); return; }
+        if (args.Length > 0 && args[0] == "--move") { Environment.ExitCode = Mover.Move(args, Folder()); return; }
+        if (args.Length > 0 && args[0] == "--basalt") { Environment.ExitCode = Mover.Basalt(args, Folder()); return; }
         using var one = new Mutex(true, "BasaltTray.SingleInstance", out bool first);
         if (!first)
         {
@@ -25,8 +29,16 @@ static class Program
         }
         Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
         Application.EnableVisualStyles();
-        Faults.Catch(Folder());
-        Application.Run(new Tray(Folder()));
+        string data = Place.Open(Folder());
+        Place.Gather(data);
+        Faults.Catch(data);
+        // It was moved here a moment ago, from the folder that is named. Or that did not work, and it is back where it was.
+        string moved = args.Length == 2 && args[0] == "--moved-from" ? args[1] : null;
+        var tray = new Tray(Folder(), moved, args.Length == 2 && args[0] == "--not-moved");
+        Application.Run(tray);
+        // The tray has closed, with all that belongs to it. Another one may start from here on.
+        one.Dispose();
+        if (tray.Next != null) tray.Next();
     }
 
     // The Basalt folder is the one the program is in. A debug build runs from bin\,

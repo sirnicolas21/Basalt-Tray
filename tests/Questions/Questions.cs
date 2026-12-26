@@ -71,7 +71,7 @@ static class T
             Console.WriteLine(bad + " failed"); return bad;
         }
         Updater.Releases = B + "/gh/releases/"; Tools.UvRelease = B + "/uv/latest"; ModelPack.Host = B + "/hf/";
-        string log = Path.Combine(here, "update.log");
+        string log = Place.Log(here, "update.log");
         Func<string> logged = () => File.Exists(log) ? File.ReadAllText(log) : "";
         var tray = new Tray(here);
         Func<string> status = () => Get<Ui.Entry>(tray, "status").Text;

@@ -31,8 +31,8 @@ try:
         time.sleep(2); fine=p.poll() is None and up(); print("ok   " if ok and fine else "FAIL ",how,"the tray and Basalt go on"); subprocess.run(["taskkill","/PID",str(p.pid)],capture_output=True)
     try: code=p.wait(15)
     except subprocess.TimeoutExpired: code="still there"; print("      gone meanwhile:",[(n,kinds[h]) for h,n,v in wins if not u.IsWindow(h)]); p.kill()
-    took=round(time.time()-t,1); log=open(folder+r"\basalt.log",errors="replace").read(); hang=os.path.exists(app+r"\hang"); time.sleep(.3)
-    fault=open(folder+r"\tray-errors.log",errors="replace").read()[:300].replace("\n"," ") if os.path.exists(folder+r"\tray-errors.log") else ""       # a mistake on the way out
+    took=round(time.time()-t,1); log=open(folder+r"\logs\basalt.log",errors="replace").read(); hang=os.path.exists(app+r"\hang"); time.sleep(.3)
+    fault=open(folder+r"\logs\tray-errors.log",errors="replace").read()[:300].replace("\n"," ") if os.path.exists(folder+r"\logs\tray-errors.log") else ""       # a mistake on the way out
     good=code==0 and not up() and "left by itself" in open(folder+r"\tray.out").read() and ("did not stop in time" in log if hang else "[server] stopped" in log and os.path.exists(app+r"\saved"))
     if how=="session": good&=took<4.8
     good&=not fault

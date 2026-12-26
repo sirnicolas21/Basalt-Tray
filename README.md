@@ -9,7 +9,7 @@
 
 A Windows tray program that runs [Basalt](https://github.com/jesdga95/basalt), a local LLM server, and looks after it: it installs Basalt and its model when they are missing, keeps both up to date, starts and stops the server, and shows what the server is doing.
 
-BasaltTray is one file, `BasaltTray.exe`. The folder it is in is its *Basalt folder*: Basalt, the model and all settings are kept there. In Windows itself it changes three things, each only when you ask for it: its entry for starting with Windows, the firewall rule for network sharing, and the Windows service.
+BasaltTray is one file, `BasaltTray.exe`. The folder it is in is its *Basalt folder*: Basalt, the model and all settings are kept there. Only [in Program Files](#basalt-as-a-windows-service), where a Windows service belongs, the settings are in your user folder. In Windows itself it changes three things, each only when you ask for it: its entry for starting with Windows, the firewall rule for network sharing, and the Windows service.
 
 **[Download BasaltTray.exe](https://github.com/sirnicolas21/Basalt-Tray/releases)**, then see [First start in a new folder](#first-start-in-a-new-folder). It is not code-signed, so Windows SmartScreen may warn about it the first time.
 
@@ -18,7 +18,7 @@ BasaltTray is one file, `BasaltTray.exe`. The folder it is in is its *Basalt fol
 - **Installs Basalt** from its GitHub releases into `versions\`, after asking. It checks the download against the published SHA-256, and downloads [uv](https://github.com/astral-sh/uv) too when the PC has none.
 - **Updates Basalt** when it starts or when asked, and can go back to the previous version. Basalt keeps running while an update downloads. An update that fails its own check is not put to use, and a new version that does not start is left again by itself and skipped until a newer one is out.
 - **Downloads the model** from Hugging Face, after asking. An interrupted download goes on from where it stopped, and the file is checked against the published SHA-256.
-- **Runs the server** without a window, writes its output to `basalt.log`, and ends it when the tray exits. Or [as a Windows service](#basalt-as-a-windows-service), which starts with the PC and goes on when the tray exits.
+- **Runs the server** without a window, writes its output to `logs\basalt.log`, and ends it when the tray exits. Or [as a Windows service](#basalt-as-a-windows-service), which starts with the PC and goes on when the tray exits.
 - **Models window:** every file of every model that Basalt can run, in one list, with its size on Hugging Face and whether it is in the folder. Download, stop and continue, with speed and time left. Switch Basalt to another file, delete one, or list the files of any other Hugging Face repository.
 - **Servers window:** follow the Basalt of another PC in place of this one's. Every server on the list is shown live with its state, model and speed, the selected one also with its GPU memory, temperature and expert map. The tray menu and the overlay work on the one that is followed.
 - **Quick ask:** a shortcut opens a small window over any program and asks Basalt about the selected text, or anything else. It can have several bots, such as one that only translates, each with its own instructions, shortcut and [Hindsight](https://github.com/vectorize-io/hindsight) memory bank. With a [SearXNG](https://github.com/searxng/searxng) server the model can search the web for its answer.
@@ -42,7 +42,7 @@ The icon is Basalt's own, or BasaltTray's honeycomb until Basalt is installed, w
 | **Open web page** | Opens Basalt's own chat page in the browser. |
 | **Quick ask…** | Opens Quick ask with the first bot. The entry shows its shortcut. See below. |
 | **Copy API key** | Shown when network sharing is on. Other devices need the key. While another PC is followed, it copies the key that is kept for that server. |
-| **Show log** | Opens `basalt.log`, the server's output since its last start. |
+| **Show log** | Opens `logs\basalt.log`, the server's output since its last start. |
 | **Free GPU now** | Unloads the model. The server stays up and loads it again at the next request. |
 | **Pause (keep GPU free)** | Unloads the model and keeps it unloaded until the pause is lifted. |
 | **Overlay** | Where and how the overlay is shown. See below. |
@@ -100,9 +100,9 @@ The **Overlay** submenu of the tray menu sets it up:
 
 - **Add server…** takes an address such as `192.168.1.20`, `pc-name:11434` or `https://basalt.example.com`, a name, and the API key. Without a port it is 11434, and 443 for an `https` address. **Test** says whether Basalt answers there and whether it takes the key. On the other PC, sharing must be on in its settings, and its tray menu copies its key.
 - **Edit…** changes a server's name, address or key. The key in the box goes with the address in the box, so clear it when the new address is another PC's. **Remove** takes it off the list, after asking. When it was the one followed, the tray goes back to this PC's Basalt.
-- **Find on my network** looks for Basalt around this PC. For each of this PC's addresses that starts with `10.`, `172.16.` to `172.31.` or `192.168.`, it asks the 253 other addresses with the same first three numbers. That goes by the address alone and not by what Windows calls a private network, so the network of a VPN is asked too. It asks on port 11434, and on the port of this PC's own Basalt when that is another one. What answers is shown as *Found*, at most 24 of them, and is put on the list only when you add it. No key is sent for this.
+- **Find on my network** looks for Basalt around this PC. For each of this PC's addresses that starts with `10.`, `172.16.` to `172.31.` or `192.168.`, it asks the 253 other addresses with the same first three numbers. That goes by the address alone and not by what Windows calls a private network, so the network of a VPN is asked too. It asks on port 11434, and on the port of this PC's own Basalt when that is another one. What answers is shown as *Found*, at most 24 of them, and is put on the list only when you press **Add this one…** on its card. No key is sent for this.
 - While the window is open, every server is asked every second and a half, and one that does not answer every six seconds, or less often when many are silent: those wait for each other, and not the ones that answer for them. A card shows the state, the time an answer takes, the model, and the speed with its course. The right side has the selected server's speed, GPU memory, temperature and requests, and its expert map, which fills up while a model loads. The figures need the server's key. One that was only found shows them when it asks for no key.
-- **Follow this server**, or a double-click, turns the tray and the overlay to it. Following another PC stops the Basalt that the tray started here, after asking. Basalt as a Windows service goes on. Following **This PC** starts it again.
+- **Follow this server**, or a double-click, turns the tray and the overlay to it. Following another PC stops the Basalt that the tray started here, after asking. Basalt as a Windows service goes on. Following **This PC** starts it again. On a PC without Basalt the first server that you add is followed at once.
 - While another PC is followed, **Open web page**, **Free GPU now** and **Pause** in the menu work on that PC, and **Copy API key** copies its key. The entries for this PC's own Basalt (start and stop, the log, the service, updates) are left out, and Basalt does not have to be installed here. **Models…** and **Settings…** stay and are about this PC's own Basalt: a model that is chosen there is used when it starts the next time.
 - The status says what is wrong with the followed server: *No answer*, *Starting* while its Basalt starts, *It refuses this address* when Basalt there does not accept the name it was asked under, *Not a Basalt server*, or that the key is missing or not accepted.
 - A key is kept in `settings.json` in a form that only your Windows account on this PC can read back. It is sent only to a server that has answered as Basalt. Over plain `http` it travels unprotected, which is fine on your own network. Across the internet use `https` or a VPN.
@@ -178,20 +178,37 @@ English and Greek, light and dark. Both follow Windows unless one is chosen in t
 
 **Run Basalt as a Windows service** in the tray menu installs the service `BasaltServer`, after asking. Windows asks for administrator permission once. The same menu entry removes it again.
 
+A service has every right on the PC, so what it runs must not be a file that any program can change. That is why it is installed only when BasaltTray is in Program Files. Anywhere else the menu entry says so, and offers two ways:
+
+- **Move it now:** BasaltTray closes completely, as with Exit, and Basalt with it. After Windows' question it copies `BasaltTray.exe` and the settings to `C:\Program Files\BasaltTray`, downloads the same version of Basalt there, with a Python of its own, installs the service and starts again from there. Then it removes from the old folder what it moved, and the old copy of Basalt. The models, the logs and your own files stay. When something goes wrong or you say no, the old tray starts again and nothing is missing.
+- **I'll move it myself:** the steps, with the names of the files.
+
+In Program Files some things are different:
+
+- The tray keeps its settings and logs in `%LOCALAPPDATA%\BasaltTray`, as it cannot write beside itself there. The models are in the folder that is set.
+- The service has a copy of what it needs of the settings: the model, the options and the key. When you change one of these, Windows asks for permission before the service gets it.
+- Updating Basalt asks you first. For that, and for going back, Windows asks for permission.
+- The service does not take the options `--config`, `--vision-exe` and `--engine-bin`, which can name a program anywhere on the PC.
+- The service looks for CUDA and FFmpeg only in folders of the PC's search path (the system one, not your own) that are under Program Files and that only administrators can change. The CUDA toolkit's own installer puts it in such a place.
+
+About the service itself:
+
 - Basalt then starts with the PC, before anyone signs in, and keeps running when BasaltTray exits.
 - The tray's Start, Stop and Restart act on the service, and so do updates and changed settings. The account that installed the service may start and stop it without being asked for permission again.
-- The service is `BasaltTray.exe --service`: the same file, without a tray icon or a window. It reads `settings.json` and `basalt-args.txt` when it starts and does not change your settings. When `settings.json` cannot be read it does not start Basalt.
+- The service is `BasaltTray.exe --service`: the same file, without a tray icon or a window. It reads the `settings.json` and `basalt-args.txt` beside it when it starts and does not change them. When `settings.json` cannot be read it does not start Basalt.
 - When Basalt ends by itself, Windows starts the service again after a minute.
-- What installing and removing did, and why a start failed, is in `service.log`.
-- It runs under the Local System account. The Python that uv installs for Basalt is in the profile of the user who installed it, and an account with fewer rights cannot read it there. Keep that in mind before you also turn on network sharing.
-- The service runs what is in the Basalt folder, with the rights of the system. Whoever can change files in that folder can so run a program of their own with those rights. Install the service only when the folder is one that other accounts of the PC cannot write to. A new folder on a second drive usually lets every account write to it. The question before the install names who can.
-- The service does not see network drives that are mapped to a letter for your account. Keep the Basalt folder and the models folder on a disk of the PC.
+- What installing and removing did, and why a start failed, is in `logs\service.log` in the Basalt folder.
+- Installing it gives the whole Basalt folder the rights that Program Files has, also files that were moved there and had others. It is refused when a link in that folder leads out of it.
+- It runs under the Local System account. Keep that in mind before you also turn on network sharing.
+- The service does not see network drives that are mapped to a letter for your account. Keep the models folder on a disk of the PC.
+- A service that an older BasaltTray installed from another folder goes on. The tray shows the message about Program Files when it starts.
 
 ### First start in a new folder
 
 1. Download `BasaltTray.exe` from the [releases page](https://github.com/sirnicolas21/Basalt-Tray/releases), put it into an empty folder and start it. It needs the [.NET 11 Desktop Runtime](#requirements).
-2. The settings window opens. Pick the model and set the values, or press **Copy from another folder…** to take them from a folder where Basalt already runs. The model of that folder is then used where it is, not downloaded again, and its list of servers comes along when this folder has none. Before Basalt is installed, the list of models is the newest release's, from GitHub. For a model that is not in it, press OK, say no to the download, and name its repository in the models window.
-3. After OK it asks before it downloads Basalt, and before it downloads the model.
+2. It asks what it is for on this PC. **Follow another PC** needs nothing here: give the address and key of the PC where Basalt runs, or look for it with **Find on my network**, and the tray follows it. **Run Basalt here** goes on with the next step. **Not now** leaves it for the next start.
+3. The settings window opens. Pick the model and set the values, or press **Copy from another folder…** to take them from a folder where Basalt already runs. The model of that folder is then used where it is, not downloaded again, and its list of servers comes along when this folder has none. Before Basalt is installed, the list of models is the newest release's, from GitHub. For a model that is not in it, press OK, say no to the download, and name its repository in the models window.
+4. After OK it asks before it downloads Basalt, and before it downloads the model.
 
 ## Requirements
 
@@ -242,6 +259,8 @@ That runs all of them, in about five minutes. `python tests/run.py Core Models` 
 
 ## Files in the Basalt folder
 
+In Program Files, `settings.json`, `basalt-args.txt`, `api-key.txt` and the tray's own logs are in `%LOCALAPPDATA%\BasaltTray`. The first three have a copy for the service beside the program, and the logs of the service, the move and Basalt's updates are in `logs\` there.
+
 | File or folder | What it is |
 | --- | --- |
 | `settings.json` | The tray's own settings. Edits are picked up while it runs: language, theme, overlay, `updateOnStart` and the servers at once, the model and sharing when Basalt starts next. |
@@ -250,12 +269,13 @@ That runs all of them, in about five minutes. `python tests/run.py Core Models` 
 | `versions\<tag>\` | Each installed Basalt release. |
 | `current` | A link to the release in use. |
 | `models\` | The model files, unless another folder is set. Beside a file: a `.sha256` note of its download, and a `.part` file while a download is not complete. |
-| `uv\` | A copy of uv, only when the PC had none. |
-| `basalt.log` | The server's output since its last start. |
-| `update.log` | What the last install, update or download did. |
-| `overlay.log` | What the overlay got when it asked the server: one line each time that changes. Started anew when it is over 1 MB. |
-| `tray-errors.log` | Errors in the tray's own windows, when there were any. The tray keeps running after one, so that Basalt does too. |
-| `service.log` | Installing, removing and failed starts of the Windows service. |
+| `uv\` | A copy of uv, only when the PC had none, and always in Program Files. |
+| `python\` | Basalt's Python, only in Program Files. Elsewhere it is where uv keeps its Pythons. |
+| `logs\basalt.log` | The server's output since its last start. |
+| `logs\update.log` | What the last install, update or download did. |
+| `logs\overlay.log` | What the overlay got when it asked the server: one line each time that changes. Started anew when it is over 1 MB. |
+| `logs\tray-errors.log` | Errors in the tray's own windows, when there were any. The tray keeps running after one, so that Basalt does too. |
+| `logs\service.log` | Installing, removing and failed starts of the Windows service. |
 | `previous-version.txt`, `skipped-version.txt` | The version to go back to after an update, and the version that is skipped after going back. |
 | `settings.broken.json` | A `settings.json` that had a mistake in it, kept when the tray saved its own again. It is the file as you wrote it, so a key that you typed into it is readable there: delete the file once you have what you need from it. |
 
@@ -316,7 +336,7 @@ That runs all of them, in about five minutes. `python tests/run.py Core Models` 
 - `language`: `system` for the language Windows shows, `en` or `el`.
 - `theme`: `system` for Windows' own light or dark setting, `light` or `dark`.
 - `model.repo`, `model.file`: the model's repository on Hugging Face, as `owner/name`, and its file.
-- `model.folder`: empty means `models\` in the Basalt folder. Otherwise a folder with its whole path.
+- `model.folder`: empty means `models\` beside this file. Otherwise a folder with its whole path.
 - `network.share`: `true` starts the server for the whole network (`--host 0.0.0.0`) with the key in `api-key.txt`. `false` keeps it to this PC. The settings window makes the key; without `api-key.txt` the server stays on this PC.
 - `servers.list`: the Basalt servers on other PCs, each with a `name`, an `address` as `http://host:port`, and a `key`. The servers window writes the key, protected by Windows for your account. A key typed into the file by hand is taken, and the tray writes it back protected the next time it reads the file. A key that was protected for another Windows account or PC cannot be read here: it is left in the file as it is, and the server has no key until you give one with **Edit…**.
 - `servers.use`: the address of the one that the tray follows, as it is on the list. Empty means this PC's own Basalt. An address that is not on the list is not followed, and the tray says so. Naming another PC here by hand stops the Basalt that the tray started on this PC without the question that the servers window asks.
@@ -349,7 +369,8 @@ A value that is missing or makes no sense has its default, and a number outside 
 | `Forms/ServerDialog.xaml` | The dialog to add a server or change one. |
 | `Forms/HelpersPage.xaml` | Its second page: the servers for memory and web search. |
 | `Forms/AboutWindow.xaml` | The About window. |
-| `Forms/Question.xaml` | The window for a yes or no question. |
+| `Forms/Question.xaml` | The window for a question. |
+| `Forms/WorkWindow.xaml` | The progress of a move or an update that runs with administrator rights. |
 | `Ui/Shell.cs` | What the windows share: the application object, the theme, the icon. |
 | `Ui/Pane.cs` | The base of every window: where it opens, and how it closes. |
 | `Ui/Theme.xaml` | The styles, on top of WPF's Fluent theme. |
@@ -381,6 +402,8 @@ A value that is missing or makes no sense has its default, and a number outside 
 | `Models/Catalog.cs` | Basalt's own list of models, and what it recommends for each. |
 | `Setup/Updater.cs` | Installing Basalt, updating it, going back. |
 | `Setup/Download.cs` | Downloads that resume, checksums, GitHub release files. |
+| `Setup/Place.cs` | Which folder is for what, in Program Files and elsewhere, and asking for administrator rights. |
+| `Setup/Mover.cs` | The move to Program Files, and updates there. |
 | `Setup/Tools.cs` | Running programs without a window, uv, unzip. |
 | `Drawing/ExpertMap.cs` | The expert map: which experts glow, how much, and in what order it is drawn. |
 | `Drawing/Comb.cs` | The honeycomb: its cells and colours, and how it fills up. |

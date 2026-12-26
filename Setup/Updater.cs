@@ -21,6 +21,10 @@ class Updater
     const string Notes = "https://github.com/jesdga95/basalt/releases/tag/";
     readonly string root, versions;
 
+    // Under Program Files the tray cannot install anything itself. This starts a program that can: which version, and whether it is
+    // the one to go back to. False: Windows did not get the permission, or it went wrong. Null: the work is done here.
+    public Func<Job, string, bool, bool> Hand;
+
     public Updater(string root)
     {
         this.root = root.TrimEnd('\\', '/');
@@ -39,6 +43,9 @@ class Updater
     // The tag goes into a path, so nothing else is accepted.
     static bool IsTag(string t) { return t != null && Regex.IsMatch(t, @"^v?\d+(\.\d+)+[0-9A-Za-z.-]*$"); }
 
+    // A folder that has the name of a version.
+    public static bool IsVersion(string folder) { return IsTag(Path.GetFileName(folder)); }
+
     public string Previous { get { return Read(PreviousFile); } }
 
     // "current" is a link into versions\<tag>\...
@@ -47,8 +54,21 @@ class Updater
         get
         {
             Match m = Regex.Match(Native.FinalPath(Path.Combine(root, "current")) ?? "", @"[\\/]versions[\\/]([^\\/]+)", RegexOptions.RightToLeft);
-            return m.Success && IsTag(m.Groups[1].Value) ? m.Groups[1].Value : null;
+            return m.Success && IsTag(m.Groups[1].Value) && Place.Sound(root) ? m.Groups[1].Value : null;
         }
+    }
+
+    // Makes this version the one in use, and notes what it takes the place of. back: that one is skipped from then on.
+    public bool Put(Job job, string tag, bool back, Dictionary<string, object> release = null)
+    {
+        if (!IsTag(tag)) return false;
+        if (Hand != null) return Hand(job, tag, back) && Installed == tag;
+        string was = Installed;
+        if (!Install(job, tag, release) || Installed != tag) return false;
+        if (back && was != null && was != tag) File.WriteAllText(SkippedFile, was);
+        if (back) File.Delete(PreviousFile);
+        else if (was != null && was != tag) File.WriteAllText(PreviousFile, was);
+        return true;
     }
 
     static bool Newer(string a, string b) { return Number(a) > Number(b); }
@@ -67,6 +87,10 @@ class Updater
         return name.EndsWith(".zip") && name.Contains("win") && !name.Contains("darwin") && Regex.IsMatch(name, "x64|x86_64|amd64") && !Regex.IsMatch(name, "arm64|aarch64");
     }
 
+    // A version that was fetched into Program Files, and not moved there.
+    const string Mark = ".fetched-here";
+    static bool Made(string target) { return File.Exists(Path.Combine(target, Mark)); }
+
     string Marker(string tag) { return Path.Combine(versions, tag, ".install-complete"); }
 
     // Installs Basalt when it is missing. With update, also moves to a newer release.
@@ -79,10 +103,11 @@ class Updater
         string latest = Tag(release);
         if (latest == null) return new Outcome();           // offline: use what is there
         if (!Newer(latest, now) || latest == Read(SkippedFile)) return new Outcome();
+        // Windows' own question comes with it, and should not come out of nowhere.
+        if (Hand != null && !job.Confirm(Lang.T("Update Basalt from {0} to {1}?\n\nWindows asks for permission, because Basalt is in Program Files.", now, latest))) return new Outcome();
         job.Progress(Lang.T("Updating to {0}", latest));
-        if (!Install(job, latest, release) || Installed != latest)
-            return new Outcome { Error = Lang.T("Update to {0} failed, still on {1}. Details are in update.log.", latest, Installed ?? now) };
-        File.WriteAllText(PreviousFile, now);
+        if (!Put(job, latest, false, release))
+            return new Outcome { Error = Lang.T("Update to {0} failed, still on {1}. Details are in logs\\update.log.", latest, Installed ?? now) };
         return new Outcome { Updated = true, Message = Lang.T("Basalt was updated from {0} to {1}. Click to see what is new.", now, latest), Link = Notes + latest };
     }
 
@@ -99,8 +124,8 @@ class Updater
             if (!job.Confirm(Lang.T("Basalt is not installed in {0} yet.\n\nDownload Basalt {1} and install it here?", root, tag + size) + uv))
                 return new Outcome { Declined = true };
         }
-        if (!Install(job, tag, release) || Installed != tag)
-            return new Outcome { Error = Lang.T("Basalt {0} could not be installed. Details are in update.log.", tag) };
+        if (!Put(job, tag, false, release))
+            return new Outcome { Error = Lang.T("Basalt {0} could not be installed. Details are in logs\\update.log.", tag) };
         return new Outcome { Message = Lang.T("Basalt {0} is installed.", tag) };
     }
 
@@ -109,10 +134,8 @@ class Updater
     {
         string back = Previous, bad = Installed;
         if (back == null) return new Outcome { Error = Lang.T("There is no previous version to go back to.") };
-        if (!Install(job, back, null) || Installed != back)
-            return new Outcome { Error = Lang.T("Could not go back to {0}. Details are in update.log.", back) };
-        if (bad != null && bad != back) File.WriteAllText(SkippedFile, bad);
-        File.Delete(PreviousFile);
+        if (!Put(job, back, true))
+            return new Outcome { Error = Lang.T("Could not go back to {0}. Details are in logs\\update.log.", back) };
         return new Outcome { Message = Lang.T("Back on {0}. {1} will be skipped.", back, bad) };
     }
 
@@ -152,6 +175,14 @@ class Updater
             Action stop = () => { if (!stopped) job.StopServer(); stopped = true; };
             string target = Path.Combine(versions, tag), marker = Marker(tag), unpacked = Path.Combine(target, ".unpacked");
             bool complete = File.Exists(marker);
+            string kept = Place.Kept(root) ? root : null;
+            // Files that someone moved here have an unknown past, and a Python from outside. They are fetched anew.
+            if (kept != null && Directory.Exists(target) && !Made(target))
+            {
+                stop();
+                if (Native.IsLink(target)) Directory.Delete(target); else Directory.Delete(target, true);
+                complete = false;
+            }
             // A version that was unpacked but did not pass its check is not downloaded again for the next try.
             if (!complete && !File.Exists(unpacked))
             {
@@ -164,6 +195,7 @@ class Updater
                 job.Log("Checksum OK.");
                 job.Progress(Lang.T("Unpacking Basalt {0}", tag));
                 Tools.Unzip(zip, target, job);
+                if (kept != null) File.WriteAllText(Path.Combine(target, Mark), "");
                 File.WriteAllText(unpacked, "");
                 File.Delete(zip);
             }
@@ -176,13 +208,18 @@ class Updater
                 job.Progress(Lang.T("Installing Basalt {0}", tag));
                 string uv = Tools.Uv(root, job);
                 job.Progress(Lang.T("Installing Basalt {0}", tag));
-                if (!Tools.Run(job, uv, "sync", app, 20)) throw new IOException(Lang.T("uv sync failed. The active version was not changed."));
+                if (!Tools.Run(job, uv, "sync", app, 20, kept)) throw new IOException(Lang.T("uv sync failed. The active version was not changed."));
                 // Basalt ran until here: the download and the Python part are the long steps, and need nothing of it.
                 stop();
                 job.Progress(Lang.T("Checking Basalt {0}", tag));
-                if (!Tools.Run(job, Path.Combine(app, "bin", "basalt.exe"), "doctor", app, 5))
+                if (!Tools.Run(job, Path.Combine(app, "bin", "basalt.exe"), "doctor", app, 5, kept))
                     throw new IOException(Lang.T("doctor reported a problem. The active version was not changed."));
                 File.WriteAllText(marker, "");
+            }
+            if (kept != null)
+            {
+                try { if (Directory.Exists(Tools.Cache(root))) Directory.Delete(Tools.Cache(root), true); }
+                catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) { job.Log(e.Message); }      // only space
             }
             stop();
             string current = Path.Combine(root, "current"), before = null;

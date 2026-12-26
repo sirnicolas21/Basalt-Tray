@@ -15,11 +15,15 @@ sealed partial class Question : Ui.Pane
     readonly bool quiet;
     readonly string words;
 
-    public bool Yes;
+    public bool Yes, Other;         // Other: the third button
 
-    public Question(string question, bool quiet)
+    // The words on the buttons, where Yes and No do not say enough. third: one more button.
+    public Question(string question, bool quiet, string agree = null, string refuse = null, string third = null)
     {
         InitializeComponent();
+        if (agree != null) yes.Content = agree;
+        if (refuse != null) no.Content = refuse;
+        if (third != null) { this.third.Content = third; this.third.Visibility = Visibility.Visible; }
         this.quiet = quiet;
         ShowActivated = !quiet;
         mark.Source = Shell.Picture;
@@ -39,6 +43,7 @@ sealed partial class Question : Ui.Pane
 
     void Agree(object sender, RoutedEventArgs e) { Answer(true); }
     void Refuse(object sender, RoutedEventArgs e) { Answer(false); }
+    void Choose(object sender, RoutedEventArgs e) { Other = true; Answer(false); }
 
     protected override void OnContentRendered(EventArgs e)
     {
