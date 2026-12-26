@@ -37,10 +37,12 @@ static class Place
     // For who writes to it: its folder is there from now on.
     public static string Ready(string log) { Directory.CreateDirectory(Path.GetDirectoryName(log)); return log; }
 
+    public static readonly string[] Logs = { "basalt.log", "update.log", "overlay.log", "service.log", "tray-errors.log" };
+
     // The logs that an older BasaltTray wrote beside its settings go to the others.
     public static void Gather(string root)
     {
-        foreach (string name in new[] { "basalt.log", "update.log", "overlay.log", "service.log", "tray-errors.log" })
+        foreach (string name in Logs)
         {
             string old = Path.Combine(root, name), log = Log(root, name);
             try { if (File.Exists(old) && !File.Exists(log)) File.Move(old, Ready(log)); }

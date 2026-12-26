@@ -19,7 +19,7 @@ static class T
         W = a[0]; B = a[1];
         Tools.UvRelease = B + "/uv/latest"; ModelPack.Host = B + "/hf/";
         Updater.Releases = a[2] == "offline" ? "http://127.0.0.1:9/" : B + "/gh/releases/";
-        if (a[2] == "offline") Offline(); else if (a[2] == "model") Model(); else if (a[2] == "move") Move(); else Basalt();
+        if (a[2] == "offline") Offline(); else if (a[2] == "model") Model(); else if (a[2] == "move") Move(); else if (a[2] == "leave") Leave(); else Basalt();
         Console.WriteLine(bad + " failed"); return bad;
     }
 
@@ -129,6 +129,38 @@ static class T
         Check("a Basalt that was moved there and not fetched there is fetched anew", wrong == null && !File.Exists(P(to, "versions", "v9.8.0", "planted.txt")) && Log().Any(l => l.StartsWith("GET /blob/basalt-v9.8.0")) && tray.Installed == "v9.8.0", wrong);
         File.WriteAllText(P(to, "current", ".venv", "pyvenv.cfg"), "home = " + elsewhere + "\r\n");
         Check("a Basalt there with a Python from outside does not count as installed", tray.Installed == null && new Server(to, new Settings(data)).Start() == "Basalt is not installed.", tray.Installed);
+    }
+    // Out of Program Files, which is a folder of the test here, to a folder of the user's own, and from there to another one.
+    static void Leave()
+    {
+        Place.Programs = Root("pf"); Place.Mine = Root("mine"); string root = Place.Home, data = Place.Mine + "\\", exe = P(root, "BasaltTray.exe"), to = Root("back"), third = Root("third"); Directory.CreateDirectory(root);
+        var up = new Updater(root); Reset(); up.Prepare(NewJob(root), false); File.WriteAllText(exe, "the program"); File.WriteAllText(P(root, "mine.txt"), "x"); File.WriteAllText(P(root, "skipped-version.txt"), "v9.9.9"); File.WriteAllText(P(root, "previous-version.txt"), "v9.7.0"); Directory.CreateDirectory(P(root, "models")); File.WriteAllText(P(root, "models", "pack.basalt"), "model");
+        File.WriteAllText(P(root, "settings.json"), "{}"); File.WriteAllText(P(root, "basalt-args.txt"), "--port 1"); File.WriteAllText(P(data, "settings.json"), "{\"theme\":\"dark\"}"); File.WriteAllText(P(data, "basalt-args.txt"), "--port 18760\r\n"); File.WriteAllText(P(data, "api-key.txt"), "key-1\r\n");
+        foreach (string f in new[] { P(root, "logs", "service.log"), P(data, "logs", "overlay.log") }) File.WriteAllText(Place.Ready(f), "x");
+        Func<string, string[]> all = f => Directory.GetFileSystemEntries(f).Select(Path.GetFileName).OrderBy(x => x).ToArray(); string[] before = all(root);
+        Check("where it cannot go: a whole drive, Program Files, its own folders, and one that cannot be written to", Mover.Unfit(root, "D:\\").Contains("whole drive") && Mover.Unfit(root, Place.Programs + "\\x").Contains("already") && Mover.Unfit(to, root).Contains("tray menu") && Mover.Unfit(to, P(to, "x")).Contains(to) && Mover.Unfit(root, P(Place.Mine, "x")).Contains("outside") && Mover.Unfit(root, Environment.SystemDirectory) != null && Mover.Unfit(root, to) == null && all(to).Length == 0, Mover.Unfit(root, Environment.SystemDirectory));
+
+        File.WriteAllText(P(to, "settings.json"), "{\"theme\":\"light\"}"); var was = new Dictionary<string, byte[]>();
+        Reset(); string wrong = Mover.Bring(NewJob(to), exe, root, data, to, "v9.9.6", was);
+        Check("Basalt does not work in the new folder: said so, and no program is there", wrong != null && wrong.Contains("v9.9.6") && was.Count == 0 && !File.Exists(P(to, "BasaltTray.exe")) && Text(P(to, "settings.json")).Contains("light"), wrong);
+        var shares = new List<double>(); Job job = NewJob(to); job.Share = shares.Add; Reset(); wrong = Mover.Bring(job, exe, root, data, to, "v9.8.0", was); var there = new Updater(to);
+        Check("moved: the same Basalt, without a download, and checked there", wrong == null && there.Installed == "v9.8.0" && !Log().Any(l => l.Contains("/blob/basalt")) && Text(P(to, "logs", "update.log")).Contains("doctor: all checks passed") && shares.Any(x => x > 0) && shares.Last() == 0, wrong ?? string.Join(", ", Log()));
+        Check("        with a Python part of its own, and no mark of Program Files", Directory.Exists(P(to, "current", ".venv")) && Text(P(to, "current", ".venv", "pyvenv.cfg")) != Text(P(root, "current", ".venv", "pyvenv.cfg")) && !File.Exists(P(to, "versions", "v9.8.0", ".fetched-here")), Text(P(to, "current", ".venv", "pyvenv.cfg")));
+        Check("        the program and the user's own settings, not the service's", Text(P(to, "BasaltTray.exe")) == "the program" && Text(P(to, "settings.json")).Contains("dark") && Text(P(to, "basalt-args.txt")).Contains("18760") && Text(P(to, "api-key.txt")) == "key-1\r\n" && Text(P(to, "skipped-version.txt")) == "v9.9.9" && there.Previous == null, "");
+        Check("        and the old folder is whole", all(root).SequenceEqual(before) && up.Installed == "v9.8.0", string.Join(", ", all(root)));
+        Mover.Undo(was); Check("a no to Windows: the new folder has its own settings again, and no program", Text(P(to, "settings.json")).Contains("light") && !File.Exists(P(to, "BasaltTray.exe")) && !File.Exists(P(to, "api-key.txt")), string.Join(", ", all(to)));
+        was.Clear(); Reset(); wrong = Mover.Bring(NewJob(to), exe, root, data, to, "v9.8.0", was); Check("        the next try uses the Basalt that is there", wrong == null && there.Installed == "v9.8.0" && File.Exists(P(to, "BasaltTray.exe")), wrong);
+
+        // With administrator rights.
+        wrong = Mover.Empty(NewJob(to), root, () => 5); Check("the service cannot be removed: said so, and nothing is deleted", wrong != null && wrong.StartsWith("The service was not removed") && all(root).SequenceEqual(before), wrong);
+        wrong = Mover.Empty(NewJob(to), root, () => 0);
+        Check("cleared: only what is not BasaltTray's stays, and the program under another name until the PC restarts", wrong == null && all(root).SequenceEqual(new[] { "BasaltTray.removed.exe", "mine.txt", "models" }) && Mover.Rest(root).OrderBy(x => x).SequenceEqual(new[] { "mine.txt", "models" }), string.Join(", ", all(root)));
+        Check("        and what was moved is whole", there.Installed == "v9.8.0" && File.Exists(P(to, "current", "bin", "basalt.exe")) && Mover.Settled(root, to), "");
+
+        // On to a third folder.
+        was.Clear(); Reset(); wrong = Mover.Bring(NewJob(third), P(to, "BasaltTray.exe"), to, to, third, "v9.8.0", was); bool ready = Mover.Settled(to, third), self = Mover.Settled(third, third); List<string> left = Mover.Clear(to);
+        Check("from one folder to another: the same, and the old one is cleared but for its logs", wrong == null && ready && !self && left.Count == 0 && new Updater(third).Installed == "v9.8.0" && all(to).SequenceEqual(new[] { "logs" }) && !Log().Any(l => l.Contains("/blob/basalt")), wrong ?? string.Join(", ", all(to)));
+        File.WriteAllText(P(to, "settings.json"), "other"); Check("        and one whose settings were not taken along is not cleared", !Mover.Settled(to, third), "");
     }
     static string a0 { get { return Environment.GetEnvironmentVariable("BASALT_TEST_FILES"); } }
 

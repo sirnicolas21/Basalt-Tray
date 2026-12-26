@@ -214,6 +214,10 @@ static class Native
         return n > 0 && n < 1024 ? b.ToString() : null;
     }
 
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern bool MoveFileExW(string from, string to, int how);
+    // Windows deletes this file or empty folder when the PC starts the next time. It takes administrator rights.
+    public static void DeleteAtRestart(string path) { MoveFileExW(path, null, 4); }
+
     // A folder that only leads to another one.
     public static bool IsLink(string folder) { return Directory.Exists(folder) && (File.GetAttributes(folder) & FileAttributes.ReparsePoint) != 0; }
 

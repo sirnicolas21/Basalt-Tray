@@ -27,11 +27,11 @@ static class Gui
         if (Environment.GetEnvironmentVariable("LANGUAGE") != null) Lang.Use(Environment.GetEnvironmentVariable("LANGUAGE"));
         Application.SetHighDpiMode(HighDpiMode.PerMonitorV2); Application.EnableVisualStyles(); Application.SetUnhandledExceptionMode(UnhandledExceptionMode.ThrowException);
         var main = System.Threading.Thread.CurrentThread;
-        if (a[0] == "look" || a[0] == "move" || a[0] == "menu" || a[0] == "overlay" || a[0] == "away" || a[0] == "arrive" || a[0] == "remote") new System.Threading.Thread(() => { System.Threading.Thread.Sleep(a[0] == "away" ? 50000 : 20000);
+        if (a[0] == "look" || a[0] == "move" || a[0] == "menu" || a[0] == "overlay" || a[0] == "away" || a[0] == "arrive" || a[0] == "remote" || a[0] == "leave") new System.Threading.Thread(() => { System.Threading.Thread.Sleep(a[0] == "away" || a[0] == "leave" ? 50000 : 20000);
             Console.WriteLine("STUCK");
             Environment.Exit(3); }) { IsBackground = true }.Start();
         if (a[0] == "look") return Look(a[1]); if (a[0] == "move") return Move(a[1]); if (a[0] == "menu") return Menu(a[1]); if (a[0] == "overlay") return Bar(a[1]);
-        if (a[0] == "remote") return Remote(a[1], a[2]); if (a[0] == "away") return Away(a[2]); if (a[0] == "arrive") return Arrive(a[2]);
+        if (a[0] == "remote") return Remote(a[1], a[2]); if (a[0] == "away") return Away(a[2]); if (a[0] == "leave") return Leave(a[2]); if (a[0] == "arrive") return Arrive(a[2]);
         B = a[1]; Updater.Releases = B + "/gh/releases/"; Tools.UvRelease = B + "/uv/latest"; ModelPack.Host = B + "/hf/";
         string mode = a[0], from = a.Length > 3 ? a[3] : null; here = a[2].TrimEnd('\\') + "\\";
         bool hadSettings = File.Exists(Path.Combine(here, "settings.json"));
@@ -211,6 +211,46 @@ static class Gui
         late.Stop(); var cancel = new Timer { Interval = 500 }; cancel.Tick += (s, e) => { var w = Shell.Open<WorkWindow>().FirstOrDefault(); if (w != null) w.Close(); }; cancel.Start();
         code = WorkWindow.Do("Moving BasaltTray", Path.Combine(folder, "work.log"), j => { while (true) { j.Check(); System.Threading.Thread.Sleep(50); } }); cancel.Stop(); Check("        and is closed by the user: the work stops", code == Mover.Cancelled, code);
         Console.WriteLine(bad + " failed"); return bad;
+    }
+
+    // "Move installation" in the settings window of a tray in Program Files.
+    static int Leave(string folder)
+    {
+        Place.Programs = Path.Combine(folder, "pf"); Place.Mine = Path.Combine(folder, "mine"); here = Place.Home; string self = Environment.ProcessPath, home = Path.Combine(folder, "home"), other = Path.Combine(folder, "other"), models = Path.Combine(home, "models");
+        foreach (string d in new[] { here, Place.Mine, models, other }) Directory.CreateDirectory(d); File.WriteAllText(Path.Combine(models, "Qwen4-35B-A3B-NVFP4.basalt"), "x"); File.WriteAllText(Path.Combine(other, "settings.json"), "{\"theme\":\"light\"}"); File.WriteAllText(Path.Combine(here, "mine.txt"), "x");
+        File.WriteAllText(Path.Combine(Place.Mine, "settings.json"), "{\"updateOnStart\":false,\"language\":\"en\",\"theme\":\"dark\",\"overlay\":{\"show\":false},\"model\":{\"folder\":\"" + models.Replace("\\", "\\\\") + "\"}}"); File.WriteAllText(Path.Combine(Place.Mine, "basalt-args.txt"), "--port 18769");
+        Updater.Releases = "http://127.0.0.1:9/"; bool refused = false;      // without a Basalt here, the tray looks for one to download
+        var tray = new Tray(here); var raised = new List<string[]>(); var started = new List<string>(); int phase = 0, picked = 0; var clock = Stopwatch.StartNew(); Func<int, int> outcome = null;
+        Place.Begin = (exe, words) => { raised.Add(new[] { exe }.Concat(words).ToArray()); return outcome; }; Place.Start = (exe, words) => started.Add(exe + " " + string.Join(" ", words));
+        typeof(Tray).GetField("Pick", F).SetValue(tray, (Func<System.Windows.Window, string>)(w => { picked++; return other; }));
+        Func<Question, string, System.Windows.Controls.Button> button = (q, n) => (System.Windows.Controls.Button)q.FindName(n); var t = new Timer { Interval = 200 };
+        t.Tick += (s, e) =>
+        {
+            if (clock.Elapsed.TotalSeconds > 40) { t.Stop(); Check("finished in time", false, "phase " + phase); Environment.Exit(4); }
+            var q = Shell.Open<Question>().FirstOrDefault(x => x.IsVisible); var w = Get<SettingsWindow>(tray, "window");
+            if (phase == 0 && w == null) { Call(tray, "ShowSettings", false); return; }
+            if (phase == 0 && w.IsVisible)
+            {
+                phase = 1; Pump(300); var move = Get<System.Windows.Controls.Button>(w, "move"); var port = Get<System.Windows.Controls.TextBox>(w, "port"); var said = Get<System.Windows.Controls.TextBlock>(w, "trouble"); string tight = Wpf.Tight(w);
+                Check("the settings window says where BasaltTray is, with room for it", move.IsVisible && Get<System.Windows.Controls.TextBlock>(w, "here").Text.Replace("\u200B", "") == here.TrimEnd('\\') && tight == "", tight); Wpf.Save(w, Path.Combine(folder, "settings.png"));
+                Wpf.Click(move); refused = Get<bool>(tray, "busy") && said.Text.StartsWith("Basalt is downloading or installing"); Get<Ui.Entry>(tray, "startStop").Perform(); for (int i = 0; i < 80 && Get<bool>(tray, "busy"); i++) Pump(100); Check("        while the tray is at work on Basalt: not now", refused && !Get<bool>(tray, "busy"), said.Text);
+                port.Text = "18768"; Wpf.Click(move); Check("        changes that were not saved: no move before that", said.Text.StartsWith("Save your changes") && !Shell.Open<Question>().Any(), said.Text); port.Text = "18769"; t.Start(); Wpf.Click(move); return;
+            }
+            if (phase == 1 && q != null)
+            {
+                Check("it asks, and suggests the folder that the models are in", q.Words.StartsWith("Move BasaltTray to " + home + "?") && q.Words.Contains("The models stay where they are.") && q.Words.Contains("permission to clear " + here.TrimEnd('\\')) && !q.Words.Contains("replaced") && picked == 0, q.Words);
+                Wpf.Save(q, Path.Combine(folder, "question.png")); phase = 2; Wpf.Click(button(q, "third")); return;
+            }
+            if (phase == 2 && q != null) { Check("        another folder is asked about anew, with a word on the settings that are there", picked == 1 && q.Words.StartsWith("Move BasaltTray to " + other + "?") && q.Words.Contains("settings that are in " + other + " now are replaced") && (string)button(q, "yes").Content == "Move it now", q.Words); phase = 3; Wpf.Click(button(q, "yes")); }
+        };
+        t.Start(); Application.Run(tray); t.Stop();
+        Check("a yes: the tray closes first, as with Exit, and nothing was moved yet", phase == 3 && !Get<NotifyIcon>(tray, "icon").Visible && tray.Next != null && raised.Count == 0 && !File.Exists(Path.Combine(other, "BasaltTray.exe")), phase); if (tray.Next == null) return 1;
+        tray.Next(); Check("a no to Windows: the old tray starts again, and both folders are as they were", raised.Count == 1 && raised[0].SequenceEqual(new[] { self, "--leave", "en", "dark" }) && started.SequenceEqual(new[] { self + " --not-moved " + here }) && !File.Exists(Path.Combine(other, "BasaltTray.exe")) && File.ReadAllText(Path.Combine(other, "settings.json")).Contains("light") && File.Exists(Path.Combine(Place.Mine, "settings.json")), string.Join(" | ", raised.SelectMany(x => x).Concat(started)));
+        started.Clear(); outcome = ms => 0; tray.Next(); var moved = Settings.Peek(other);
+        Check("done: the program is in the new folder and starts there, with the settings and the models where they were", started.SequenceEqual(new[] { Path.Combine(other, "BasaltTray.exe") + " --moved-from " + here }) && File.Exists(Path.Combine(other, "BasaltTray.exe")) && moved.Theme == "dark" && moved.Models == models && File.ReadAllText(Path.Combine(other, "basalt-args.txt")).Contains("18769"), string.Join(" | ", started));
+        Check("        and the user's folder for a tray in Program Files is gone", !Directory.Exists(Place.Mine), "");
+        var after = new Tray(other + "\\", here); Pump(1500); Check("the new tray asks nothing, and is the owner of its settings", !Shell.Open<Question>().Any() && Get<object>(after, "window") == null && Get<Settings>(after, "settings").Folder == other + "\\" && !Directory.Exists(Place.Mine) && File.Exists(Path.Combine(here, "mine.txt")), Get<Ui.Entry>(after, "status").Text);
+        Call(after, "Quit"); Console.WriteLine(bad + " failed"); return bad;
     }
 
     // The tray that starts in Program Files after the move.

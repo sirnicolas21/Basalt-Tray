@@ -20,6 +20,7 @@ static class Program
         // Started by the tray with administrator rights, for what is under Program Files.
         if (args.Length > 0 && args[0] == "--take-settings") { Environment.ExitCode = Service.Take(args, Folder()); return; }
         if (args.Length > 0 && args[0] == "--move") { Environment.ExitCode = Mover.Move(args, Folder()); return; }
+        if (args.Length > 0 && args[0] == "--leave") { Environment.ExitCode = Mover.Vacate(args, Folder()); return; }
         if (args.Length > 0 && args[0] == "--basalt") { Environment.ExitCode = Mover.Basalt(args, Folder()); return; }
         using var one = new Mutex(true, "BasaltTray.SingleInstance", out bool first);
         if (!first)

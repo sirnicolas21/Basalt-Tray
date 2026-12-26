@@ -183,6 +183,8 @@ A service has every right on the PC, so what it runs must not be a file that any
 - **Move it now:** BasaltTray closes completely, as with Exit, and Basalt with it. After Windows' question it copies `BasaltTray.exe` and the settings to `C:\Program Files\BasaltTray`, downloads the same version of Basalt there, with a Python of its own, installs the service and starts again from there. Then it removes from the old folder what it moved, and the old copy of Basalt. The models, the logs and your own files stay. When something goes wrong or you say no, the old tray starts again and nothing is missing.
 - **I'll move it myself:** the steps, with the names of the files.
 
+To leave Program Files again, use [**Move installation…**](#moving-to-another-folder) in the settings window. It removes the service too.
+
 In Program Files some things are different:
 
 - The tray keeps its settings and logs in `%LOCALAPPDATA%\BasaltTray`, as it cannot write beside itself there. The models are in the folder that is set.
@@ -202,6 +204,16 @@ About the service itself:
 - It runs under the Local System account. Keep that in mind before you also turn on network sharing.
 - The service does not see network drives that are mapped to a letter for your account. Keep the models folder on a disk of the PC.
 - A service that an older BasaltTray installed from another folder goes on. The tray shows the message about Program Files when it starts.
+
+### Moving to another folder
+
+**Move installation…** in the settings window takes BasaltTray, its settings and Basalt to a folder that you pick. From Program Files it suggests the folder that your `models` folder is in.
+
+- BasaltTray closes completely, as with Exit. It copies Basalt to the new folder and checks it there, copies `BasaltTray.exe` and the settings, starts from there and clears the old folder. Only Basalt's Python part is made anew, which can need the internet.
+- The models stay where they are, and are used from there. The logs and your own files in the old folder stay too, and going back to the previous version of Basalt is not possible after the move.
+- From Program Files it also removes the Windows service, the folder there and the settings and logs in `%LOCALAPPDATA%\BasaltTray`. Windows asks for permission. `BasaltTray.removed.exe` can stay there until the PC restarts: Windows deletes it then.
+- When something goes wrong or you say no, the old tray starts again and nothing is missing.
+- To move into Program Files, turn on **Run Basalt as a Windows service** in the tray menu.
 
 ### First start in a new folder
 
@@ -403,7 +415,7 @@ A value that is missing or makes no sense has its default, and a number outside 
 | `Setup/Updater.cs` | Installing Basalt, updating it, going back. |
 | `Setup/Download.cs` | Downloads that resume, checksums, GitHub release files. |
 | `Setup/Place.cs` | Which folder is for what, in Program Files and elsewhere, and asking for administrator rights. |
-| `Setup/Mover.cs` | The move to Program Files, and updates there. |
+| `Setup/Mover.cs` | The move to Program Files or to any other folder, and updates in Program Files. |
 | `Setup/Tools.cs` | Running programs without a window, uv, unzip. |
 | `Drawing/ExpertMap.cs` | The expert map: which experts glow, how much, and in what order it is drawn. |
 | `Drawing/Comb.cs` | The honeycomb: its cells and colours, and how it fills up. |

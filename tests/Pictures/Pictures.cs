@@ -134,7 +134,7 @@ static class P
         if (!(a.Length > 4 && a[4] == "menu"))
         {
         var ds = Settings.Peek(demo); var dserver = new Server(demo, ds);
-        var sw = new SettingsWindow(demo, ds, dserver, false, () => false); sw.Show(); Pump(2500); Shot(sw, "settings.png"); sw.Close();
+        var sw = new SettingsWindow(demo, ds, dserver, false, () => false); ((System.Windows.Controls.TextBlock)sw.FindName("here")).Text = @"D:\basalt"; sw.Show(); Pump(2500); Shot(sw, "settings.png"); sw.Close();       // not the folder of this PC's user
         foreach (string lang in new[] { "en", "el" })
         {
             Lang.Use(lang);

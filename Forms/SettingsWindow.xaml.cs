@@ -58,6 +58,9 @@ sealed partial class SettingsWindow : Ui.Pane
     bool unreadKey;         // there is a key file that cannot be read
 
     public bool Saved;
+    // Moves the installation, after asking. Null, or why it cannot be done.
+    public Func<string> Relocate;
+    readonly string opened;         // what the fields had when the window opened
 
     public SettingsWindow(string root, Settings settings, Server server, bool first, Func<bool> busy)
     {
@@ -68,13 +71,15 @@ sealed partial class SettingsWindow : Ui.Pane
         this.settings = settings;
         this.server = server;
         this.busy = busy;
-        if (first) intro.Visibility = Visibility.Visible;
+        if (first) { intro.Visibility = Visibility.Visible; place.Visibility = Visibility.Collapsed; }
+        here.Text = root.TrimEnd('\\').Replace("\\", "\\\u200B");      // a long one goes on in the next line after a folder's name
         foreach (string k in AnyKv) kv.Items.Add(k);
         foreach (string v in new[] { "off", "dynamic", "cpu" }) vision.Items.Add(v);
         foreach (string l in new[] { Lang.T("Same as Windows"), "English", "Ελληνικά" }) language.Items.Add(l);
         foreach (string t in new[] { Lang.T("Same as Windows"), Lang.T("Light"), Lang.T("Dark") }) theme.Items.Add(t);
         browse.Click += (s, e) => Browse();
         copy.Click += (s, e) => Copy();
+        move.Click += (s, e) => Move();
         ok.Click += (s, e) => Accept();
         cancel.Click += (s, e) => Close();
         show.Checked += (s, e) => key.Shown = true;
@@ -86,6 +91,7 @@ sealed partial class SettingsWindow : Ui.Pane
         Fill(settings, Options.Parse(server.Args()), settings.Models, settings.Share);
         try { if (File.Exists(server.KeyFile)) key.Text = Server.KeyIn(server.KeyFile); }
         catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) { unreadKey = true; }
+        opened = All();
         model.SelectionChanged += (s, e) => { if (!filling) Choose(model.SelectedItem as Pick); };
         folder.TextChanged += (s, e) => { if (!filling) Note(); };
         Offer(Catalog.Local(root));
@@ -268,6 +274,21 @@ sealed partial class SettingsWindow : Ui.Pane
     }
 
     void Say(string text) { trouble.Text = text; }
+
+    // Everything that can be set here, to see whether something was changed.
+    string All()
+    {
+        return string.Join("\n", chosen.Repo.ToLowerInvariant(), chosen.File.ToLowerInvariant(), folder.Text, Typed(), share.IsChecked, key.Text, language.SelectedIndex, theme.SelectedIndex);
+    }
+
+    void Move()
+    {
+        Say("");
+        if (All() != opened) { Say(Lang.T("Save your changes with OK first. Then move.")); return; }
+        if (busy()) { Say(Lang.T("Basalt is downloading or installing right now. Try again when that is done.")); return; }
+        string not = Relocate();
+        if (not != null && !gone) Say(not);
+    }
 
     // Null when everything typed can be used, else what is wrong and where.
     string Wrong(out UIElement where)

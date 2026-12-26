@@ -58,6 +58,14 @@
                                 <ComboBox x:Name="theme" HorizontalAlignment="Stretch" />
                             </StackPanel>
                         </DockPanel>
+                        <DockPanel x:Name="place" Style="{DynamicResource Row}">
+                            <TextBlock Text="{l:T 'Installed in'}" Style="{DynamicResource Label}" VerticalAlignment="Top" Margin="0,1,0,0" />
+                            <StackPanel>
+                                <TextBlock x:Name="here" TextWrapping="Wrap" Margin="0,0,0,8" />
+                                <Button x:Name="move" Content="{l:T 'Move installation…'}" HorizontalAlignment="Left"
+                                        ToolTip="{l:T 'Moves BasaltTray, its settings and Basalt to another folder. The models stay where they are.'}" />
+                            </StackPanel>
+                        </DockPanel>
                     </StackPanel>
 
                     <StackPanel Grid.Column="2">

@@ -131,6 +131,7 @@ def first_start(first, others):
         for mode in ("away", "arrive"):
             d = folder(mode); write(join(d, "settings.json"), {"updateOnStart": False, "language": "en", "theme": "dark", "overlay": {"show": False}}); write(join(d, "basalt-args.txt"), "--port 18769")
             test("FirstStart " + mode, "FirstStart", mode, "-", d)
+        test("FirstStart leave", "FirstStart", "leave", "-", folder("leave"))
         with StandIn("fakebasalt.py", 18825, "key-r"):
             for n in ("remote", "remote again"): test("FirstStart " + n, "FirstStart", "remote", "http://127.0.0.1:18825", folder("remote"))
         test("FirstStart overlay", "FirstStart", "overlay", folder("overlay"))
@@ -160,7 +161,7 @@ def models():
 
 def install():
     with Downloads(18811) as s:
-        for mode in ("install", "model", "offline", "move"): s.set(); test("Install " + mode, "Install", folder("install-" + mode), s.at, mode, limit=300, env={"BASALT_TEST_FILES": FILES})
+        for mode in ("install", "model", "offline", "move", "leave"): s.set(); test("Install " + mode, "Install", folder("install-" + mode), s.at, mode, limit=300, env={"BASALT_TEST_FILES": FILES})
 
 
 def questions():

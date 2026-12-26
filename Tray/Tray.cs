@@ -66,7 +66,7 @@ class Tray : ApplicationContext
     {
         this.root = root;
         data = Place.Open(root);
-        bool arrived = from != null && data != root && Mover.Arrive(from, data);
+        bool arrived = from != null && (data != root ? Mover.Arrive(from, data) : Mover.Settled(from, root));
         // A folder that was never set up shows its settings first.
         bool fresh = !File.Exists(Path.Combine(data, "settings.json")) || !File.Exists(Path.Combine(data, "basalt-args.txt"));
         settings = new Settings(data);
@@ -191,6 +191,7 @@ class Tray : ApplicationContext
     {
         if (window != null) { window.Activate(); return; }
         var w = window = new SettingsWindow(root, settings, server, first, () => busy);
+        w.Relocate = () => Relocate(w);
         signals.Watch(w);
         w.Closed += (s, e) =>
         {
@@ -577,6 +578,47 @@ class Tray : ApplicationContext
         if (how.Yes && !quitting) { Launch(root); Launch(Place.Programs); }
     }
 
+    // "Move installation…" in the settings window: to a folder that the user picks. Null, or why not.
+    string Relocate(System.Windows.Window over)
+    {
+        bool kept = Place.Kept(root);
+        if (!kept && server.AsService) return Lang.T("Turn off “Run Basalt as a Windows service” in the tray menu first.");
+        // Out of Program Files, the folder that the models are in is likely the one it came from.
+        string models = settings.Models.TrimEnd('\\'), to = kept && Path.GetFileName(models) == "models" ? Path.GetDirectoryName(models) : null;
+        if (to != null && Mover.Unfit(root, to) != null) to = null;
+        while (true)
+        {
+            to = to ?? Pick(over);
+            if (to == null || quitting) return null;
+            string not = Mover.Unfit(root, to);
+            if (not != null) return not;
+            var q = new Question(Lang.T("Move BasaltTray to {0}?\n\nBasaltTray closes completely, moves itself, its settings and Basalt there, and starts again from there. The models stay where they are.", to)
+                + (server.AsService ? "\n\n" + Lang.T("The Windows service is removed, because it runs only from Program Files. Basalt then runs only while BasaltTray does.") : "")
+                + (kept ? "\n\n" + Lang.T("Windows asks for permission to clear {0}.", root.TrimEnd('\\')) : "")
+                + (Place.Files.Any(f => File.Exists(Path.Combine(to, f))) ? "\n\n" + Lang.T("The settings that are in {0} now are replaced.", to) : ""),
+                false, Lang.T("Move it now"), Lang.T("Cancel"), Lang.T("Other folder…"));
+            Wait(q);
+            if (quitting || !q.Yes && !q.Other) return null;
+            if (q.Yes) break;
+            to = null;
+        }
+        if (busy) return Lang.T("Basalt is downloading or installing right now. Try again when that is done.");
+        // The models are found from the new place too.
+        string was = settings.ModelFolder, tag = updater.Installed;
+        settings.ModelFolder = settings.Models;
+        if (!settings.Save()) { settings.ModelFolder = was; return Lang.T("The settings could not be saved."); }
+        server.Args();
+        Next = () => Mover.Leave(root, data, to, tag, settings.Language, settings.Theme);
+        End(false);
+        return null;
+    }
+
+    Func<System.Windows.Window, string> Pick = over =>
+    {
+        var d = new Microsoft.Win32.OpenFolderDialog { Title = Lang.T("The folder that BasaltTray moves to.") };
+        return d.ShowDialog(over) == true ? d.FolderName : null;
+    };
+
     // Closes everything, as Exit does and the service too, and goes on in Mover when nothing of the tray is left.
     void Move()
     {
@@ -593,8 +635,9 @@ class Tray : ApplicationContext
             if (k != null && string.Equals(k.GetValue(RunName) as string, "\"" + Path.Combine(from, "BasaltTray.exe") + "\"", StringComparison.OrdinalIgnoreCase)) SetAutostart(true);
         ThreadPool.QueueUserWorkItem(_ =>
         {
-            List<string> left = Mover.Clear(from);
-            string text = Lang.T("BasaltTray is in {0} now, and Basalt is a Windows service. The models are where they were.", root.TrimEnd('\\'));
+            List<string> left = Place.Kept(from) ? Mover.Rest(from) : Mover.Clear(from);
+            string text = data != root ? Lang.T("BasaltTray is in {0} now, and Basalt is a Windows service. The models are where they were.", root.TrimEnd('\\'))
+                : Lang.T("BasaltTray is in {0} now. The models are where they were.", root.TrimEnd('\\'));
             Later(() => Balloon(left.Count == 0 ? text : text + " " + Lang.T("Not removed from the old folder: {0}.", string.Join(", ", left)), left.Count == 0 ? ToolTipIcon.Info : ToolTipIcon.Warning));
         });
     }

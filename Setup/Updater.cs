@@ -129,6 +129,40 @@ class Updater
         return new Outcome { Message = Lang.T("Basalt {0} is installed.", tag) };
     }
 
+    // Takes a version along from another Basalt folder, so that it is not downloaded again. Its Python part belongs to the place
+    // that it was made in, and is made anew here.
+    public void Adopt(Job job, string from, string tag)
+    {
+        string there = Path.Combine(from, "versions", tag), target = Path.Combine(versions, tag);
+        if (!IsTag(tag) || File.Exists(Marker(tag)) || !Directory.Exists(there)) return;
+        var files = new List<FileInfo>();
+        Collect(new DirectoryInfo(there), files);
+        long all = Math.Max(1, files.Sum(f => f.Length)), done = 0;
+        foreach (FileInfo f in files)
+        {
+            job.Check();
+            string to = Path.Combine(target, Path.GetRelativePath(there, f.FullName));
+            Directory.CreateDirectory(Path.GetDirectoryName(to));
+            f.CopyTo(to, true);
+            job.Share((double)(done += f.Length) / all);
+        }
+        job.Share(0);
+        File.WriteAllText(Path.Combine(target, ".unpacked"), "");
+        string uv = Path.Combine(from, "uv", "uv.exe"), own = Path.Combine(root, "uv");
+        if (Tools.FindUv(root) != null || !File.Exists(uv)) return;
+        Directory.CreateDirectory(own);
+        File.Copy(uv, Path.Combine(own, "uv.exe"), true);
+    }
+
+    static void Collect(DirectoryInfo folder, List<FileInfo> files)
+    {
+        foreach (FileSystemInfo f in folder.EnumerateFileSystemInfos())
+        {
+            if ((f.Attributes & FileAttributes.ReparsePoint) != 0 || new[] { ".venv", Mark, ".install-complete", ".unpacked" }.Contains(f.Name)) continue;
+            if (f is DirectoryInfo d) Collect(d, files); else files.Add((FileInfo)f);
+        }
+    }
+
     // The version left behind is skipped from then on, until a newer one comes out.
     public Outcome Rollback(Job job)
     {
