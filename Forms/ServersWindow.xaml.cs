@@ -68,6 +68,7 @@ sealed partial class ServersWindow : Ui.Pane
             e.Handled = true;
         };
         map.Turned += Board;
+        StateChanged += (s, e) => map.Still = WindowState == WindowState.Minimized;       // nobody sees it move then
         tabs.SelectionChanged += (s, e) => { if (e.OriginalSource == tabs) Turned(); };
         add.Click += (s, e) => Edit(null);
         find.Click += (s, e) => Find();
@@ -80,7 +81,7 @@ sealed partial class ServersWindow : Ui.Pane
         Loaded += (s, e) =>
         {
             Native.SetForegroundWindow(Handle);
-            if (Page == 0) list.Focus(); else helpers.Enter();
+            if (Page == 0) Hold(); else helpers.Enter();
         };
         Closed += (s, e) => { gone = true; timer.Stop(); crew.End(); slow.End(); };
 
@@ -96,6 +97,17 @@ sealed partial class ServersWindow : Ui.Pane
         bool first = Page == 0;
         if (first) helpers.Keep(false);
         left.Visibility = open.Visibility = follow.Visibility = first ? Visibility.Visible : Visibility.Hidden;
+        // The keyboard goes along to the page, as when another window asked for it. On the tab itself it stays, for the arrow keys.
+        // Later: what is on the page is not there yet.
+        if (IsLoaded) Dispatcher.BeginInvoke(new Action(() => { if (gone || Keyboard.FocusedElement is TabItem) return; if (Page == 0) Hold(); else helpers.Enter(); }), DispatcherPriority.Loaded);
+    }
+
+    // The keyboard goes to the chosen card. The arrow keys go on from the card that has it, and from the first one when none has.
+    void Hold()
+    {
+        ListBoxItem line = chosen == null ? null : list.ItemContainerGenerator.ContainerFromItem(chosen) as ListBoxItem;
+        if (line == null && chosen != null) { list.UpdateLayout(); line = list.ItemContainerGenerator.ContainerFromItem(chosen) as ListBoxItem; }
+        if (line != null) line.Focus(); else list.Focus();
     }
 
     protected override void OnClosing(System.ComponentModel.CancelEventArgs e)
@@ -137,6 +149,7 @@ sealed partial class ServersWindow : Ui.Pane
         ServerCard want = select == null ? null : select.Length == 0 ? cards[0] : cards.Skip(1).FirstOrDefault(c => c.Address == select);
         if (!cards.Contains(chosen)) chosen = null;
         Choose(want ?? chosen ?? cards[0]);
+        ShowAll();          // a new card says nothing of itself before it was shown once
         Look();
     }
 
@@ -154,6 +167,7 @@ sealed partial class ServersWindow : Ui.Pane
         }
         if (list.SelectedItem != c) { building = true; list.SelectedItem = c; building = false; }
         list.ScrollIntoView(c);
+        if (list.IsKeyboardFocusWithin) Hold();
         Show(c);
         detail.DataContext = c;
         Sync();

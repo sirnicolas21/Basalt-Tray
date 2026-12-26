@@ -57,6 +57,9 @@ namespace Ui
             InvalidateVisual();
         }
 
+        // Its picture has the pixels of the screen that it was made for.
+        protected override void OnDpiChanged(DpiScale before, DpiScale now) { base.OnDpiChanged(before, now); InvalidateVisual(); }
+
         protected override void OnRender(DrawingContext g)
         {
             const float gap = 1, room = 3;      // room: for the glow around the cells

@@ -14,14 +14,17 @@ namespace Ui
         public TrayMenu()
         {
             SetResourceReference(StyleProperty, typeof(ContextMenu));
-            Closed += (s, e) =>
-            {
-                System.Windows.Forms.Application.RemoveMessageFilter(this);
-                HwndSource w = under;
-                under = null;
-                // Later: the menu is still on its way out, and goes with it.
-                Dispatcher.BeginInvoke(() => { if (w != null) w.Dispose(); });
-            };
+            Closed += (s, e) => Shut();
+        }
+
+        // Takes away what an open menu had.
+        void Shut()
+        {
+            System.Windows.Forms.Application.RemoveMessageFilter(this);
+            HwndSource w = under;
+            under = null;
+            // Later: the menu is still on its way out, and goes with it.
+            if (w != null) Dispatcher.BeginInvoke(() => w.Dispose());
         }
 
         public event Action Opening = () => { };
@@ -34,19 +37,25 @@ namespace Ui
         // at: in pixels.
         public void Open(System.Drawing.Point at)
         {
-            if (under != null) { IsOpen = false; return; }
+            if (under != null && !under.IsDisposed) { IsOpen = false; return; }
+            // Its window was taken away from outside, and the menu went with it without a word: it would never open again.
+            if (under != null) { IsOpen = false; Shut(); }
             Fill();
             var point = new Border();
-            under = new HwndSource(new HwndSourceParameters("BasaltTray menu")
+            try
             {
-                WindowStyle = unchecked((int)0x90000000), ExtendedWindowStyle = 0x88,       // a popup that is seen, topmost and without a taskbar button
-                PositionX = at.X, PositionY = at.Y, Width = 1, Height = 1, UsesPerPixelOpacity = true, HwndSourceHook = Hook
-            }) { RootVisual = point };
-            System.Windows.Forms.Application.AddMessageFilter(this);
-            PlacementTarget = point;
-            Placement = PlacementMode.Bottom;       // or above it, where there is no room
-            Native.SetForegroundWindow(under.Handle);       // or a click in another program would not close it
-            IsOpen = true;
+                under = new HwndSource(new HwndSourceParameters("BasaltTray menu")
+                {
+                    WindowStyle = unchecked((int)0x90000000), ExtendedWindowStyle = 0x88,       // a popup that is seen, topmost and without a taskbar button
+                    PositionX = at.X, PositionY = at.Y, Width = 1, Height = 1, UsesPerPixelOpacity = true, HwndSourceHook = Hook
+                }) { RootVisual = point };
+                System.Windows.Forms.Application.AddMessageFilter(this);
+                PlacementTarget = point;
+                Placement = PlacementMode.Bottom;       // or above it, where there is no room
+                Native.SetForegroundWindow(under.Handle);       // or a click in another program would not close it
+                IsOpen = true;
+            }
+            catch (Exception) { Shut(); throw; }       // or the next time would take it for open
         }
 
         // The message loop is Windows Forms', which does not hand the keys to WPF by itself.
@@ -61,6 +70,8 @@ namespace Ui
         IntPtr Hook(IntPtr h, int message, IntPtr w, IntPtr l, ref bool handled)
         {
             if (message == 0x1C && w == IntPtr.Zero) IsOpen = false;       // WM_ACTIVATEAPP
+            // Alt+F4: Alt closes the menu, and F4 would close this window under it while the menu still fades.
+            else if (message == 0x112 && ((int)w.ToInt64() & 0xFFF0) == 0xF060) { handled = true; IsOpen = false; }       // WM_SYSCOMMAND, SC_CLOSE
             return IntPtr.Zero;
         }
     }

@@ -73,7 +73,7 @@ class Tray : ApplicationContext
         updater = new Updater(root);
         pack = new ModelPack(root, settings);
         overlay = new Overlay(server, settings) { Whole = menu };
-        server.Exited += line => ui.Post(_ => OnCrash(line), null);
+        server.Exited += line => Later(() => OnCrash(line));
 
         version = new Ui.Entry { Text = "Basalt", IsEnabled = false };
         status = new Ui.Entry { IsEnabled = false };
@@ -201,6 +201,7 @@ class Tray : ApplicationContext
                 + "Add the rule now? Windows asks for permission. Devices on the same network can then connect, with the key.", server.Port))
             && !Firewall.Add(server.Port))
             Balloon(Lang.T("The firewall rule was not added, so other devices cannot connect yet."), ToolTipIcon.Warning);
+        if (quitting) return;       // Exit was chosen while that question was open: nothing is started any more
         if (first) { Begin(); return; }
         if (!running || before == Now()) return;
         // A download took over since OK was pressed, or this PC's Basalt runs no more.
@@ -465,6 +466,7 @@ class Tray : ApplicationContext
 
     void StartServer()
     {
+        if (quitting) return;       // the end came while something else waited, and that goes on to here
         string problem = server.Start();
         if (problem != null) { trial = false; Balloon(problem, ToolTipIcon.Error); return; }
         wantPause = false;
@@ -496,6 +498,7 @@ class Tray : ApplicationContext
                 + "Install it only if you trust everyone who uses this PC.", string.Join(", ", writers))))) return;
             if (busy || server.Remote) return;      // a job began while the question was open, or the tray turned to another PC
             Stop();
+            if (quitting) return;
             bool done = service.Install();
             server.Refresh();
             if (!done) Balloon(Lang.T("The service was not installed. Details are in service.log."), ToolTipIcon.Warning);
@@ -534,32 +537,47 @@ class Tray : ApplicationContext
     {
         if (quitting) return;
         quitting = true;
-        timer.Stop();
-        soon.Stop();
-        if (job != null) job.Cancelled = true;
-        foreach (Question q in questions.ToArray()) q.Close();
-        if (window != null) window.Close();
-        if (models != null) models.Close();
-        if (others != null) others.Close();
-        if (botsWindow != null) botsWindow.Close();
-        if (aboutWindow != null) aboutWindow.Close();
-        if (quick != null) quick.Close();
-        hotkeys.Dispose();
-        AskWindow.Settle(hurry ? 1000 : 4000);
-        menu.IsOpen = false;
-        overlay.Close();
-        // A job starts the Basalt that it had to stop again at its end, and Exit cuts that end off. A Windows service
-        // is there to run without this program, so it is started here.
-        if (!hurry && busy && idled && server.AsService && !server.Running)
+        try
         {
-            string problem = server.Start();
-            job.Log(problem == null ? "Exit during the job: the Basalt service is started again." : "Exit during the job: " + problem);
+            timer.Stop();
+            soon.Stop();
+            if (job != null) job.Cancelled = true;
+            foreach (Question q in questions.ToArray()) q.Close();
+            if (window != null) window.Close();
+            if (models != null) models.Close();
+            if (others != null) others.Close();
+            if (botsWindow != null) botsWindow.Close();
+            if (aboutWindow != null) aboutWindow.Close();
+            if (quick != null) quick.Close();
+            hotkeys.Dispose();
+            AskWindow.Settle(hurry ? 1000 : 4000);
+            menu.IsOpen = false;
+            overlay.Close();
+            // A job starts the Basalt that it had to stop again at its end, and Exit cuts that end off. A Windows service
+            // is there to run without this program, so it is started here.
+            if (!hurry && busy && idled && server.AsService && !server.Running)
+            {
+                string problem = server.Start();
+                job.Log(problem == null ? "Exit during the job: the Basalt service is started again." : "Exit during the job: " + problem);
+            }
         }
-        server.Leave(hurry ? 2500 : 10000);     // Basalt as a Windows service goes on
-        icon.Visible = false;
-        icon.Dispose();
-        signals.Dispose();
-        ExitThread();
+        finally
+        {
+            // Whatever went wrong above: Basalt is stopped as it should be, and the program ends. It could not be ended a second time.
+            server.Leave(hurry ? 2500 : 10000);     // Basalt as a Windows service goes on
+            icon.Visible = false;
+            icon.Dispose();
+            signals.Dispose();
+            ExitThread();
+        }
+    }
+
+    // From any thread: on the tray's own, later. Not once the tray is closing: the icon and the bar are gone then, and the
+    // end of a job would start Basalt again.
+    void Later(Action what)
+    {
+        try { ui.Post(_ => { if (!quitting) what(); }, null); }
+        catch (InvalidOperationException) { }       // the program has ended meanwhile
     }
 
     // ---- installing and updating ----
@@ -584,19 +602,19 @@ class Tray : ApplicationContext
     // While another PC's Basalt is followed, none is started here but the Windows service that the job stopped.
     void Work(string text, Func<Job, Outcome> work, bool thenStart = true)
     {
-        if (busy) return;
+        if (busy || quitting) return;
         bool was = server.Running;
         busy = true;
         Show(State.Updating, text);
         idled = false;
         var j = job = new Job(Path.Combine(root, "update.log"));
-        j.Progress = t => ui.Post(_ => { if (busy && job == j) Show(State.Updating, t); }, null);
-        j.Amount = (done, total, downloading) => ui.Post(_ =>
+        j.Progress = t => Later(() => { if (busy && job == j) Show(State.Updating, t); });
+        j.Amount = (done, total, downloading) => Later(() =>
         {
             if (!busy || job != j) return;
             overlay.SetFetch(total > 0 ? (double)done / total : 0, !downloading);
             if (models != null) models.Amount(done, total, downloading);
-        }, null);
+        });
         j.Confirm = question => Ask(j, question);
         j.StopServer = () =>
         {
@@ -615,7 +633,7 @@ class Tray : ApplicationContext
             try { o = work(j); }
             catch (OperationCanceledException) { o = new Outcome { Message = Lang.T("Cancelled. A download goes on from where it stopped next time.") }; }
             catch (Exception e) { j.Log(e.ToString()); o = new Outcome { Error = e.Message }; }
-            ui.Post(x =>
+            Later(() =>
             {
                 busy = idled = false;
                 overlay.SetFetch(-1, false);
@@ -640,7 +658,7 @@ class Tray : ApplicationContext
                 if (server.Running) { Show(State.Starting, Lang.T("Checking")); Poll(); return; }      // it ran all along
                 Show(State.Stopped, Ready ? Lang.T("Stopped") : Lang.T("Not set up"));
                 if (Ready && start) StartServer();
-            }, null);
+            });
         });
     }
 
@@ -716,12 +734,12 @@ class Tray : ApplicationContext
                 if (at != null && look.Health != null) why = Doubt(at, look.Health);
             }
             catch (Exception) { look = look ?? new Server.Look { Silent = true }; }     // whatever an answer does to this, it ends here
-            ui.Post(x =>
+            Later(() =>
             {
                 polling = false;
                 if (at != server.Far) { Poll(); return; }       // another Basalt is followed since
                 Update(look, why);
-            }, null);
+            });
         });
     }
 
@@ -788,7 +806,7 @@ class Tray : ApplicationContext
                 ThreadPool.QueueUserWorkItem(_ =>
                 {
                     try { server.Request(far, "POST", "/pause", "{\"unload\":true}"); } catch (Exception) { }
-                    ui.Post(x => repeating = false, null);
+                    Later(() => repeating = false);
                 });
             }
             Show(State.Paused, mine ? Lang.T("Pausing, finishing a request") : Lang.T("Paused, model on GPU"));
@@ -881,7 +899,7 @@ class Tray : ApplicationContext
         {
             string error = null;
             try { server.Request(at, "POST", path, body); } catch (Exception) { error = failure; }
-            ui.Post(x => { if (error != null) Balloon(error, ToolTipIcon.Warning); Poll(); }, null);
+            Later(() => { if (error != null) Balloon(error, ToolTipIcon.Warning); Poll(); });
         });
     }
 

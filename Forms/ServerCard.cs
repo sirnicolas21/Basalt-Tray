@@ -108,7 +108,8 @@ sealed class ServerCard : INotifyPropertyChanged
     public string State { get; private set; }
     public string Took { get; private set; }            // how long its answer took
     public string Mark { get; private set; }            // Followed, or Found
-    public float[] Course { get; private set; }         // the speed over the last looks
+    public float[] Course { get; private set; }         // the speed over the last looks, where all of the server is shown
+    public float[] Trace { get; private set; }          // the same on its card in the list, which says nothing of a prompt that is read
     public Brush Fill { get; private set; }             // the state's colour
     public Brush StateInk { get; private set; }
     public Brush StateTint { get; private set; }
@@ -178,7 +179,8 @@ sealed class ServerCard : INotifyPropertyChanged
         SpeedInk = !any ? dim : rate > 0 ? CourseInk : plain;
         // While it reads a prompt it writes nothing, and that speed is said where the line of the writing speed is else.
         Reading = reading > 0 && !(rate > 0) ? Lang.T("reading {0} tok/s", Num(reading, "#,0")) : "";
-        Course = any && Reading.Length == 0 ? Speeds.ToArray() : null;
+        Trace = any ? Speeds.ToArray() : null;
+        Course = Reading.Length == 0 ? Trace : null;
 
         double used = Stat("gpu_memory_used_bytes"), total = Stat("gpu_memory_total_bytes"), share = total > 0 ? used / total : 0;
         Gpu = double.IsNaN(used) ? "–" : Num(used / 1073741824, "0.0");

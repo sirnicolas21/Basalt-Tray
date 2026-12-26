@@ -244,10 +244,11 @@ sealed partial class Overlay : UserControl, INotifyPropertyChanged
             }
             handled = true;
         }
-        else if (message == TaskbarCreated && docked)       // Explorer restarted and forgot the bar
+        // Explorer restarted and forgot the bar. Windows says the same when the main monitor's scaling changes, and Explorer
+        // then still knows the bar: it would refuse to add it a second time, so it is taken away first.
+        else if (message == TaskbarCreated)
         {
-            docked = Covered = false;
-            barFor = null;
+            Undock();
             Recheck();
         }
         // Alt+F4 does nothing: it is closed from the tray menu only. Another program's wish to close it ends the tray, see Signals.
@@ -418,11 +419,12 @@ sealed partial class Overlay : UserControl, INotifyPropertyChanged
         Fresh();
     }
 
-    // The share of the lookups stands right before the map's first cell.
+    // The share of the lookups stands right before the map's first cell. It keeps its room when the map has none: giving
+    // that room to the map could make it fit, the share would come back and take it again, and so on without an end.
     void Beside()
     {
         beside.X = map.Begin;
-        share.Visibility = !map.Empty && !double.IsNaN(map.Map.Vram) ? Visibility.Visible : Visibility.Collapsed;
+        share.Visibility = double.IsNaN(map.Map.Vram) ? Visibility.Collapsed : map.Empty ? Visibility.Hidden : Visibility.Visible;
     }
 
     // One entry in overlay.log each time the outcome changes.

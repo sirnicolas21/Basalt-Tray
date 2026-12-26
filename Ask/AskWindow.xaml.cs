@@ -270,6 +270,7 @@ sealed partial class AskWindow : Ui.Pane
 
     async void Replace()
     {
+        replace.IsEnabled = false;      // a second click meanwhile would put the answer there twice
         try
         {
             string t = last;
@@ -281,5 +282,6 @@ sealed partial class AskWindow : Ui.Pane
             Say(Lang.T("That window did not come back. The answer is on the clipboard."));
         }
         catch (ExternalException) { if (!gone) { Topmost = true; Say(Lang.T("Another program holds the clipboard.")); } }
+        if (!gone) Ready();
     }
 }

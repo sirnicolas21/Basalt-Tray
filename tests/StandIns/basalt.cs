@@ -10,9 +10,9 @@ static class P {
             int port = 8080; for (int i = 0; i < a.Length - 1; i++) if (a[i] == "--port") port = int.Parse(a[i + 1]);
             Console.WriteLine("[server] stand-in started with: " + string.Join(" ", a));
             var l = new TcpListener(IPAddress.Loopback, port); l.Start();
-            while (true) using (TcpClient c = l.AcceptTcpClient()) {
+            while (true) using (TcpClient c = l.AcceptTcpClient()) try {
                 var s = c.GetStream(); var b = new byte[4096]; s.Read(b, 0, b.Length);
                 byte[] body = Encoding.ASCII.GetBytes("{\"loaded\":false,\"paused\":false,\"loading\":false}");
                 byte[] head = Encoding.ASCII.GetBytes("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: " + body.Length + "\r\nConnection: close\r\n\r\n");
-                s.Write(head, 0, head.Length); s.Write(body, 0, body.Length); } }
+                s.Write(head, 0, head.Length); s.Write(body, 0, body.Length); } catch (IOException) { } }      // a caller that gave up waiting
         return 2; } }

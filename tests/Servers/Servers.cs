@@ -255,6 +255,7 @@ static class T
         Call(tray, "ShowServers", 0); var w = Get<ServersWindow>(tray, "others"); var cards = Get<System.Collections.ObjectModel.ObservableCollection<ServerCard>>(w, "cards");
         Func<int, string> state = i => cards[i].State; var view = Get<Ui.MapView>(w, "map"); var frames = Get<DispatcherTimer>(view, "frames"); Button cb = Get<Button>(w, "close");
         Func<System.Windows.Window, float> sized = x => Native.Scale(Wpf.Bounds((Ui.Pane)x));
+        Check("each card says where it is, and that it is asked, from the first moment", cards.Count == 5 && cards.All(c => !string.IsNullOrEmpty(c.State) && !string.IsNullOrEmpty(c.Where)), string.Join(" | ", cards.Select(c => c.Where + " = " + c.State)));
         ok = Until(9000, () => cards.Count == 5 && state(1) == Lang.T("Generating") && state(2) == Lang.T("The API key is not accepted") && state(3) == Lang.T("Not a Basalt server") && state(4) == Lang.T("No answer"));
         Check("the window lists this PC and the four servers, each with its own state", ok && state(0) == Lang.T("Stopped"), string.Join(" | ", Enumerable.Range(0, cards.Count).Select(state)));
         Pump(300); float ws = sized(w); string tight = Wpf.Tight(w);
@@ -382,6 +383,11 @@ static class T
         var line = (System.Windows.FrameworkElement)listC.ItemContainerGenerator.ContainerFromIndex(cards.Count - 1); System.Windows.Rect at = line.TransformToAncestor(listC).TransformBounds(new System.Windows.Rect(line.RenderSize));
         Check("one card is always the chosen one, and one further down than there is room for is brought into view", kept && Get<ServerCard>(w, "chosen") == cards[cards.Count - 1] && at.Top >= -1 && at.Bottom <= listC.ActualHeight + 1, kept + " " + at + " of " + listC.ActualHeight);
         Pump(1200); Shot(w, "servers-8-many");
+        // The arrow keys go on from the chosen card, also when it was not chosen with them.
+        w.Activate(); Pump(200); listC.Focus(); Pump(50); Call(w, "Choose", cards[2]); Pump(200); var holds = System.Windows.Input.Keyboard.FocusedElement as System.Windows.UIElement;
+        if (!w.IsActive || holds == null || !listC.IsKeyboardFocusWithin) Console.WriteLine("skip  a card is chosen without the keyboard, then Down is pressed: the window did not get the keyboard here");
+        else { holds.RaiseEvent(new System.Windows.Input.KeyEventArgs(System.Windows.Input.Keyboard.PrimaryDevice, System.Windows.PresentationSource.FromVisual(listC), 0, System.Windows.Input.Key.Down) { RoutedEvent = System.Windows.Input.Keyboard.KeyDownEvent }); Pump(200); Check("a card is chosen without the keyboard, then Down is pressed: the next card is chosen, not the first", Get<ServerCard>(w, "chosen") == cards[3], "card " + cards.IndexOf(Get<ServerCard>(w, "chosen"))); }
+        Call(w, "Choose", cards[cards.Count - 1]); Pump(200);
         Action<System.Windows.Input.Key> press = k => listC.RaiseEvent(new System.Windows.Input.KeyEventArgs(System.Windows.Input.Keyboard.PrimaryDevice, System.Windows.PresentationSource.FromVisual(listC), 0, k) { RoutedEvent = System.Windows.Input.Keyboard.PreviewKeyDownEvent });
         int had0 = cards.Count; press(System.Windows.Input.Key.Delete); Pump(200); Check("        the Delete key takes the chosen one off", cards.Count == had0 - 1 && Get<ServerCard>(w, "chosen") == cards[0], had0 + " -> " + cards.Count);
         while (cards.Count > 5) cards.RemoveAt(cards.Count - 1); Pump(300);

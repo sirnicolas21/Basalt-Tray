@@ -125,6 +125,7 @@ sealed partial class ModelsWindow : Ui.Pane
     void Build()
     {
         Row was = Selected;
+        bool held = list.IsKeyboardFocusWithin;
         building = true;
         list.Items.Clear();
         rows.Clear();
@@ -158,6 +159,13 @@ sealed partial class ModelsWindow : Ui.Pane
         Row pick = (was == null ? null : rows.FirstOrDefault(x => Same(x.File, was.File) && Same(x.Repo ?? "", was.Repo ?? "")))
             ?? rows.FirstOrDefault(x => x.Chosen) ?? rows.FirstOrDefault();
         if (pick != null) { list.SelectedItem = pick; list.ScrollIntoView(pick); }
+        // The row that had the keyboard went with the old ones. The arrow keys go on from the row that has it.
+        if (held)
+        {
+            list.UpdateLayout();
+            var line = pick == null ? null : list.ItemContainerGenerator.ContainerFromItem(pick) as ListBoxItem;
+            if (line != null) line.Focus(); else list.Focus();
+        }
         Describe();
         Sync();
     }
@@ -357,7 +365,8 @@ sealed partial class ModelsWindow : Ui.Pane
             : Lang.T("Download {0}?\n\nIt is {1} GB.", r.File, ModelPack.GB(r.Size)) + (r.Part > 0 ? " " + Lang.T("{0} GB of it are here already.", ModelPack.GB(r.Part)) : "");
         if (r.Chosen && r.Here) question += "\n\n" + Lang.T("Basalt keeps running until the download is complete, then restarts with the new file.");
         if (!Yes(question) || Busy()) return;       // busy: another job began while the question was open
-        active = r;
+        // The rows may have been made anew while the question was open: the progress belongs to the one that is shown.
+        active = rows.FirstOrDefault(x => Same(x.File, r.File) && Same(x.Repo ?? "", r.Repo ?? "")) ?? r;
         samples.Clear();
         rate.Text = "";
         Download(r.Repo, r.File);

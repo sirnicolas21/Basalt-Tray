@@ -34,7 +34,10 @@ sealed class Signals : NativeWindow, IDisposable
         if (code == 0 && removed == (IntPtr)1)
         {
             var m = Marshal.PtrToStructure<Posted>(at);
-            if (m.Message == 0x0010 && m.Window != Handle && Helper(m.Window)) Ask();
+            // No window: the thread itself is asked, which some programs do after the windows.
+            // Nothing may be thrown from here: Windows calls this, and would end the program.
+            try { if (m.Message == 0x0010 && m.Window != Handle && (m.Window == IntPtr.Zero || Helper(m.Window))) Ask(); }
+            catch (Exception) { }
         }
         return CallNextHookEx(IntPtr.Zero, code, removed, at);
     }

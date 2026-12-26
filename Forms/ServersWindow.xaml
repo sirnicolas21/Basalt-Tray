@@ -34,7 +34,7 @@
                 <!-- Its speed, and how that went. -->
                 <StackPanel Grid.Row="1" Grid.Column="2" Grid.RowSpan="2" Width="104" Margin="10,0,0,0" Visibility="{Binding Rated}">
                     <TextBlock Height="20" TextAlignment="Right"><Run Text="{Binding Speed, Mode=OneWay}" FontWeight="Bold" Foreground="{Binding CourseInk}" /><Run Text=" tok/s" FontSize="11" Foreground="{DynamicResource TextFillColorSecondaryBrush}" /></TextBlock>
-                    <ui:Spark Height="17" Values="{Binding Course}" Ink="{Binding CourseInk}" />
+                    <ui:Spark Height="17" Values="{Binding Trace}" Ink="{Binding CourseInk}" />
                 </StackPanel>
             </Grid>
         </DataTemplate>

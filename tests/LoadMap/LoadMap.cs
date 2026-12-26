@@ -1,4 +1,4 @@
-using System; using System.Collections.Generic; using System.Diagnostics; using System.Drawing; using System.Drawing.Imaging; using System.IO; using System.Linq; using System.Reflection; using System.Windows.Forms; using System.Windows.Threading;
+using System; using System.Collections.Generic; using System.Diagnostics; using System.Drawing; using System.Drawing.Imaging; using System.IO; using System.Linq; using System.Reflection; using System.Runtime.InteropServices; using System.Windows.Forms; using System.Windows.Threading;
 // The expert map while the model loads. test.exe <folder for settings and pictures>
 static class T
 {
@@ -6,6 +6,7 @@ static class T
     static X Get<X>(object o, string f) { return (X)o.GetType().GetField(f, F).GetValue(o); }
     static object Call(object o, string m, params object[] a) { return o.GetType().GetMethod(m, F).Invoke(o, a); }
     static int bad;
+    [DllImport("user32.dll")] static extern IntPtr SendMessageW(IntPtr w, int m, IntPtr a, IntPtr b);
     static void Check(string what, bool ok, object seen = null) { if (!ok) bad++; Console.WriteLine((ok ? "ok    " : "FAIL  ") + what + (seen == null ? "" : "  [" + seen + "]")); }
     static void Pump(int ms) { var c = Stopwatch.StartNew(); while (c.ElapsedMilliseconds < ms) { Application.DoEvents(); System.Threading.Thread.Sleep(15); } }
 
@@ -84,6 +85,19 @@ static class T
         o.SetLoad(30, false); Pump(2500); double[] l1 = green("12-loads-meanwhile"); o.SetLoad(-1, false); Call(o, "ShowMap", sample); Pump(1500);
         Check("a model that loads meanwhile shows its own filling, and the download is back after it", l1[0] < .02 && green("13-after")[0] > .3, Math.Round(l1[0], 2));
         fetch(-1, false); Pump(500); Check("        and the map is as before at the end", green("14-map-again")[0] < .02 && map.HasData);
+
+        // ---- a narrow monitor ----
+        // The share of the lookups stands before the map and takes room from it. Where the map fits only without it, each
+        // must not make way for the other in turn: that never ended, and nothing else got its turn any more.
+        float sc = Native.Scale(o.Bounds); Rectangle whole = o.Bounds; var share = Get<System.Windows.Controls.StackPanel>(o, "share"); int laid = 0; view.Placed += () => laid++;
+        Native.Put(o.Handle, new Rectangle(whole.X, whole.Y, (int)(700 * sc), whole.Height)); Pump(400); laid = 0; Pump(300);
+        Check("a bar in which the map fits only without the share before it: the layout comes to rest, with neither", laid < 3 && view.Empty && share.Visibility == System.Windows.Visibility.Hidden, laid + " layouts, the share is " + share.Visibility);
+        Native.Put(o.Handle, new Rectangle(whole.X, whole.Y, (int)(800 * sc), whole.Height)); Pump(400);
+        Check("        and a little wider it has both", !view.Empty && share.Visibility == System.Windows.Visibility.Visible, share.Visibility);
+
+        // ---- the taskbar is made anew ----
+        SendMessageW(o.Handle, Native.RegisterWindowMessageW("TaskbarCreated"), IntPtr.Zero, IntPtr.Zero); Pump(600);
+        Check("Windows says that the taskbar is new while Explorer still knows the bar: it is a bar again, where it was", Get<bool>(o, "docked") && o.Bounds == whole, "docked " + Get<bool>(o, "docked") + ", at " + o.Bounds);
 
         // ---- a fault in a window ----
         int told = 0; Faults.Warn = t => told++; Faults.Catch(folder); File.Delete(folder + "tray-errors.log");

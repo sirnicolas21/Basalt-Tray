@@ -23,6 +23,7 @@ static class T
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetDlgItemText(IntPtr h, int id, System.Text.StringBuilder s, int n);
     [DllImport("user32.dll")] static extern bool PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
     [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+    [DllImport("user32.dll")] static extern IntPtr SendMessageW(IntPtr h, int m, IntPtr w, IntPtr l);
     static readonly List<string> asked = new List<string>(); static IntPtr answered;
     const BindingFlags F = BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Public;
     static X Get<X>(object o, string f) { return (X)o.GetType().GetField(f, F).GetValue(o); }
@@ -85,7 +86,25 @@ static class T
         Check("        higher than the screen: it ends at the screen and scrolls, and OK stays in sight", scroll.ScrollableHeight > 1000 && Wpf.Bounds(w).Height <= small.WorkingArea.Height && Get<System.Windows.Controls.Button>(w, "ok").TranslatePoint(new System.Windows.Point(0, 30), w).Y < w.ActualHeight, Wpf.Bounds(w) + " in " + small.WorkingArea);
         inside.Children.Remove(filler); Pump(300);
         Check("        and back to its own size when it fits again", scroll.ScrollableHeight == 0 && Math.Abs(w.ActualHeight - normal) < 1, w.ActualHeight);
+        // ---- and on one that is not wide enough ----
+        Check("the settings window knows how wide its screen is", w.MaxWidth <= small.WorkingArea.Width / scale && w.ActualWidth == 1000, w.MaxWidth + " " + w.ActualWidth);
+        w.MaxWidth = w.Width = 900; Pump(400); var last = Get<System.Windows.Controls.Button>(w, "cancel");
+        Check("        narrower, as on a small screen: OK and Cancel are in it, and no text is cut off", Math.Abs(w.ActualWidth - 900) < 1 && last.TranslatePoint(new System.Windows.Point(last.ActualWidth, 0), w).X <= w.ActualWidth && Wpf.Tight(w) == "", w.ActualWidth + " " + Wpf.Tight(w));
         w.Close();
+
+        // ---- the tray menu, closed as a window ----
+        // Alt+F4 does that: Alt closes the menu, and F4 closes the window under it while the menu still fades.
+        {
+            var menu = new Ui.TrayMenu(); menu.Items.Add(new Ui.Entry { Text = "One" }); menu.Items.Add(new Ui.Entry { Text = "Two" });
+            var corner = new Point(small.WorkingArea.X + 60, small.WorkingArea.Y + 60); menu.Open(corner); Pump(500); bool shown = menu.IsOpen;
+            var under = Get<System.Windows.Interop.HwndSource>(menu, "under"); SendMessageW(under.Handle, 0x112, new IntPtr(0xF060), IntPtr.Zero); Pump(700); bool closed = !menu.IsOpen;
+            menu.Open(corner); Pump(500); bool anew = menu.IsOpen; menu.IsOpen = false; Pump(400);
+            Check("the tray menu's own window is closed from the keyboard: the menu closes, and opens again the next time", shown && closed && anew && Get<System.Windows.Interop.HwndSource>(menu, "under") == null, "shown " + shown + ", closed " + closed + ", opens again " + anew);
+            // Taken away altogether, by another program: no word of that reaches the menu.
+            menu.Open(corner); Pump(500); SendMessageW(Get<System.Windows.Interop.HwndSource>(menu, "under").Handle, 0x10, IntPtr.Zero, IntPtr.Zero); Pump(500);
+            menu.Open(corner); Pump(500); var live = Get<System.Windows.Interop.HwndSource>(menu, "under"); bool reopened = menu.IsOpen && live != null && !live.IsDisposed; menu.IsOpen = false; Pump(400);
+            Check("        its window is taken away from outside: the menu opens again all the same", reopened, "open " + reopened);
+        }
 
         // ---- the overlay: from 85% to 100% ----
         string ov = Path.Combine(W, "o1"); Directory.CreateDirectory(ov); File.WriteAllText(Path.Combine(ov, "basalt-args.txt"), "--port 18798\r\n");

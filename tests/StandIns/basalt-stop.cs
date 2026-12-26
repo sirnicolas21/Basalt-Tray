@@ -6,6 +6,6 @@ static class P { static int Main(string[] a) { Console.SetOut(new StreamWriter(C
     Console.CancelKeyPress += (s, e) => { e.Cancel = true; Console.WriteLine("[server] stopping"); if (File.Exists(Path.Combine(app, "hang"))) return;
         new Thread(() => { Thread.Sleep(1500); File.WriteAllText(Path.Combine(app, "saved"), DateTime.Now.ToString("o")); Console.WriteLine("[server] stopped"); Environment.Exit(0); }).Start(); };
     var l = new TcpListener(IPAddress.Loopback, port); l.Start(); Console.WriteLine("[server] up");
-    while (true) using (TcpClient c = l.AcceptTcpClient()) { var s = c.GetStream(); var b = new byte[4096]; s.Read(b, 0, b.Length);
+    while (true) using (TcpClient c = l.AcceptTcpClient()) try { var s = c.GetStream(); var b = new byte[4096]; s.Read(b, 0, b.Length);
         byte[] body = Encoding.ASCII.GetBytes("{\"loaded\":false,\"paused\":false,\"loading\":false}"), head = Encoding.ASCII.GetBytes("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: " + body.Length + "\r\nConnection: close\r\n\r\n");
-        s.Write(head, 0, head.Length); s.Write(body, 0, body.Length); } } }
+        s.Write(head, 0, head.Length); s.Write(body, 0, body.Length); } catch (IOException) { } } }      // a caller that gave up waiting

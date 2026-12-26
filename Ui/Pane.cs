@@ -103,11 +103,17 @@ namespace Ui
         }
 
         // For a window as high as what is in it: no higher than its screen. The rest is then reached by scrolling.
+        // And no wider: on a small screen its right side, with the buttons, would lie outside.
         protected void Limit()
         {
             System.Windows.Forms.Screen on = placed ? System.Windows.Forms.Screen.FromHandle(Handle) : System.Windows.Forms.Screen.FromPoint(System.Windows.Forms.Cursor.Position);
-            MaxHeight = on.WorkingArea.Height / Native.Scale(on.Bounds) - 8;
+            float scale = Native.Scale(on.Bounds);
+            MaxHeight = on.WorkingArea.Height / scale - 8;
+            MaxWidth = on.WorkingArea.Width / scale - 8;
+            if (double.IsNaN(meant)) meant = Width;
+            if (!double.IsNaN(meant)) Width = Math.Min(meant, MaxWidth);
         }
+        double meant = double.NaN;      // the width that it was made with
 
         // For a window whose size the user can change: this large, or as large as its screen has room for.
         protected void Start(double width, double height)

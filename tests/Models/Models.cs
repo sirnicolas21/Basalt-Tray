@@ -68,6 +68,12 @@ static class M
         Wait(() => State("slow.basalt") == "Not downloaded" && Size("slow.basalt") != "" && Size("other.basalt") != "", 8000);
         Check("the list: Basalt's models with their files, sizes from Hugging Face, and what else is in the folder", Rows() == "Test Model A: pack.basalt 40 MB = In use | : slow.basalt 48 MB = Not downloaded | Test Model B: other.basalt 12 MB = Not downloaded | Other files in the folder: old.basalt 1 MB = Downloaded", Rows());
         Check("        the file in use is selected, and can be neither downloaded, used nor deleted", Of(List.SelectedItem, "File") == "pack.basalt" && Buttons() == "", Buttons());
+        {
+            // The rows are made anew when Hugging Face answers and when a download ends, and the keyboard was on one of the old ones.
+            w.Activate(); Pump(200); var row = List.ItemContainerGenerator.ContainerFromItem(List.SelectedItem) as System.Windows.Controls.ListBoxItem;
+            if (!w.IsActive || row == null || !row.Focus()) Console.WriteLine("skip  the rows are made anew while one has the keyboard: the window did not get the keyboard here");
+            else { Call(w, "Build"); Pump(300); var has = System.Windows.Input.Keyboard.FocusedElement as System.Windows.Controls.ListBoxItem; Check("        the rows are made anew while one has the keyboard: the selected row has it again, for the arrow keys", has != null && has.IsSelected, System.Windows.Input.Keyboard.FocusedElement); }
+        }
         Check("        the folder and its free room are named", Words("where").StartsWith("Models folder: " + here + "models") && Words("where").EndsWith(" GB free"), Words("where"));
         Pick("slow.basalt");
         Check("a file that is not here: what Basalt says about its model, and Download", About().StartsWith("Test Model A / Mixture of experts. Reads text, images.\nContext up to ") && About().Contains("on up to 2 GPUs.") && About().Contains("Basalt recommends the KV cache int8, nvfp4.") && About().Contains("Basalt recommends a context of ") && About().Contains(" / slow.basalt / On Hugging Face: 0.0 GB.\nAfter the download the drive has ") && Buttons() == "[Download] " && Get<WB>(w, "guideLink").Visible && Get<WB>(w, "repoLink").Visible, About() + " " + Buttons());
