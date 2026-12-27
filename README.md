@@ -17,6 +17,7 @@ BasaltTray is one file, `BasaltTray.exe`. The folder it is in is its *Basalt fol
 
 - **Installs Basalt** from its GitHub releases into `versions\`, after asking. It checks the download against the published SHA-256, and downloads [uv](https://github.com/astral-sh/uv) too when the PC has none.
 - **Updates Basalt** when it starts or when asked, and can go back to the previous version. Basalt keeps running while an update downloads. An update that fails its own check is not put to use, and a new version that does not start is left again by itself and skipped until a newer one is out.
+- **Updates itself:** it says when a newer BasaltTray is out, and replaces its own file after a click, or by itself when it starts. A new version that does not start is swapped back. See [Updates of BasaltTray](#updates-of-basalttray).
 - **Downloads the model** from Hugging Face, after asking. An interrupted download goes on from where it stopped, and the file is checked against the published SHA-256.
 - **Runs the server** without a window, writes its output to `logs\basalt.log`, and ends it when the tray exits. Or [as a Windows service](#basalt-as-a-windows-service), which starts with the PC and goes on when the tray exits.
 - **Models window:** every file of every model that Basalt can run, in one list, with its size on Hugging Face and whether it is in the folder. Download, stop and continue, with speed and time left. Switch Basalt to another file, delete one, or list the files of any other Hugging Face repository.
@@ -52,8 +53,10 @@ The icon is Basalt's own, or BasaltTray's honeycomb until Basalt is installed, w
 | **Settings…** | The settings window. Always about this PC's own Basalt. |
 | **Start with Windows** | Starts BasaltTray when you sign in. |
 | **Run Basalt as a Windows service** | Installs or removes the service. See below. |
+| **Update BasaltTray to …** | Shown at the top when a newer BasaltTray is out. Asks, then [updates it](#updates-of-basalttray). |
 | **Update Basalt on start** | Looks for a newer Basalt each time the tray starts. |
-| **Check for updates now** | Looks for a newer Basalt and a newer model file. |
+| **Update BasaltTray on start** | Puts a newer BasaltTray in place by itself when the tray starts, before it starts Basalt. Off at first: the tray then only says that there is one. |
+| **Check for updates now** | Looks for a newer BasaltTray, a newer Basalt and a newer model file. While another PC is followed, for a newer BasaltTray alone. |
 | **Go back to …** | Shown after an update: returns to the version before it. |
 | **About** | The author, the license, both versions, and links to the projects on GitHub. |
 | **Exit** | Ends BasaltTray, and Basalt with it unless it runs as a Windows service. Basalt is asked to stop first, as with Ctrl+C in its own window, and is ended only when it has not stopped after 10 seconds. `taskkill /IM BasaltTray.exe` without `/F` does the same, and so do signing out and shutting down, with less time to wait. |
@@ -103,7 +106,7 @@ The **Overlay** submenu of the tray menu sets it up:
 - **Find on my network** looks for Basalt around this PC. For each of this PC's addresses that starts with `10.`, `172.16.` to `172.31.` or `192.168.`, it asks the 253 other addresses with the same first three numbers. That goes by the address alone and not by what Windows calls a private network, so the network of a VPN is asked too. It asks on port 11434, and on the port of this PC's own Basalt when that is another one. What answers is shown as *Found*, at most 24 of them, and is put on the list only when you press **Add this one…** on its card. No key is sent for this.
 - While the window is open, every server is asked every second and a half, and one that does not answer every six seconds, or less often when many are silent: those wait for each other, and not the ones that answer for them. A card shows the state, the time an answer takes, the model, and the speed with its course. The right side has the selected server's speed, GPU memory, temperature and requests, and its expert map, which fills up while a model loads. The figures need the server's key. One that was only found shows them when it asks for no key.
 - **Follow this server**, or a double-click, turns the tray and the overlay to it. Following another PC stops the Basalt that the tray started here, after asking. Basalt as a Windows service goes on. Following **This PC** starts it again. On a PC without Basalt the first server that you add is followed at once.
-- While another PC is followed, **Open web page**, **Free GPU now** and **Pause** in the menu work on that PC, and **Copy API key** copies its key. The entries for this PC's own Basalt (start and stop, the log, the service, updates) are left out, and Basalt does not have to be installed here. **Models…** and **Settings…** stay and are about this PC's own Basalt: a model that is chosen there is used when it starts the next time.
+- While another PC is followed, **Open web page**, **Free GPU now** and **Pause** in the menu work on that PC, and **Copy API key** copies its key. The entries for this PC's own Basalt (start and stop, the log, the service, its updates) are left out, and Basalt does not have to be installed here. **Models…** and **Settings…** stay and are about this PC's own Basalt: a model that is chosen there is used when it starts the next time.
 - The status says what is wrong with the followed server: *No answer*, *Starting* while its Basalt starts, *It refuses this address* when Basalt there does not accept the name it was asked under, *Not a Basalt server*, or that the key is missing or not accepted.
 - **Memory** shows how long Hindsight takes to answer, how many memories it holds, when it saved something last, and its banks, with the bots that write to them.
 - **Web search** shows how long SearXNG takes to answer and which search engines it asks. **Try a search** searches once for the word *weather* and shows which of them answered. Nothing else on that page searches.
@@ -173,6 +176,17 @@ Changes are saved with OK. If Basalt runs, the tray asks before it restarts it.
 ![The About window](pics/about.png)
 
 **About** in the tray menu shows who made BasaltTray, its version and the installed Basalt's, and links to the projects.
+
+### Updates of BasaltTray
+
+Soon after its start and then once a day the tray asks GitHub for the [releases of BasaltTray](https://github.com/sirnicolas21/Basalt-Tray/releases). When there is a newer one, a notification says so once, and the tray menu and the About window offer it. Pre-releases count too. Nothing but the question for the list is sent.
+
+- **Update now** downloads the new `BasaltTray.exe` and checks it against the SHA-256 that GitHub publishes, and that it is the version that its release says. Then the tray closes as with Exit, the new file takes the place of the old one, and the new tray starts. That takes a few seconds. Basalt restarts with it, unless it runs as a Windows service.
+- **On start:** with **Update BasaltTray on start** ticked, this happens without a question when the tray starts, and Basalt starts after it. While the tray runs, it only tells you.
+- **When the new version does not start,** the old file goes back and starts again. The tray says so, and does not try that release again by itself. `logs\update.log` has the reason.
+- **In Program Files** Windows asks for permission, also with the tick. The Basalt service is not interrupted: it uses the new file from its next start. Until the PC restarts, the old file can stay there as `BasaltTray.removed.exe`.
+
+There is no second program for this: Windows lets a program that runs be renamed, so BasaltTray makes room for its own successor. To turn the look at GitHub off, set `trayUpdates` in [settings.json](#settingsjson) to `"off"`. **Check for updates now** still works then.
 
 ### Language and theme
 
@@ -261,7 +275,15 @@ A clone can be anywhere, and a build writes only inside it and into NuGet's own 
 </Project>
 ```
 
-The About window links to the repository that `RepositoryUrl` in `BasaltTray.csproj` names. A fork can put its own there; when it is empty, the link is left out.
+The About window links to the repository that `RepositoryUrl` in `BasaltTray.csproj` names, and the tray looks for newer versions of itself there. A fork can put its own there; when it is empty, both are left out.
+
+### Releases
+
+The tray of everyone who has BasaltTray finds a release on GitHub by itself when these three fit together:
+
+- The tag is `v` and the `Version` in `BasaltTray.csproj`, such as `v0.0.0.2`. An exe that has another version than its tag is not installed.
+- The file is named `BasaltTray.exe`, and it is the one in `publish`. The much smaller one in the folder above it does not start alone.
+- The release is published. A draft is not seen, a pre-release is.
 
 ### Tests
 
@@ -302,6 +324,8 @@ In Program Files, `settings.json`, `basalt-args.txt`, `api-key.txt` and the tray
 ```json
 {
   "updateOnStart": true,
+  "trayUpdates": "tell",
+  "skippedTray": "",
   "language": "system",
   "theme": "system",
   "model": {
@@ -353,6 +377,8 @@ In Program Files, `settings.json`, `basalt-args.txt`, `api-key.txt` and the tray
 ```
 
 - `updateOnStart`: look for a newer Basalt each time the tray starts.
+- `trayUpdates`: what to do about a newer BasaltTray. `"tell"` says that there is one, `"start"` also puts it in place when the tray starts, `"off"` does not look.
+- `skippedTray`: the release of BasaltTray that did not start on this PC. It is not tried again by itself.
 - `language`: `system` for the language Windows shows, `en` or `el`.
 - `theme`: `system` for Windows' own light or dark setting, `light` or `dark`.
 - `model.repo`, `model.file`: the model's repository on Hugging Face, as `owner/name`, and its file.
@@ -426,6 +452,7 @@ A value that is missing or makes no sense has its default, and a number outside 
 | `Models/Model.cs` | A model file: download, check, update, delete. |
 | `Models/Catalog.cs` | Basalt's own list of models, and what it recommends for each. |
 | `Setup/Updater.cs` | Installing Basalt, updating it, going back. |
+| `Setup/Renewal.cs` | A newer BasaltTray: finding it, and putting it in the place of the old one. |
 | `Setup/Download.cs` | Downloads that resume, checksums, GitHub release files. |
 | `Setup/Place.cs` | Which folder is for what, in Program Files and elsewhere, and asking for administrator rights. |
 | `Setup/Mover.cs` | The move to Program Files or to any other folder, and updates in Program Files. |

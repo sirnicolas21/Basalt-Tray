@@ -16,6 +16,7 @@
             <StackPanel>
                 <TextBlock Text="BasaltTray" Style="{DynamicResource Head}" Margin="0,-6,0,4" />
                 <TextBlock x:Name="version" Style="{DynamicResource Dim}" />
+                <TextBlock x:Name="news" Visibility="Collapsed"><Run x:Name="said" /><Hyperlink x:Name="act" Style="{DynamicResource Link}" Click="Act"><Run x:Name="does" /></Hyperlink></TextBlock>
                 <TextBlock x:Name="basaltVersion" Style="{DynamicResource Dim}" />
                 <TextBlock x:Name="author" Margin="0,14,0,0" TextWrapping="Wrap" />
                 <TextBlock Text="{l:T 'Free software under the MIT License'}" Style="{DynamicResource Dim}" />

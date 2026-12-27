@@ -22,7 +22,9 @@ static class Program
         if (args.Length > 0 && args[0] == "--move") { Environment.ExitCode = Mover.Move(args, Folder()); return; }
         if (args.Length > 0 && args[0] == "--leave") { Environment.ExitCode = Mover.Vacate(args, Folder()); return; }
         if (args.Length > 0 && args[0] == "--basalt") { Environment.ExitCode = Mover.Basalt(args, Folder()); return; }
-        using var one = new Mutex(true, "BasaltTray.SingleInstance", out bool first);
+        if (args.Length > 0 && args[0] == "--renew") { Environment.ExitCode = Renewal.Raised(args, Folder()); return; }
+        if (args.Length > 0 && args[0] == "--renew-back") { Environment.ExitCode = Renewal.Undo(args, Folder()); return; }
+        using var one = new Mutex(true, Renewal.Single, out bool first);
         if (!first)
         {
             Debug.WriteLine("BasaltTray is already running, so this one ends. Exit the other one from its tray menu first.");
@@ -35,7 +37,9 @@ static class Program
         Faults.Catch(data);
         // It was moved here a moment ago, from the folder that is named. Or that did not work, and it is back where it was.
         string moved = args.Length == 2 && args[0] == "--moved-from" ? args[1] : null;
-        var tray = new Tray(Folder(), moved, args.Length == 2 && args[0] == "--not-moved");
+        // It took the place of the version that is named. Or the release that is named did not start, and this one is back.
+        string was = args.Length == 2 && args[0] == "--updated" ? args[1] : null, not = args.Length == 2 && args[0] == "--not-updated" ? args[1] : null;
+        var tray = new Tray(Folder(), moved, args.Length == 2 && args[0] == "--not-moved", was, not);
         Application.Run(tray);
         // The tray has closed, with all that belongs to it. Another one may start from here on.
         one.Dispose();

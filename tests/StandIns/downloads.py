@@ -15,6 +15,15 @@ def release(tag):
         {"name": name, "size": len(b), "browser_download_url": BASE + "/dl/" + name, "digest": "sha256:" + ("0" * 64 if tag == "v9.9.5" else sha(b))},
         {"name": "basalt-%s-windows-arm64.zip" % tag, "size": 5, "browser_download_url": BASE + "/dl/arm64", "digest": "sha256:" + "1" * 64},
         {"name": "release.json", "size": 5, "browser_download_url": BASE + "/dl/manifest", "digest": "sha256:" + "2" * 64}]}
+# BasaltTray's own releases, as /set?own= names them: tag=file, one after the other with a comma between. No file: a release without the
+# program. A ! before the tag: a draft. A ~ before it: a checksum that is not the file's.
+def own():
+    out = []
+    for one in filter(None, st.get("own", "").split(",")):
+        tag, name = one.split("="); b = blob(name) if name else b""
+        out.append({"tag_name": tag.lstrip("!~"), "draft": tag[0] == "!", "prerelease": True, "assets": [{"name": "BasaltTray.exe", "size": len(b),
+            "browser_download_url": BASE + "/dl/" + name, "digest": "sha256:" + ("0" * 64 if tag[0] == "~" else sha(b))}] if name else []})
+    return out
 class H(http.server.BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
     def log_message(self, *a): pass
@@ -48,6 +57,7 @@ class H(http.server.BaseHTTPRequestHandler):
         log.append("%s %s %s" % (self.command, self.path, self.headers.get("Range") or ""))
         if p == "/gh/releases/latest": return self.js(release(st["latest"]))
         if p.startswith("/gh/releases/tags/"): return self.js(release(p.rsplit("/", 1)[1]))
+        if p == "/own/releases": return self.js(own())
         if p == "/uv/latest":
             b = blob("uv-x86_64-pc-windows-msvc.zip")
             return self.js({"tag_name": "0.0.1", "assets": [

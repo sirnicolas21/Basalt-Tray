@@ -20,7 +20,7 @@ class Tray : ApplicationContext
     readonly NotifyIcon icon = new NotifyIcon();
     readonly System.Windows.Forms.Timer timer = new System.Windows.Forms.Timer();
     readonly Ui.TrayMenu menu;
-    readonly Ui.Entry version, status, open, startStop, restart, free, pause, copyKey, autostart, asService, autoupdate, configure, manage, farItem, askItem, check, rollback, log, about, exit;
+    readonly Ui.Entry version, status, open, startStop, restart, free, pause, copyKey, autostart, asService, autoupdate, autorenew, configure, manage, farItem, askItem, check, rollback, renew, log, about, exit;
     readonly System.Windows.Controls.Separator gap = new System.Windows.Controls.Separator();
     readonly SynchronizationContext ui;
     readonly Server server;
@@ -32,6 +32,7 @@ class Tray : ApplicationContext
     State state = State.Stopped;
     bool wantPause, polling, busy;
     string balloonLink;
+    Action balloonDoes;
     Job job;         // the background work that runs now, or ran last
     SettingsWindow window;
     ModelsWindow models;
@@ -56,15 +57,26 @@ class Tray : ApplicationContext
     readonly List<Question> questions = new List<Question>();     // the questions that are open now
     bool trial;      // just updated, and the new version has not answered yet
     string look;     // the language and theme that are in use
+    readonly string was;            // the version of BasaltTray that this one took the place of a moment ago, or null
+    readonly bool stayed;           // a newer one did not start a moment ago, and this one is back
+    Renewal.Found newer;            // the newer BasaltTray that GitHub has, or null
+    bool looking, looked;           // it is being asked right now. It has answered since this program started
+    string unknown;                 // why it did not answer the last time, or null
+    long lookAt = Environment.TickCount64 + 15000;      // when it is asked again, in TickCount64
+    bool offering;                  // the question about the newer one is open
+    bool tidied;                    // what the last update left behind is being removed
 
     // What is to be done after the tray has closed, in its process. Null: nothing.
     public Action Next;
 
     // root: the Basalt folder, ending in a backslash. from: the folder that this program was moved from a moment ago, or null.
-    // asked: the user was asked about Program Files a moment ago.
-    public Tray(string root, string from = null, bool asked = false)
+    // asked: the user was asked about Program Files a moment ago. was: the version of BasaltTray that this one took the place of
+    // a moment ago, or null. not: the release that should have taken this one's place, and did not start. Or null.
+    public Tray(string root, string from = null, bool asked = false, string was = null, string not = null)
     {
         this.root = root;
+        this.was = was;
+        stayed = not != null;
         data = Place.Open(root);
         bool arrived = from != null && (data != root ? Mover.Arrive(from, data) : Mover.Settled(from, root));
         // A folder that was never set up shows its settings first.
@@ -98,22 +110,25 @@ class Tray : ApplicationContext
         autostart = new Ui.Entry(() => SetAutostart(!autostart.IsChecked));
         asService = new Ui.Entry(ToggleService);
         autoupdate = new Ui.Entry(() => { settings.UpdateOnStart = !settings.UpdateOnStart; settings.Save(); });
+        autorenew = new Ui.Entry(() => { settings.TrayUpdates = settings.TrayUpdates == Renewal.OnStart ? Renewal.Tell : Renewal.OnStart; settings.Save(); });
+        renew = new Ui.Entry(Offer);
+        renew.FontWeight = System.Windows.FontWeights.SemiBold;
         configure = new Ui.Entry(() => ShowSettings(false));
         manage = new Ui.Entry(ShowModels);
         farItem = new Ui.Entry(() => ShowServers());
         askItem = new Ui.Entry(() => OpenAsk(settings.Bots[0], "", IntPtr.Zero));
-        check = new Ui.Entry(() => Work(Lang.T("Checking for updates"), j => Prepare(j, true, true), false));
+        check = new Ui.Entry(() => Work(Lang.T("Checking for updates"), Check, false));
         rollback = new Ui.Entry(() => { if (server.Remote) return; bool was = server.Running; Stop(); GoBack(null, was); });
         log = new Ui.Entry(ShowLog);
         about = new Ui.Entry(ShowAbout);
         exit = new Ui.Entry(Quit);
         // null: a line between two groups.
         foreach (System.Windows.Controls.Control c in new System.Windows.Controls.Control[] {
-            version, status, null,
+            version, status, renew, null,
             open, askItem, copyKey, log, null,
             free, pause, overlay.Menu, null,
             startStop, restart, gap,
-            farItem, manage, configure, autostart, asService, autoupdate, check, rollback, null, about, exit }) menu.Items.Add(c ?? new System.Windows.Controls.Separator());
+            farItem, manage, configure, autostart, asService, autoupdate, autorenew, check, rollback, null, about, exit }) menu.Items.Add(c ?? new System.Windows.Controls.Separator());
         Name();
         menu.Opening += () =>
         {
@@ -123,7 +138,12 @@ class Tray : ApplicationContext
             // While another PC's Basalt is followed, what is only about this PC's own is left out.
             bool far = server.Remote;
             copyKey.Shown = far ? server.Key.Length > 0 : server.Shared;
-            log.Shown = restart.Shown = asService.Shown = autoupdate.Shown = check.Shown = !far;
+            log.Shown = restart.Shown = asService.Shown = autoupdate.Shown = !far;
+            check.Shown = !far || Renewal.Able;     // while another PC's is followed, it is about BasaltTray alone
+            autorenew.Shown = Renewal.Able;
+            autorenew.IsChecked = settings.TrayUpdates == Renewal.OnStart;
+            renew.Shown = newer != null;
+            renew.IsEnabled = !busy;
             startStop.Shown = !far || busy;     // it is Cancel while a download runs
             gap.Visibility = startStop.Visibility;
             autoupdate.IsChecked = settings.UpdateOnStart;
@@ -135,7 +155,7 @@ class Tray : ApplicationContext
 
         icon.MouseUp += (s, e) => { if (e.Button == MouseButtons.Right) menu.Open(); };
         icon.DoubleClick += (s, e) => OpenPage();
-        icon.BalloonTipClicked += (s, e) => { if (balloonLink != null) Launch(balloonLink); };
+        icon.BalloonTipClicked += (s, e) => { if (balloonDoes != null) balloonDoes(); else if (balloonLink != null) Launch(balloonLink); };
         Show(State.Stopped, Lang.T("Stopped"));
         icon.Visible = true;
         settings.Warn = Faults.Warn = t => Balloon(t, ToolTipIcon.Warning);
@@ -151,8 +171,14 @@ class Tray : ApplicationContext
 
         timer.Interval = 3000;
         soon.Tick += (s, e) => { soon.Stop(); Poll(); };
-        timer.Tick += (s, e) => { if (settings.Reload()) { Relook(); overlay.Reload(); Astray(); Refollow(); Rekey(); } server.Watch(); Poll(); };
+        timer.Tick += (s, e) => { if (settings.Reload()) { Relook(); overlay.Reload(); Astray(); Refollow(); Rekey(); } server.Watch(); Poll(); Glance(); };
         timer.Start();
+        if (was != null) Later(() => Balloon(Lang.T("BasaltTray was updated from {0} to {1}. Click to see what is new.", was, Renewal.Own), ToolTipIcon.Info, AboutWindow.Home + "/releases"));
+        if (stayed)
+        {
+            if (!settings.Unread) { settings.SkippedTray = not; settings.Save(); }
+            Later(() => Balloon(Lang.T("BasaltTray {0} did not start here, so {1} is back. Details are in logs\\update.log.", not.TrimStart('v'), Renewal.Own), ToolTipIcon.Warning));
+        }
         if (arrived) Settle(from);
         else if (from != null) Later(() => Balloon(Lang.T("The settings could not be copied from {0}, so nothing was removed there.", from.TrimEnd('\\')), ToolTipIcon.Warning));
         if (Empty) { Show(State.Stopped, Lang.T("Not set up")); Later(() => Welcome(!fresh)); }
@@ -180,8 +206,20 @@ class Tray : ApplicationContext
 
     void Begin()
     {
-        if (server.Remote) { Show(State.Starting, Lang.T("Connecting")); Poll(); return; }      // nothing is needed on this PC for that
-        if (settings.UpdateOnStart) Work(Lang.T("Checking for updates"), j => Prepare(j, true, false));
+        // The best moment for a newer BasaltTray: Basalt does not run yet, so nothing is cut off.
+        bool own = Renewal.Able && settings.TrayUpdates == Renewal.OnStart && was == null && !stayed;
+        if (server.Remote)      // nothing is needed on this PC for that
+        {
+            Show(State.Starting, Lang.T("Connecting"));
+            Poll();
+            if (own) Work(Lang.T("Checking for updates"), j => Renewed(j, out bool _) ?? new Outcome(), false);
+        }
+        else if (own) Work(Lang.T("Checking for updates"), j =>
+        {
+            Outcome o = Renewed(j, out bool lost);
+            return o ?? Prepare(j, settings.UpdateOnStart && !lost, false);      // without GitHub there is nothing newer for Basalt either
+        });
+        else if (settings.UpdateOnStart) Work(Lang.T("Checking for updates"), j => Prepare(j, true, false));
         else Start();
     }
 
@@ -302,6 +340,7 @@ class Tray : ApplicationContext
         var w = aboutWindow = new AboutWindow(updater.Installed);
         signals.Watch(w);
         w.Closed += (s, e) => aboutWindow = null;
+        if (Renewal.Able && !looked && settings.TrayUpdates != Renewal.Off) AskGitHub(); else Tell();
         w.Show();
     }
 
@@ -461,6 +500,8 @@ class Tray : ApplicationContext
         autostart.Text = Lang.T("Start with Windows");
         asService.Text = Lang.T("Run Basalt as a Windows service");
         autoupdate.Text = Lang.T("Update Basalt on start");
+        autorenew.Text = Lang.T("Update BasaltTray on start");
+        renew.Text = newer == null ? "" : Lang.T("Update BasaltTray to {0}…", newer.Name);
         check.Text = Lang.T("Check for updates now");
         rollback.Text = Lang.T("Go back to {0}", updater.Previous ?? "");
         about.Text = Lang.T("About");
@@ -677,6 +718,7 @@ class Tray : ApplicationContext
     {
         if (quitting) return;
         quitting = true;
+        if (was != null) Renewal.Up();      // it was up, also when it ends this early
         try
         {
             timer.Stop();
@@ -724,6 +766,141 @@ class Tray : ApplicationContext
 
     bool Ready { get { return updater.Installed != null && pack.Present; } }
 
+    // At each look of the timer. Once a day, and soon after the start, GitHub is asked for a newer BasaltTray.
+    void Glance()
+    {
+        if (!tidied)
+        {
+            tidied = true;
+            if (was != null) Renewal.Up();      // the messages are handled, so this one is up
+            ThreadPool.QueueUserWorkItem(_ => Renewal.Tidy(root));
+        }
+        if (Renewal.Able && settings.TrayUpdates != Renewal.Off && Environment.TickCount64 >= lookAt) AskGitHub();
+    }
+
+    void AskGitHub()
+    {
+        if (looking) return;
+        looking = true;
+        lookAt = Environment.TickCount64 + 3600 * 1000;     // when this one gets no answer
+        Tell();
+        ThreadPool.QueueUserWorkItem(_ =>
+        {
+            Renewal.Found f = null;
+            string wrong = null;
+            try { f = Renewal.Newest(); }
+            catch (Exception e) when (Renewal.Lost(e)) { wrong = e.Message; }
+            Later(() =>
+            {
+                looking = false;
+                unknown = wrong;
+                if (wrong == null) Know(f);
+                Tell();
+            });
+        });
+    }
+
+    // f: the newer BasaltTray that GitHub has, or null for none. It is told once, and stays in the menu.
+    void Know(Renewal.Found f, bool quiet = false)
+    {
+        looked = true;
+        unknown = null;
+        lookAt = Environment.TickCount64 + 24 * 3600 * 1000;
+        bool news = f != null && (newer == null || newer.Tag != f.Tag);
+        newer = f;
+        Name();
+        if (news && !quiet && f.Tag != settings.SkippedTray) Balloon(Lang.T("BasaltTray {0} is out. Click here to update.", f.Name), ToolTipIcon.Info, null, Offer);
+    }
+
+    // What the About window says about it.
+    void Tell()
+    {
+        AboutWindow w = aboutWindow;
+        if (w == null || !Renewal.Able) return;
+        if (looking) w.Say(Lang.T("Checking for updates"), null, null);
+        else if (newer != null) w.Say(Lang.T("Version {0} is out.", newer.Name), Lang.T("Update…"), Offer);
+        else if (unknown != null) { w.Say(Lang.T("GitHub did not answer."), Lang.T("Try again"), AskGitHub); }
+        else if (looked) w.Say(Lang.T("This is the newest version."), null, null);
+        else w.Say("", Lang.T("Check for updates"), AskGitHub);
+    }
+
+    // Asks whether to update BasaltTray, and does it.
+    void Offer()
+    {
+        Renewal.Found f = newer;
+        if (f == null || offering || quitting) return;
+        if (busy) { Balloon(Lang.T("Basalt is downloading or installing right now. Try again when that is done."), ToolTipIcon.Info); return; }
+        offering = true;
+        try
+        {
+            var q = new Question(Lang.T("Update BasaltTray from {0} to {1}?\n\nIt closes, and starts again as the new version.", Renewal.Own, f.Name)
+                + (server.Running && !server.AsService ? " " + Lang.T("Basalt restarts with it. A request that is running would be cut off.") : "")
+                + (Place.Kept(root) ? "\n\n" + Lang.T("Windows asks for permission, because BasaltTray is in Program Files.") : ""),
+                false, Lang.T("Update now"), Lang.T("Not now"), Lang.T("What is new")) { Aside = () => Launch(f.Page) };
+            Wait(q);
+            if (quitting || !q.Yes) return;
+        }
+        finally { offering = false; }
+        if (busy) { Balloon(Lang.T("Basalt is downloading or installing right now. Try again when that is done."), ToolTipIcon.Info); return; }
+        Work(Lang.T("Updating BasaltTray"), j => Take(j, f), false);
+    }
+
+    // On a worker thread. Has the new BasaltTray ready. What is left takes place after the tray has closed.
+    Outcome Take(Job j, Renewal.Found f)
+    {
+        string exe = Environment.ProcessPath, fresh = null, update = Place.Log(data, "update.log"), language = settings.Language, theme = settings.Theme;
+        if (Place.Kept(root))
+        {
+            int code = Place.Raise(-1, "--renew", f.Tag, language, theme);
+            if (code == -1 || code == Mover.Cancelled) throw new OperationCanceledException();
+            if (code != 0) return new Outcome { Error = Lang.T("BasaltTray could not be updated to {0}. Details are in logs\\update.log.", f.Name) };
+        }
+        else fresh = Renewal.Fetch(j, f, Path.GetDirectoryName(exe));
+        return new Outcome { Then = () => Renewal.Go(exe, fresh, f.Tag, update, language, theme) };
+    }
+
+    // On a worker thread, at the start of the tray. Null: it stays as it is. lost: GitHub could not be reached.
+    Outcome Renewed(Job j, out bool lost)
+    {
+        lost = false;
+        try
+        {
+            Renewal.Found f = Renewal.Newest(j);
+            if (f == null || f.Tag == settings.SkippedTray) return null;
+            if (Place.Kept(root) && !j.Confirm(Lang.T("Update BasaltTray from {0} to {1}?", Renewal.Own, f.Name) + "\n\n" + Lang.T("Windows asks for permission, because BasaltTray is in Program Files.")))
+            {
+                Later(() => Know(f, true));
+                return null;
+            }
+            Outcome o = Take(j, f);
+            return o.Then != null ? o : null;
+        }
+        catch (OperationCanceledException) when (!j.Cancelled) { return null; }      // no permission: Basalt starts all the same
+        catch (Exception e) when (Renewal.Lost(e) || e is UnauthorizedAccessException)
+        {
+            j.Log(e.Message);
+            lost = e is System.Net.Http.HttpRequestException http && http.StatusCode == null;
+            return null;
+        }
+    }
+
+    // On a worker thread, for "Check for updates now": BasaltTray, Basalt and the model. While another PC's Basalt is followed,
+    // BasaltTray alone.
+    Outcome Check(Job j)
+    {
+        Renewal.Found f = null;
+        if (Renewal.Able)
+        {
+            try { f = Renewal.Newest(); }
+            catch (Exception e) when (Renewal.Lost(e)) { return new Outcome { Error = Lang.T("Could not look for updates.") + " " + e.Message }; }
+            Later(() => { Know(f, true); Tell(); });
+        }
+        Outcome o = server.Remote ? new Outcome() : Prepare(j, true, true);
+        o.Offer = f;
+        if (f == null && o.Error == null && o.Message == null && !o.Declined) o.Message = Lang.T("Everything is up to date.");
+        return o;
+    }
+
     // On a worker thread. Installs what is missing. update: also moves to a newer Basalt. all: and to a newer model.
     Outcome Prepare(Job j, bool update, bool all)
     {
@@ -731,7 +908,6 @@ class Tray : ApplicationContext
         if (updater.Installed != null && !a.Declined) b = pack.Prepare(j, all);
         var o = new Outcome { Updated = a.Updated, Declined = a.Declined || b.Declined, Link = a.Link,
             Error = Join(a.Error, b.Error), Message = Join(a.Message, b.Message) };
-        if (all && o.Error == null && o.Message == null && !o.Declined) o.Message = Lang.T("Basalt and the model are up to date.");
         return o;
     }
 
@@ -777,6 +953,8 @@ class Tray : ApplicationContext
             {
                 busy = idled = false;
                 overlay.SetFetch(-1, false);
+                if (o.Then != null) { Next = o.Then; End(false); return; }
+                if (o.Offer != null) Later(Offer);      // once this is done
                 trial = o.Updated;
                 if (o.Error != null) Balloon(o.Error, ToolTipIcon.Warning);
                 else if (o.Message != null) Balloon(o.Message, ToolTipIcon.Info, o.Link);
@@ -1071,9 +1249,11 @@ class Tray : ApplicationContext
         catch (Exception e) { Balloon(e.Message, ToolTipIcon.Error); }
     }
 
-    void Balloon(string text, ToolTipIcon kind, string link = null)
+    // link: what a click on it opens. does: what a click does in place of that.
+    void Balloon(string text, ToolTipIcon kind, string link = null, Action does = null)
     {
         balloonLink = link;
+        balloonDoes = does;
         icon.ShowBalloonTip(6000, "Basalt", text.Length > 250 ? text.Substring(0, 250) : text, kind);
     }
 

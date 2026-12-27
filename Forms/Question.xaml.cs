@@ -16,6 +16,7 @@ sealed partial class Question : Ui.Pane
     readonly string words;
 
     public bool Yes, Other;         // Other: the third button
+    public Action Aside;            // what the third button does, when the question stays open for it
 
     // The words on the buttons, where Yes and No do not say enough. third: one more button.
     public Question(string question, bool quiet, string agree = null, string refuse = null, string third = null)
@@ -43,7 +44,7 @@ sealed partial class Question : Ui.Pane
 
     void Agree(object sender, RoutedEventArgs e) { Answer(true); }
     void Refuse(object sender, RoutedEventArgs e) { Answer(false); }
-    void Choose(object sender, RoutedEventArgs e) { Other = true; Answer(false); }
+    void Choose(object sender, RoutedEventArgs e) { if (Aside != null) { Aside(); return; } Other = true; Answer(false); }
 
     protected override void OnContentRendered(EventArgs e)
     {

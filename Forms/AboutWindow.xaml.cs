@@ -26,6 +26,19 @@ sealed partial class AboutWindow : Ui.Pane
         Loaded += (s, e) => close.Focus();
     }
 
+    Action deed;
+
+    // What is known about a newer BasaltTray, and what a click can do about it. does: null for nothing.
+    public void Say(string text, string does, Action deed)
+    {
+        news.Visibility = Visibility.Visible;
+        said.Text = does != null && text.Length > 0 ? text + " " : text;
+        this.does.Text = does ?? "";
+        this.deed = deed;
+    }
+
+    void Act(object sender, RoutedEventArgs e) { if (deed != null) deed(); }
+
     void Leave(object sender, RoutedEventArgs e) { Close(); }
 
     void Open(object sender, RoutedEventArgs e)

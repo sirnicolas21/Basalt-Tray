@@ -15,7 +15,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 WORK, RUN, FILES = (os.path.join(HERE, "work", *p) for p in ((), ("run",), ("files",)))
 STAND = os.path.join(HERE, "StandIns")
 CSC = os.path.expandvars(r"%WINDIR%\Microsoft.NET\Framework64\v4.0.30319\csc.exe")
-SUITES = ["Windows", "FirstStart", "Core", "LoadMap", "Models", "Install", "Questions", "Servers", "Ask", "Comb", "Stop"]
+SUITES = ["Windows", "FirstStart", "Core", "LoadMap", "Models", "Install", "Questions", "Servers", "Ask", "Comb", "Stop", "Renewal"]
 failed = []
 
 join = os.path.join
@@ -44,6 +44,8 @@ def make_files():
     os.makedirs(FILES, exist_ok=True)
     for name in ("basalt", "basalt-stop", "uv"):
         subprocess.run([CSC, "-nologo", "-out:" + join(FILES, name + ".exe"), join(STAND, name + ".cs")], check=True, stdout=subprocess.DEVNULL)
+    for name, how in (("own-up", []), ("own-dead", ["-define:DEAD"])):
+        subprocess.run([CSC, "-nologo", *how, "-out:" + join(FILES, name + ".exe"), join(STAND, "newtray.cs")], check=True, stdout=subprocess.DEVNULL)
     chunk = lambda kind, b: struct.pack(">I", len(b)) + kind + b + struct.pack(">I", zlib.crc32(kind + b))
     icon = b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", 32, 32, 8, 6, 0, 0, 0)) + chunk(b"IDAT", zlib.compress((b"\0" + b"\xf2\x66\x2b\xff" * 32) * 32)) + chunk(b"IEND", b"")
     project = '[project]\nname = "basalt"\nversion = "0"\nrequires-python = ">=3.8"\ndependencies = []\n\n[tool.uv]\npackage = false\n'
@@ -186,6 +188,14 @@ def ask():
     with StandIn("fakeask.py", 18841): test("Ask", "Ask", folder("ask"), options.lang, options.theme, 18841)
 
 
+def renewal():
+    d = folder("renewal")
+    tray = basalt_folder(join(d, "tray"), 18851, {"updateOnStart": False, "language": options.lang, "theme": options.theme, "model": {"repo": "own/repo", "file": "m.basalt", "folder": ""},
+                         "ask": {"bots": [{"name": "A", "hotkey": ""}]}, "overlay": {"show": False}}, program="basalt-stop.exe")
+    write(join(tray, "models", "m.basalt"), "dummy")
+    with Downloads(18852) as s: s.set(); test("Renewal", "Renewal", d, s.at, options.lang, options.theme, env={"BASALT_TEST_FILES": FILES})
+
+
 def comb():
     for theme in ("dark", "light"): test("Comb " + theme, "Comb", folder("comb-" + theme), theme)
 
@@ -267,6 +277,6 @@ if __name__ == "__main__":
                 pool.submit(lane, ("Models", models), ("Install", install), ("Questions", questions)),
                 pool.submit(lane, ("Servers", servers))]        # the longest: it watches what the window does over minutes
     for j in jobs: j.result()
-    lane(("Ask", ask), ("Stop", stop), ("Pictures", pictures))
+    lane(("Ask", ask), ("Renewal", renewal), ("Stop", stop), ("Pictures", pictures))
     print("%s, %d s" % ("all fine" if not failed else "failed: " + ", ".join(failed), time.time() - began))
     sys.exit(bool(failed))

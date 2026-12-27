@@ -16,6 +16,9 @@ class Settings
     static readonly string[] Positions = { "top-left", "top-middle", "top-right", "bottom-left", "bottom-middle", "bottom-right", "dragged", "bar-top", "bar-bottom" };
 
     public bool UpdateOnStart, Show, TwoLines, Locked;
+    public string TrayUpdates;                      // what to do about a newer BasaltTray: one of these
+    public static readonly string[] Updates = { Renewal.Tell, Renewal.OnStart, Renewal.Off };
+    public string SkippedTray;                      // the release of BasaltTray that did not start here. Empty: none
     public int Place, Opacity, DragX, DragY;        // the drag position is in 1/10000 of the free space
     public int AskWidth = 680, AskHeight = 300;     // of Quick ask's window, and of the answer in it
     public string Monitor;                          // empty: the main one
@@ -179,7 +182,7 @@ class Settings
     // when there is none here yet. Which one is followed stays as it is here.
     public void CopyLook(Settings s)
     {
-        UpdateOnStart = s.UpdateOnStart; Show = s.Show; TwoLines = s.TwoLines; Locked = s.Locked;
+        UpdateOnStart = s.UpdateOnStart; TrayUpdates = s.TrayUpdates; Show = s.Show; TwoLines = s.TwoLines; Locked = s.Locked;
         Place = s.Place; Opacity = s.Opacity; DragX = s.DragX; DragY = s.DragY; Monitor = s.Monitor;
         AskWidth = s.AskWidth; AskHeight = s.AskHeight;
         if (Servers.Count == 0 && s.Servers.Count > 0) Servers = s.Servers;
@@ -198,6 +201,9 @@ class Settings
         var bar = d.TryGetValue("overlay", out o) ? o as Dictionary<string, object> : null;
         bar = bar ?? new Dictionary<string, object>();
         UpdateOnStart = Get(d, "updateOnStart", true);
+        TrayUpdates = Get(d, "trayUpdates", Renewal.Tell);
+        if (Array.IndexOf(Updates, TrayUpdates) < 0) TrayUpdates = Renewal.Tell;
+        SkippedTray = Get(d, "skippedTray", "");
         Language = Get(d, "language", "system");
         if (Array.IndexOf(Languages, Language) < 0) Language = "system";
         Theme = Get(d, "theme", "system");
@@ -334,6 +340,8 @@ class Settings
         string text = string.Join(Environment.NewLine, new[] {
             "{",
             "  \"updateOnStart\": " + Bool(UpdateOnStart) + ",",
+            "  \"trayUpdates\": " + Quote(TrayUpdates) + ",",
+            "  \"skippedTray\": " + Quote(SkippedTray) + ",",
             "  \"language\": " + Quote(Language) + ",",
             "  \"theme\": " + Quote(Theme) + ",",
             "  \"model\": {",

@@ -18,7 +18,8 @@ using System.Threading;
 static class Mover
 {
     public const int Cancelled = 10;        // exit code: the user stopped it
-    const string Exe = "BasaltTray.exe", Gone = "BasaltTray.removed", Previous = "previous-version.txt", Skipped = "skipped-version.txt";
+    public const string Gone = "BasaltTray.removed";       // a program file that is out of use, and may still run
+    const string Exe = "BasaltTray.exe", Previous = "previous-version.txt", Skipped = "skipped-version.txt";
 
     // ---- in the process of the tray that has closed ----
 
@@ -217,7 +218,7 @@ static class Mover
         finally { if (stopped) service.Start(); }
     }
 
-    static void Dress(string language, string theme) { Lang.Use(language); Shell.Look(theme); }
+    public static void Dress(string language, string theme) { Lang.Use(language); Shell.Look(theme); }
 
     // ---- in the tray that starts in the new place ----
 
