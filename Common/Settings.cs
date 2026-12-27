@@ -17,6 +17,7 @@ class Settings
 
     public bool UpdateOnStart, Show, TwoLines, Locked;
     public int Place, Opacity, DragX, DragY;        // the drag position is in 1/10000 of the free space
+    public int AskWidth = 680, AskHeight = 300;     // of Quick ask's window, and of the answer in it
     public string Monitor;                          // empty: the main one
     public string ModelRepo, ModelFile;             // on Hugging Face, and in the models folder
     public string ModelFolder;                      // empty: models\ here
@@ -177,6 +178,7 @@ class Settings
     {
         UpdateOnStart = s.UpdateOnStart; Show = s.Show; TwoLines = s.TwoLines; Locked = s.Locked;
         Place = s.Place; Opacity = s.Opacity; DragX = s.DragX; DragY = s.DragY; Monitor = s.Monitor;
+        AskWidth = s.AskWidth; AskHeight = s.AskHeight;
         if (Servers.Count == 0 && s.Servers.Count > 0) Servers = s.Servers;
         if (Memory == null) { Memory = s.Memory; Bots = s.Bots; }
         if (Search.Length == 0) Search = s.Search;
@@ -228,6 +230,8 @@ class Settings
         Stray = named.Length > 0 && Following.Length == 0 ? named : null;
         var quick = d.TryGetValue("ask", out o) ? o as Dictionary<string, object> : null;
         quick = quick ?? new Dictionary<string, object>();
+        AskWidth = Between(Get(quick, "width", 680), 680, 5000);
+        AskHeight = Between(Get(quick, "answerHeight", 300), 120, 5000);
         var mind = quick.TryGetValue("memory", out o) ? o as Dictionary<string, object> : null;
         mind = mind ?? new Dictionary<string, object>();
         string where = Address(Get(mind, "address", ""), 8888);
@@ -342,6 +346,8 @@ class Settings
             "    \"list\": [" + (servers.Count == 0 ? "]" : Environment.NewLine + string.Join(Environment.NewLine, servers) + Environment.NewLine + "    ]"),
             "  },",
             "  \"ask\": {",
+            "    \"width\": " + AskWidth + ",",
+            "    \"answerHeight\": " + AskHeight + ",",
             "    \"memory\": {",
             "      \"address\": " + Quote(mind == null ? "" : mind.Address) + ",",
             "      \"key\": " + Quote(mindKey),

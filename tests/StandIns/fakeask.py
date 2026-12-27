@@ -1,5 +1,5 @@
 # Stand-ins for Quick ask. python fakeask.py <port> : a Basalt that streams (key "basalt-key") a Hindsight (key "mind-key") and a SearXNG, all on this port of 127.0.0.1.
-# /set?mode=ok|err500|breakoff|errline|length|slow|think|hang|search|searchon|searchodd|searchstill  &searx=ok|nojson|slow|empty|limit|engines|once  &paused= &loading= &loaded= &late=<seconds for a recall> &refusekeep=1   /seen   /reset
+# /set?mode=ok|err500|blind|breakoff|errline|length|slow|think|hang|search|searchon|searchodd|searchstill  &searx=ok|nojson|slow|empty|limit|engines|once  &paused= &loading= &loaded= &late=<seconds for a recall> &refusekeep=1   /seen   /reset
 import sys, json, time, threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs, unquote
@@ -49,6 +49,7 @@ class H(BaseHTTPRequestHandler):
         if p == "/v1/chat/completions":
             if not self.allowed("basalt-key"): return
             seen["chats"].append(d); m = st["mode"]
+            if m == "blind": return self.out(400, {"error": {"message": "this server was started without image input"}})
             if m == "err500": return self.out(500, {"error": {"message": "x"}})
             self.send_response(200); self.send_header("Content-Type", "text/event-stream"); self.send_header("Connection", "close"); self.end_headers(); self.close_connection = True
             def ev(delta, fin=None): self.wfile.write(("data: " + json.dumps({"choices": [{"index": 0, "delta": delta, "finish_reason": fin}]}, ensure_ascii=False) + "\n\n").encode("utf-8")); self.wfile.flush()

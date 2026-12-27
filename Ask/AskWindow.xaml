@@ -4,21 +4,38 @@
          xmlns:ui="clr-namespace:Ui"
          xmlns:l="clr-namespace:Words"
          x:ClassModifier="internal"
-         Title="{l:T 'Quick ask'}" Width="680" SizeToContent="Height" ResizeMode="NoResize" ShowInTaskbar="False" Topmost="True">
+         Title="{l:T 'Quick ask'}" Width="680" MinWidth="680" SizeToContent="Height" ShowInTaskbar="False" Topmost="True">
     <StackPanel Margin="16,10,16,16">
         <DockPanel>
-            <Button x:Name="setup" DockPanel.Dock="Right" Content="{l:T 'Bots…'}" MinWidth="90"
+            <Button x:Name="setup" DockPanel.Dock="Right" Content="{l:T 'Bots…'}" MinWidth="90" Margin="8,0,0,0"
                     ToolTip="{l:T 'Add and change the bots: what each is told, its shortcut and its memory.'}" />
+            <Button x:Name="pick" DockPanel.Dock="Right" Content="{l:T 'Picture…'}" MinWidth="90"
+                    ToolTip="{l:T 'Adds pictures to your question. You can also paste one with Ctrl+V, or drop it on this window.'}" />
             <ComboBox x:Name="who" Width="230" HorizontalAlignment="Left" />
         </DockPanel>
         <TextBlock x:Name="quote" Style="{DynamicResource Dim}" MaxHeight="36" TextTrimming="CharacterEllipsis" Margin="2,10,2,0" />
+        <ItemsControl x:Name="strip" Margin="0,10,0,0" Visibility="Collapsed" Focusable="False">
+            <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+            <ItemsControl.ItemTemplate>
+                <DataTemplate>
+                    <Grid Margin="0,0,8,4" ToolTip="{Binding Name}">
+                        <Border BorderThickness="1" BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}">
+                            <Image Source="{Binding Small}" Height="72" MinWidth="32" MaxWidth="300" />
+                        </Border>
+                        <Button Click="Without" Content="✕" Width="22" Height="22" MinWidth="0" MinHeight="0" Padding="0" FontSize="10" Margin="3"
+                                HorizontalAlignment="Right" VerticalAlignment="Top" Background="{DynamicResource SolidBackgroundFillColorBaseBrush}"
+                                ToolTip="{l:T 'Takes this picture out.'}" AutomationProperties.Name="{l:T 'Takes this picture out.'}" />
+                    </Grid>
+                </DataTemplate>
+            </ItemsControl.ItemTemplate>
+        </ItemsControl>
         <DockPanel Margin="0,10,0,0">
             <Button x:Name="go" DockPanel.Dock="Right" Style="{DynamicResource AccentButtonStyle}" MinWidth="90" Margin="8,0,0,0" VerticalAlignment="Stretch"
                     ToolTip="{l:T 'Enter does the same. Shift+Enter starts a new line.'}" />
             <TextBox x:Name="input" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="54" MaxHeight="160" VerticalScrollBarVisibility="Auto" VerticalContentAlignment="Top" />
         </DockPanel>
         <UniformGrid x:Name="jobRow" Rows="1" Margin="-4,8,-4,0" />
-        <RichTextBox x:Name="answer" Visibility="Collapsed" Height="300" Margin="0,10,0,0" Padding="10,8" IsReadOnly="True" IsDocumentEnabled="True"
+        <RichTextBox x:Name="answer" Visibility="Collapsed" Margin="0,10,0,0" Padding="10,8" IsReadOnly="True" IsDocumentEnabled="True"
                      IsInactiveSelectionHighlightEnabled="True" VerticalScrollBarVisibility="Auto" />
         <DockPanel Margin="2,10,2,0" MinHeight="20">
             <Button x:Name="facts" DockPanel.Dock="Right" Style="{DynamicResource LinkButton}" Margin="14,0,0,0" Visibility="Collapsed"

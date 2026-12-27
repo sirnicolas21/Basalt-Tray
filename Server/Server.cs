@@ -445,7 +445,7 @@ class Server
                     if (!a.IsSuccessStatusCode)
                     {
                         if (at != null && (a.StatusCode == System.Net.HttpStatusCode.Unauthorized || a.StatusCode == System.Net.HttpStatusCode.Forbidden)) refused = at;
-                        throw new HttpRequestException("Basalt answered " + (int)a.StatusCode + ".", null, a.StatusCode);
+                        throw new HttpRequestException(a.StatusCode == System.Net.HttpStatusCode.BadRequest ? Reason(a) : "Basalt answered " + (int)a.StatusCode + ".", null, a.StatusCode);
                     }
                     using (var s = new StreamReader(a.Content.ReadAsStream(), Encoding.UTF8))
                     {
@@ -469,6 +469,23 @@ class Server
             catch (Exception) when (stop.IsCancellationRequested) { throw new OperationCanceledException(stop); }
             catch (Exception) when (limit.IsCancellationRequested) { throw new TimeoutException("Basalt did not answer in time."); }
         }
+    }
+
+    // What Basalt says about a request that it did not take: {"error": {"message": "…"}}
+    static string Reason(HttpResponseMessage a)
+    {
+        try
+        {
+            var some = new char[4096];
+            using (var s = new StreamReader(a.Content.ReadAsStream(), Encoding.UTF8))
+            {
+                object o;
+                string all = new string(some, 0, s.ReadBlock(some, 0, some.Length));
+                if (Json.Object(all).TryGetValue("error", out o) && o is Dictionary<string, object> e && e.TryGetValue("message", out o) && o is string) return (string)o;
+            }
+        }
+        catch (Exception e) when (e is IOException || e is HttpRequestException || e is System.Text.Json.JsonException) { }
+        return "Basalt answered " + (int)a.StatusCode + ".";
     }
 
     const int Silence = 300000;     // a model that is loaded first takes its time, and so does a long text

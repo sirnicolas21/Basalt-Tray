@@ -153,6 +153,9 @@ static class Native
     public static void Put(IntPtr window, Rectangle a) { SetWindowPos(window, IntPtr.Zero, a.X, a.Y, a.Width, a.Height, 0x14); }
     public static void Show(IntPtr window, bool on) { ShowWindow(window, on ? 8 : 0); }     // 8: without taking the keyboard
 
+    // Takes the minimize and maximize buttons off a window that can be resized.
+    public static void OnlyClose(IntPtr window) { SetWindowLongW(window, -16, GetWindowLongW(window, -16) & ~0x30000); }
+
     // Whether the mouse goes through to what is under this window.
     public static void LetThrough(IntPtr window, bool on)
     {

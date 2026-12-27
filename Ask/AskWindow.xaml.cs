@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Collections.ObjectModel;
 using System.Diagnostics;
 using System.Linq;
 using System.Runtime.InteropServices;
@@ -8,10 +9,12 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Documents;
 using System.Windows.Input;
+using System.Windows.Interop;
+using System.Windows.Media;
 using System.Windows.Threading;
 
 // Quick ask: a small window over the other programs that asks the Basalt which the tray follows, about the text that was
-// selected or about anything else. With a SearXNG server the model can search the web for its answer.
+// selected, about pictures or about anything else. With a SearXNG server the model can search the web for its answer.
 // Its bots each have instructions and a memory of their own. One window is one conversation.
 sealed partial class AskWindow : Ui.Pane
 {
@@ -22,7 +25,10 @@ sealed partial class AskWindow : Ui.Pane
     readonly string text;           // what was selected. Empty: nothing
     readonly IntPtr from;           // the window it was selected in
     readonly SynchronizationContext ui;
-    readonly Button[] jobs = new Button[4];
+    readonly Button[] jobs = new Button[5];
+    const int Extract = 4;          // the job that is only there with a picture
+    readonly ObservableCollection<Picture> pictures = new ObservableCollection<Picture>();      // for the next question
+    int coming;                     // pictures that are being read
     readonly DispatcherTimer flow = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(40) }, wait = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(700) };
     // The words that show all of a long text, which stands there with its first lines.
     readonly List<Hyperlink> folds = new List<Hyperlink>();
@@ -44,20 +50,41 @@ sealed partial class AskWindow : Ui.Pane
         string shown = string.Join(" ", this.text.Substring(0, Math.Min(400, this.text.Length)).Split(new[] { ' ', '\r', '\n', '\t' }, StringSplitOptions.RemoveEmptyEntries));
         quote.Text = "“" + shown + (this.text.Length > 400 ? "…" : "") + "”";
         quote.Visibility = Seen(this.text.Length > 0);
-        string[] names = { Lang.T("Translate"), Lang.T("Fix spelling"), Lang.T("Summarize"), Lang.T("Explain") };
-        string other = Other(true), on = "\n" + Lang.T("It works on the selected text, or on what you typed here.");
+        string[] names = { Lang.T("Translate"), Lang.T("Fix spelling"), Lang.T("Summarize"), Lang.T("Explain"), Lang.T("Extract text") };
+        string other = Other(true), on = "\n" + Lang.T("It works on the pictures you added. Without one, on the selected text or on what you typed here.");
         string[] does = {
             other == null ? Lang.T("Translates into English.") : Lang.T("Translates into English, and a text that is in English already into {0}.", other),
             Lang.T("Corrects spelling, grammar and punctuation. Language, meaning and tone stay as they are."),
             Lang.T("Says in a few short sentences what is in it, in its own language."),
-            Lang.T("Says simply and briefly what it means.") };
+            Lang.T("Says simply and briefly what it means."),
+            Lang.T("Writes out the text in the picture, word for word.") };
         for (int i = 0; i < jobs.Length; i++)
         {
             int n = i;
-            jobs[i] = new Button { Content = names[i], ToolTip = does[i] + on, Margin = new Thickness(4, 0, 4, 0), HorizontalAlignment = HorizontalAlignment.Stretch };
+            jobs[i] = new Button { Content = names[i], ToolTip = does[i] + (i == Extract ? "" : on), Padding = new Thickness(4, 5, 4, 6), Margin = new Thickness(4, 0, 4, 0), HorizontalAlignment = HorizontalAlignment.Stretch };
             jobs[i].Click += (s, e) => Job(n);
-            jobRow.Children.Add(jobs[i]);
+            jobRow.Children.Insert(i == Extract ? 0 : i, jobs[i]);
         }
+        strip.ItemsSource = pictures;
+        pictures.CollectionChanged += (s, e) => Lay();
+        Lay();
+        pick.Click += (s, e) => Pick();
+        // A picture on the clipboard is pasted wherever the keyboard is in this window. A text goes its usual way.
+        // The binding is for the keys, when the keyboard is on a button. What it does is up to the two handlers, which come before a box's own.
+        CommandBindings.Add(new CommandBinding(ApplicationCommands.Paste));
+        CommandManager.AddPreviewCanExecuteHandler(this, (s, e) => { if (e.Command == ApplicationCommands.Paste && Held() != null) e.CanExecute = e.Handled = true; });
+        CommandManager.AddPreviewExecutedHandler(this, (s, e) =>
+        {
+            IDataObject d = e.Command == ApplicationCommands.Paste ? Held() : null;
+            if (d == null) return;
+            e.Handled = true;
+            Add(() => Picture.From(d));
+        });
+        AllowDrop = true;
+        DragEventHandler over = (s, e) => { if (Picture.In(e.Data)) { e.Effects = DragDropEffects.Copy; e.Handled = true; } };
+        PreviewDragEnter += over;
+        PreviewDragOver += over;
+        PreviewDrop += (s, e) => { if (!Picture.In(e.Data)) return; e.Handled = true; Add(() => Picture.From(e.Data)); Activate(); };
         go.Click += (s, e) => { if (now != null) Halt(); else Typed(); };
         setup.Click += (s, e) => Setup();
         copy.Click += (s, e) => { try { Clipboard.SetText(last); Say(Lang.T("Copied.")); } catch (ExternalException) { Say(Lang.T("Another program holds the clipboard.")); } };
@@ -87,8 +114,11 @@ sealed partial class AskWindow : Ui.Pane
             input.Focus();
             if (this.bot.AtOnce && this.text.Length > 0) Send("", "", true);
         };
+        tall = settings.AskHeight;
+        System.Drawing.Rectangle screen = System.Windows.Forms.Screen.FromPoint(System.Windows.Forms.Cursor.Position).Bounds;
+        Width = Math.Max(MinWidth, Math.Min(settings.AskWidth, screen.Width / Native.Scale(screen) - 60));
         // Not at once: moved in the middle of its growing, the window is left without its new part drawn.
-        SizeChanged += (s, e) => Dispatcher.BeginInvoke(new Action(Inside));
+        SizeChanged += (s, e) => Dispatcher.BeginInvoke(new Action(() => { if (sizing || gone) return; Fit(); Inside(); }));
         Closed += (s, e) => { Finish(); gone = true; };
     }
 
@@ -103,6 +133,71 @@ sealed partial class AskWindow : Ui.Pane
         Put(mouse.X - width / 3, mouse.Y + 16);
         Inside();
     }
+
+    // ---- its size ----
+
+    // The window is as high as what is in it, and the answer's part of that is up to the user: an edge that is dragged up or
+    // down changes the answer alone. Before there is one, only the width can be changed. Both are kept for the next time.
+    const int Sizing = 0x0214, SizeDone = 0x0232, Lowest = 120;
+    double tall;            // the answer's height that the user chose
+    bool sizing;            // an edge is being dragged
+
+    protected override void OnSourceInitialized(EventArgs e)
+    {
+        base.OnSourceInitialized(e);
+        // Without a taskbar button it could not be found again once it is minimized, and an answer needs no whole screen.
+        Native.OnlyClose(Handle);
+        HwndSource.FromHwnd(Handle).AddHook(Drag);
+    }
+
+    // The height of all but the answer.
+    double Rest
+    {
+        get
+        {
+            var all = (FrameworkElement)Content;
+            return ActualHeight - System.Windows.Controls.Primitives.LayoutInformation.GetLayoutSlot(all).Height + all.DesiredSize.Height - (answer.IsVisible ? answer.ActualHeight : 0);
+        }
+    }
+
+    // As high as the user chose, or as its screen has room for.
+    void Fit()
+    {
+        System.Drawing.Rectangle room = System.Windows.Forms.Screen.FromHandle(Handle).WorkingArea;
+        answer.Height = Math.Max(Lowest, Math.Min(tall, Math.Floor(room.Height / VisualTreeHelper.GetDpi(this).DpiScaleY - Rest)));
+    }
+
+    IntPtr Drag(IntPtr window, int message, IntPtr w, IntPtr l, ref bool handled)
+    {
+        if (message == Sizing)
+        {
+            sizing = true;
+            int edge = (int)w;          // 1 left, 2 right, 3 to 5 the upper ones, 6 to 8 the lower ones
+            var r = Marshal.PtrToStructure<Edges>(l);
+            double scale = VisualTreeHelper.GetDpi(this).DpiScaleY, rest = Rest;
+            if (answer.IsVisible)
+            {
+                if (edge > 2) answer.Height = tall = Math.Max(Lowest, (r.Bottom - r.Top) / scale - rest);
+                rest += answer.Height;
+            }
+            int high = (int)Math.Round(rest * scale);
+            if (edge >= 3 && edge <= 5) r.Top = r.Bottom - high; else r.Bottom = r.Top + high;
+            Marshal.StructureToPtr(r, l, false);
+        }
+        // Also comes after the window was moved, or an edge was only clicked.
+        if (message == SizeDone && (sizing || SizeToContent != SizeToContent.Height))
+        {
+            sizing = false;
+            SizeToContent = SizeToContent.Height;
+            Fit();
+            int wide = (int)Math.Round(ActualWidth), high = (int)Math.Round(tall);
+            if (wide != settings.AskWidth || high != settings.AskHeight) { settings.AskWidth = wide; settings.AskHeight = high; settings.Save(true); }
+            Dispatcher.BeginInvoke(new Action(Inside));
+        }
+        return IntPtr.Zero;
+    }
+
+    [StructLayout(LayoutKind.Sequential)] struct Edges { public int Left, Top, Right, Bottom; }
 
     // ---- the conversation ----
 
@@ -144,7 +239,8 @@ sealed partial class AskWindow : Ui.Pane
     void Ready()
     {
         go.Content = now != null ? Lang.T("Stop") : Lang.T("Ask");
-        foreach (Button b in jobs) b.IsEnabled = now == null;
+        go.IsEnabled = now != null || coming == 0;
+        foreach (Button b in jobs) b.IsEnabled = now == null && coming == 0;
         copy.IsEnabled = now == null && last.Length > 0;
         replace.IsEnabled = copy.IsEnabled && text.Length > 0 && from != IntPtr.Zero;
         facts.Visibility = Seen(used.Count > 0);
@@ -169,16 +265,107 @@ sealed partial class AskWindow : Ui.Pane
     void Typed()
     {
         string t = input.Text.Trim();
+        if (coming > 0) return;
+        if (t.Length == 0 && pictures.Count > 0)
+        {
+            string ask = pictures.Count == 1 ? Lang.T("What is in the picture?") : Lang.T("What is in the pictures?");
+            Send(bot.AtOnce ? "" : ask, bot.AtOnce ? "The text is in " + Those + "." : ask, false, null, true);
+            return;
+        }
         if (t.Length == 0 && !(bot.AtOnce && text.Length > 0 && turns.Count == 0)) return;
         if (t.Length > LongestText) { Say(Lang.T("That text is too long.")); return; }
         Send(t, t, false);
     }
 
-    // One of the four buttons: on the selected text, or on what is typed when nothing is selected.
+    // ---- pictures ----
+
+    string Those { get { return pictures.Count == 1 ? "the picture" : "the pictures"; } }
+
+    static Func<IDataObject> Board = Clipboard.GetDataObject;
+
+    // What the clipboard holds when that is a picture, else null.
+    IDataObject Held()
+    {
+        try { IDataObject d = Board(); return d != null && Picture.In(d) ? d : null; }
+        catch (ExternalException) { return null; }      // another program holds it
+    }
+
+    void Pick()
+    {
+        var d = new Microsoft.Win32.OpenFileDialog { Multiselect = true, Filter = Lang.T("Pictures") + "|" + Picture.Pattern + "|" + Lang.T("All files") + "|*.*" };
+        if (d.ShowDialog(this) == true) Add(() => Picture.From(d.FileNames));
+    }
+
+    // They are read beside the window, as a large one takes a moment. No question goes out before that is done.
+    void Add(Func<List<Func<Picture>>> bring)
+    {
+        List<Func<Picture>> all;
+        try { all = bring(); }
+        catch (Exception e) { Say(Unread(e)); return; }
+        coming++;
+        Ready();
+        ThreadPool.QueueUserWorkItem(_ =>
+        {
+            var made = new List<Picture>();
+            string wrong = null;
+            foreach (Func<Picture> one in all.Take(Picture.Most + 1))
+            {
+                try { made.Add(one()); }
+                catch (Exception e) { wrong = Unread(e); }
+            }
+            try { ui.Post(x => Added(made, wrong), null); }
+            catch (InvalidOperationException) { }       // the program is closing
+        });
+    }
+
+    static string Unread(Exception e) { return Lang.T("The picture could not be read:") + " " + Cut(e.Message, 200); }
+
+    void Added(List<Picture> made, string wrong)
+    {
+        if (gone) return;
+        coming--;
+        int room = Math.Max(0, Picture.Most - pictures.Count);
+        if (made.Count > room) wrong = Lang.T("At most {0} pictures go with one question.", Picture.Most);
+        foreach (Picture p in made.Take(room)) pictures.Add(p);
+        Ready();
+        if (now == null || wrong != null) Say(wrong ?? (bot.AtOnce ? Lang.T("Text for {0}", bot.Name) : Lang.T("Ask about the picture, or extract its text")));
+        input.Focus();
+    }
+
+    void Without(object of, RoutedEventArgs e) { pictures.Remove((Picture)((FrameworkElement)of).DataContext); input.Focus(); }
+
+    void Lay()
+    {
+        strip.Visibility = Seen(pictures.Count > 0);
+        jobs[Extract].Visibility = Seen(pictures.Count > 0);
+    }
+
+    // A job on the pictures. What is typed is one more wish.
+    void Look(int n, string typed)
+    {
+        string other = Other(false), it = Those;
+        string order = new[] {
+            "Translate the text in " + it + (other == null ? " into English" : ": if it is in " + other + ", into English, otherwise into " + other) + ". Give the translation alone.",
+            "Give the text in " + it + " with its spelling, grammar and punctuation corrected, in its own language. Give the corrected text alone.",
+            "Summarize what is in " + it + " in a few short sentences, in the language of the text in it.",
+            "Explain what " + it + " show" + (pictures.Count == 1 ? "s" : "") + ", and what the text in it means, simply and briefly. Answer in " + (Lang.IsGreek ? "Greek" : "English") + ".",
+            "Write out all the text in " + it + ", word for word, in its own language and in the order that one reads it. Keep its line breaks and paragraphs. Write a row of a table on one line, with a tab between its cells. "
+                + "Do not translate, correct, describe or add anything. Write [?] for what cannot be read. If there is no text, say only that." }[n];
+        if (typed.Length > 0) order += " Also: " + typed;
+        Send((string)jobs[n].Content + (typed.Length > 0 ? ": " + typed : ""), order, true, null, true);
+    }
+
+    // One of the buttons: on the pictures, else on the selected text, else on what is typed.
     void Job(int n)
     {
+        if (pictures.Count > 0)
+        {
+            string wish = input.Text.Trim();
+            if (wish.Length > LongestText) Say(Lang.T("That text is too long.")); else Look(n, wish);
+            return;
+        }
         string typed = input.Text.Trim(), about = text.Length > 0 ? text : typed;
-        if (about.Length == 0) { Say(Lang.T("Select a text first, or type one here.")); input.Focus(); return; }
+        if (about.Length == 0) { Say(Lang.T("Select a text first, type one here, or add a picture.")); input.Focus(); return; }
         if (about.Length > LongestText) { Say(Lang.T("That text is too long.")); return; }
         string other = Other(false);
         string order = new[] {
@@ -239,6 +426,17 @@ sealed partial class AskWindow : Ui.Pane
         folds.Add(more);
     }
 
+    // Puts the pictures of a question under it.
+    void Give(List<Picture> seen)
+    {
+        var p = new Paragraph();
+        p.SetResourceReference(StyleProperty, "Given");
+        foreach (Picture x in seen)
+            p.Inlines.Add(new InlineUIContainer(new Image { Source = x.Small, Height = 72, MaxWidth = 300, Margin = new Thickness(0, 2, 8, 2), ToolTip = x.Name.Length > 0 ? x.Name : null }));
+        answer.Document.Blocks.Add(p);
+        if (answer.Selection.IsEmpty) answer.ScrollToEnd();
+    }
+
     void Halt() { if (now != null) now.Stop.Cancel(); }
 
     void Done(Round r, string wrong, string trouble)
@@ -254,6 +452,7 @@ sealed partial class AskWindow : Ui.Pane
             // Nothing came: the question is taken back, and can be sent again.
             turns.RemoveAt(turns.Count - 1);
             if (input.Text.Length == 0) input.Text = r.Typed;
+            for (int i = 0; i < r.Pictures.Count; i++) pictures.Insert(i, r.Pictures[i]);
             if (turns.Count == 0) Clear();
             read = new List<WebSearch.Page>();
             Say(wrong ?? Lang.T("Basalt gave no answer."));

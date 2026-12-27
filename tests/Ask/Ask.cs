@@ -6,6 +6,7 @@ static class T
     static X Get<X>(object o, string f) { return (X)o.GetType().GetField(f, F).GetValue(o); }
     static object Call(object o, string m, params object[] a) { return o.GetType().GetMethod(m, F).Invoke(o, a); }
     [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool PrintWindow(IntPtr h, IntPtr dc, uint flags);
+    [System.Runtime.InteropServices.DllImport("user32.dll")] static extern IntPtr SendMessageW(IntPtr h, int m, IntPtr w, IntPtr l);
     [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool PostMessage(IntPtr h, int m, IntPtr w, IntPtr l);
     struct LastInput { public int Size; public uint Time; }
     [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool GetLastInputInfo(ref LastInput i);
@@ -31,7 +32,7 @@ static class T
         using (var b = new Bitmap(o.R - o.L, o.B - o.T))
         {
             using (var g = Graphics.FromImage(b)) { IntPtr dc = g.GetHdc(); PrintWindow(w.Handle, dc, 2); g.ReleaseHdc(dc); }
-            int y = b.Height - b.Height / 12; var seen = new HashSet<int>(); for (int x = b.Width / 20; x < b.Width * 19 / 20; x++) seen.Add(b.GetPixel(x, y).ToArgb());
+            int y = b.Height - (int)(45 * b.Height / w.ActualHeight); var seen = new HashSet<int>(); for (int x = b.Width / 20; x < b.Width * 19 / 20; x++) seen.Add(b.GetPixel(x, y).ToArgb());
             return seen.Count > 3;
         }
     }
@@ -144,6 +145,48 @@ static class T
         Check("a long one shows its first lines, and all of it after a click on its end", folded && whole && folds.Count == 0 && !rich.Text.Contains(Lang.T("Show all")) && rich.Text.Split("Line 30 of it.").Length == 3, folded + " " + whole);
         Get<WC.CheckBox>(w, "remember").On = true; int keeps = Seen().GetProperty("keeps").GetArrayLength(); w.Close(); AskWindow.Settle(5000); kept = Seen().GetProperty("keeps").EnumerateArray().Last()[1].GetProperty("items")[0].GetProperty("content").GetString();
         Check("        and what is remembered has the text as well", Seen().GetProperty("keeps").GetArrayLength() == keeps + 1 && kept.Contains("User: " + Lang.T("Translate") + "\nText: one two three"), kept.Substring(0, Math.Min(80, kept.Length)));
+        {
+            w = show(bot, ""); Get<WC.TextBox>(w, "input").Text = "one two three"; Click(w, "Translate"); Rest(w);
+            // Windows' own way to size a window, with the keys: the first one takes hold of an edge, and Enter lets go.
+            var box = Get<WC.RichTextBox>(w, "answer"); var low = Get<WC.Button>(w, "copy"); var mouse = System.Windows.Forms.Cursor.Position;
+            Action<int[]> size = keys => { foreach (int k in keys) PostMessage(w.Handle, 0x100, new IntPtr(k), IntPtr.Zero); PostMessage(w.Handle, 0x100, new IntPtr(13), IntPtr.Zero); SendMessageW(w.Handle, 0x112, new IntPtr(0xF000), IntPtr.Zero); Until(300, () => false); };
+            Func<double> under = () => w.ActualHeight - low.TranslatePoint(new System.Windows.Point(0, 0), w).Y;
+            double tall = w.ActualHeight, part = box.ActualHeight, wide = w.ActualWidth, foot = under();
+            size(Enumerable.Repeat(40, 13).ToArray()); double grew = w.ActualHeight - tall, more = box.ActualHeight - part;
+            Check("dragged higher, the window gives the answer all of it, and the buttons stay under it", grew > 40 && Math.Abs(grew - more) < 2 && Math.Abs(under() - foot) < 2 && w.ActualWidth == wide && Drawn(w), grew + " " + more + " " + (under() - foot));
+            size(Enumerable.Repeat(39, 13).ToArray()); double wider = w.ActualWidth - wide; Shot(w, "9-sized"); size(Enumerable.Repeat(40, 1).Concat(Enumerable.Repeat(38, 120)).ToArray());
+            double lowest = box.ActualHeight; bool drawn = Drawn(w); System.Windows.Forms.Cursor.Position = mouse;
+            Get<WC.CheckBox>(w, "remember").On = false; w.Close(); var saved = new Settings(folder); w = show(bot, ""); double compact = w.ActualHeight; size(Enumerable.Repeat(40, 13).ToArray());
+            Check("        wider as well, never lower than a few lines, and it opens like that the next time. Without an answer its height stays", wider > 40 && Math.Abs(lowest - 120) < 2 && drawn && Math.Abs(saved.AskWidth - wide - wider) < 1 && saved.AskHeight == 120 && Math.Abs(w.ActualWidth - wide - wider) < 2 && w.ActualHeight == compact, wider + " " + lowest + " " + saved.AskWidth + "x" + saved.AskHeight + " " + w.ActualWidth + " " + compact + ">" + w.ActualHeight);
+            System.Windows.Forms.Cursor.Position = mouse; s.AskWidth = 680; s.AskHeight = 300; s.Save(); w.Close();
+        }
+        // ---- pictures ----
+        {
+            Func<int, int, System.Windows.Media.Imaging.BitmapSource> paint = (x, y) => { var b = System.Windows.Media.Imaging.BitmapSource.Create(x, y, 96, 96, System.Windows.Media.PixelFormats.Bgr24, null, new byte[x * y * 3], x * 3); b.Freeze(); return b; };
+            Func<System.Windows.Media.Imaging.BitmapEncoder, System.Windows.Media.Imaging.BitmapFrame, string, string> file2 = (e, f, name) => { e.Frames.Add(f); using (var o = File.Create(folder + name)) e.Save(o); return folder + name; };
+            Func<System.Windows.Media.Imaging.BitmapSource, System.Windows.Media.Imaging.BitmapMetadata, System.Windows.Media.Imaging.BitmapFrame> frame = (b, m) => System.Windows.Media.Imaging.BitmapFrame.Create(b, null, m, null);
+            var held = new System.Windows.Media.Imaging.BitmapMetadata("jpg"); held.SetQuery("/app1/ifd/{ushort=274}", (ushort)6);
+            string gif = file2(new System.Windows.Media.Imaging.GifBitmapEncoder(), frame(paint(60, 30), null), "a.gif"), jpg = file2(new System.Windows.Media.Imaging.JpegBitmapEncoder(), frame(paint(60, 30), held), "b.jpg"), no = folder + "c.png"; File.WriteAllText(no, "no picture");
+            var plain = new System.Windows.DataObject(); plain.SetImage(paint(50, 20)); var office = new System.Windows.DataObject(); office.SetImage(paint(50, 20)); office.SetText("cells"); var files = new System.Windows.DataObject(); files.SetFileDropList(new System.Collections.Specialized.StringCollection { gif, folder + "settings.json", jpg });
+            Check("a picture and picture files are taken from a paste or a drop, and a text beside a picture goes before it", Picture.In(plain) && !Picture.In(office) && Picture.In(files) && !Picture.In(new System.Windows.DataObject("text")) && Picture.From(files).Count == 2);
+            Func<AskWindow, int> count = x => Get<System.Collections.ObjectModel.ObservableCollection<Picture>>(x, "pictures").Count; Action<AskWindow, List<Func<Picture>>> add = (x, l) => { Call(x, "Add", (Func<List<Func<Picture>>>)(() => l)); Until(5000, () => Get<int>(x, "coming") == 0); };
+            Web("/set?mode=ok"); w = show(bot, "Chosen text"); int from = Seen().GetProperty("chats").GetArrayLength(); Func<int, JsonElement[]> went = i => { var m = Seen().GetProperty("chats")[from + i].GetProperty("messages"); return m.EnumerateArray().Where(x => x.GetProperty("role").GetString() == "user").Select(x => x.GetProperty("content")).ToArray(); };
+            Check("without a picture there is no button to extract its text", !Get<WC.Button[]>(w, "jobs")[4].Visible);
+            add(w, Picture.From(plain)); add(w, Picture.From(files)); var had = Get<System.Collections.ObjectModel.ObservableCollection<Picture>>(w, "pictures").ToList(); Shot(w, "9-pictures");
+            Check("a pasted picture and two files stand in the window. A GIF goes as a PNG, a JPEG as it is, and a photo held upright is shown upright", had.Count == 3 && had[0].Address.StartsWith("data:image/png;base64,iVBOR") && had[1].Address.StartsWith("data:image/png;base64,iVBOR") && had[2].Address == "data:image/jpeg;base64," + Convert.ToBase64String(File.ReadAllBytes(jpg)) && had[2].Small.PixelHeight > had[2].Small.PixelWidth, had.Count + " " + Status(w));
+            add(w, Picture.From(new[] { no })); Check("a file that is no picture is said, and the others stay", Status(w).StartsWith(Lang.T("The picture could not be read:")) && count(w) == 3, Status(w));
+            int recalled = Seen().GetProperty("recalls").GetArrayLength(); bool hit = Click(w, "Extract text"); Rest(w); var ask1 = went(0).Single();
+            Check("extracting sends the pictures first and then the order, without the selected text", hit && ask1.GetArrayLength() == 4 && ask1[0].GetProperty("image_url").GetProperty("url").GetString() == had[0].Address && ask1[3].GetProperty("text").GetString().StartsWith("Write out all the text in the pictures") && !ask1[3].GetRawText().Contains("Chosen") && count(w) == 0 && Get<string>(w, "last").Length > 0);
+            Check("        and no memories are looked up for it", Seen().GetProperty("recalls").GetArrayLength() == recalled && Get<List<string>>(w, "used").Count == 0);
+            Ask(w, "And the text?"); Rest(w); var ask2 = went(1); Shot(w, "9-extracted");
+            Check("the next question still has the pictures before it, and now the selected text", ask2.Length == 2 && ask2[0].GetArrayLength() == 4 && ask2[1].GetString().Contains("Chosen text"));
+            Web("/set?mode=blind"); add(w, Picture.From(plain)); Ask(w, ""); Rest(w); Check("a Basalt that takes no pictures is quoted, and the picture comes back into the window", Status(w).EndsWith("without image input") && count(w) == 1, Status(w));
+            var board = typeof(AskWindow).GetField("Board", F); object real = board.GetValue(null); System.Windows.IDataObject on = plain; board.SetValue(null, (Func<System.Windows.IDataObject>)(() => on));
+            Func<System.Windows.UIElement, int> paste = x => { int was = count(w); x.Focus(); Press(x, System.Windows.Input.Keyboard.KeyDownEvent, System.Windows.Input.Key.V, 0x11, 0xA2); Until(1500, () => count(w) > was); return count(w) - was; };
+            int inBox = paste(Get<WC.TextBox>(w, "input")), onButton = paste(Get<WC.Button>(w, "pick")); on = office; int text2 = paste(Get<WC.Button>(w, "pick")); board.SetValue(null, real);
+            Check("Ctrl+V takes the clipboard's picture, in the box and on a button, and leaves a text alone", inBox == 1 && onButton == 1 && text2 == 0, inBox + " " + onButton + " " + text2);
+            Get<WC.CheckBox>(w, "remember").On = false; w.Close(); Web("/set?mode=ok");
+        }
         w = show(bot, "Chosen text"); Click(w, "Translate"); Rest(w); Click(w, "Explain"); Rest(w); Check("a selected text is shown once for all its jobs", rich != null && Get<WC.RichTextBox>(w, "answer").Text.Split("Chosen text").Length == 2); Get<WC.CheckBox>(w, "remember").On = false; w.Close();
         w = show(bot, ""); Check("every button says what it does", Buttons(w).All(x => x.ToolTip is string s0 && s0.Length > 10) && ((string)Buttons(w).First(x => x.Text == Lang.T("Fix spelling")).ToolTip).StartsWith(Lang.T("Corrects spelling, grammar and punctuation. Language, meaning and tone stay as they are."))); w.Close();
 
@@ -232,7 +275,7 @@ static class T
             float by = Native.Scale(m.Bounds); string on = " (" + by * 100 + "%)"; var spot = new Point(m.WorkingArea.X + 40, m.WorkingArea.Y + 40);
             var late = new AskWindow(s, server, tr, "", IntPtr.Zero); late.Show(); Until(200, () => false); SetWindowPos(late.Handle, IntPtr.Zero, spot.X, spot.Y, 0, 0, 1 | 4 | 16); Until(250, () => false);
             Get<WC.ComboBox>(late, "who").SelectedIndex = s.Bots.IndexOf(bot); Until(100, () => false); Edges size; GetWindowRect(late.Handle, out size);
-            Check("quick ask has the size of its monitor, and buttons that another bot brings are there" + on, Math.Abs((size.R - size.L) - late.ActualWidth * by) <= 2 && Math.Abs((size.B - size.T) - late.ActualHeight * by) <= 2 && Get<WC.Button[]>(late, "jobs").All(b => b.Visible && b.FontSize == 13), size.R - size.L + " for " + late.ActualWidth * by);
+            Check("quick ask has the size of its monitor, and buttons that another bot brings are there" + on, Math.Abs((size.R - size.L) - late.ActualWidth * by) <= 2 && Math.Abs((size.B - size.T) - late.ActualHeight * by) <= 2 && Get<WC.Button[]>(late, "jobs").Take(4).All(b => b.Visible && b.FontSize == 13), size.R - size.L + " for " + late.ActualWidth * by);
             SetWindowPos(late.Handle, IntPtr.Zero, spot.X, m.WorkingArea.Bottom - (size.B - size.T), 0, 0, 1 | 4 | 16); Until(150, () => false); Ask(late, "At the edge"); Rest(late); bool drawn = Drawn(late); GetWindowRect(late.Handle, out size); Shot(late, "15-edge-" + by * 100 + "-" + m.Bounds.X);
             Check("        and one that grows at the lower edge stays on the screen, all of it" + on, drawn && size.B <= m.WorkingArea.Bottom && size.B - size.T > 400 * by, drawn + " " + size.B + " of " + m.WorkingArea.Bottom); Get<WC.CheckBox>(late, "remember").On = false; late.Close();
             var turn = new ServersWindow(s, server, 1); turn.Show(); Until(150, () => false); Wpf.Move(turn, spot.X, spot.Y); Until(250, () => false); turn.Page = 0; Until(100, () => false); turn.Page = 1; Until(100, () => false); string tight = Wpf.Tight(turn);

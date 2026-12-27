@@ -21,7 +21,7 @@ BasaltTray is one file, `BasaltTray.exe`. The folder it is in is its *Basalt fol
 - **Runs the server** without a window, writes its output to `logs\basalt.log`, and ends it when the tray exits. Or [as a Windows service](#basalt-as-a-windows-service), which starts with the PC and goes on when the tray exits.
 - **Models window:** every file of every model that Basalt can run, in one list, with its size on Hugging Face and whether it is in the folder. Download, stop and continue, with speed and time left. Switch Basalt to another file, delete one, or list the files of any other Hugging Face repository.
 - **Servers window:** follow the Basalt of another PC in place of this one's. Every server on the list is shown live with its state, model and speed, the selected one also with its GPU memory, temperature and expert map. The tray menu and the overlay work on the one that is followed.
-- **Quick ask:** a shortcut opens a small window over any program and asks Basalt about the selected text, or anything else. It can have several bots, such as one that only translates, each with its own instructions, shortcut and [Hindsight](https://github.com/vectorize-io/hindsight) memory bank. With a [SearXNG](https://github.com/searxng/searxng) server the model can search the web for its answer.
+- **Quick ask:** a shortcut opens a small window over any program and asks Basalt about the selected text, a picture, or anything else, and extracts the text from a picture. It can have several bots, such as one that only translates, each with its own instructions, shortcut and [Hindsight](https://github.com/vectorize-io/hindsight) memory bank. With a [SearXNG](https://github.com/searxng/searxng) server the model can search the web for its answer.
 - **Tray menu:** start, stop, restart, free the GPU, pause, open the web page, show the log, copy the API key, start with Windows.
 - **Overlay:** a small panel, or a bar docked to the top or bottom of a monitor like the taskbar. It shows the state, tokens per second, requests, memory and, on the two-line bar, the expert map.
 - **About:** who made it, the versions, and links to the projects.
@@ -114,6 +114,8 @@ The **Overlay** submenu of the tray menu sets it up:
 Select a text in any program and press **Ctrl+Alt+Q**. A small window opens with that text, and asks the Basalt that the tray follows, this PC's or another's.
 
 - Type a question and press Enter, or use **Translate**, **Fix spelling**, **Summarize** or **Explain**. They work on the selected text, or on what you typed. The text stands above the answer; of a long one the first lines, and **Show all** opens the rest. Shift+Enter starts a new line. A further question goes on with the same conversation. Esc closes the window.
+- Drag the window's edges to resize it. The answer gets the extra height, and the window opens in that size the next time.
+- For a picture, paste it with Ctrl+V, drop its file on the window, or pick it with **Picture…**. A screenshot works too: press Win+Shift+S, then Ctrl+V in the window. **Extract text** then writes out the text in it, and the other buttons and your questions work on the picture as well. Up to 8 pictures go with one question. The model must be able to read pictures, and Basalt's `--vision` must not be off.
 - **Copy** copies the newest answer. **Replace** puts it where the text was selected.
 - When the model is not loaded, the first answer waits until it is, and the window says how far it is.
 - The text is fetched by copying it. The clipboard then gets back what it had: text, files or a picture. When it holds only something else, nothing is copied, so paste the text into the window instead.
@@ -311,6 +313,8 @@ In Program Files, `settings.json`, `basalt-args.txt`, `api-key.txt` and the tray
     "list": []
   },
   "ask": {
+    "width": 680,
+    "answerHeight": 300,
     "memory": {
       "address": "",
       "key": ""
@@ -352,6 +356,7 @@ In Program Files, `settings.json`, `basalt-args.txt`, `api-key.txt` and the tray
 - `network.share`: `true` starts the server for the whole network (`--host 0.0.0.0`) with the key in `api-key.txt`. `false` keeps it to this PC. The settings window makes the key; without `api-key.txt` the server stays on this PC.
 - `servers.list`: the Basalt servers on other PCs, each with a `name`, an `address` as `http://host:port`, and a `key`. The servers window writes the key, protected by Windows for your account. A key typed into the file by hand is taken, and the tray writes it back protected the next time it reads the file. A key that was protected for another Windows account or PC cannot be read here: it is left in the file as it is, and the server has no key until you give one with **Edit…**.
 - `servers.use`: the address of the one that the tray follows, as it is on the list. Empty means this PC's own Basalt. An address that is not on the list is not followed, and the tray says so. Naming another PC here by hand stops the Basalt that the tray started on this PC without the question that the servers window asks.
+- `ask.width`, `ask.answerHeight`: the size that Quick ask's window was dragged to, at 100% scale. The rest of its height follows from what is in it.
 - `ask.memory`: the Hindsight server's `address` as `http://host:port`, and its `key`. An empty address means no memory. The key is kept like a server's.
 - `ask.search`: the SearXNG server's `address`, as `http://host:port`. Empty means no web search.
 - `ask.bots`: the bots of Quick ask. `hotkey` is empty or like `Ctrl+Alt+Q`, `also` lists the banks that are only read, and an empty `bank` means no memory. An empty list gives the first two again. `web` lets the bot search the web; without it that is `true`, except for a bot with `atOnce`.
@@ -400,6 +405,7 @@ A value that is missing or makes no sense has its default, and a number outside 
 | `Ui/CombRain.cs` | The falling honeycomb of the About window. |
 | `Ask/AskWindow.xaml` | The Quick ask window. |
 | `Ask/AskWindow.Talk.cs` | Its conversation with Basalt, the searches and what is remembered. |
+| `Ask/Picture.cs` | A picture for a question: from a file, the clipboard or a drop. |
 | `Ask/BotsWindow.xaml` | The window for the bots and their memory banks. |
 | `Ask/Memory.cs` | Asking a Hindsight server, and handing conversations to it. |
 | `Ask/WebSearch.cs` | Searching the web through a SearXNG server. |

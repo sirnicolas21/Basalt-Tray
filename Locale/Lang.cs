@@ -14,6 +14,8 @@ static partial class Lang
         words = code == "el" ? Greek : null;
     }
 
+    public static bool IsGreek { get { return words != null; } }
+
     public static string T(string english)
     {
         Dictionary<string, string> w = words;
