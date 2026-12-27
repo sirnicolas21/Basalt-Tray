@@ -52,8 +52,8 @@
             <Button x:Name="copy" DockPanel.Dock="Right" Content="{l:T 'Copy'}" MinWidth="104"
                     ToolTip="{l:T 'Copies the newest answer.'}" />
             <StackPanel Orientation="Horizontal">
-                <CheckBox x:Name="remember" Content="{l:T 'Remember this'}" Margin="0,0,20,0" ToolTipService.ShowOnDisabled="True"
-                          ToolTip="{l:T 'When this window closes, the conversation goes to the bot\'s memory on your Hindsight server.'}" />
+                <CheckBox x:Name="remember" Content="{l:T 'Hindsight Memory'}" Margin="0,0,20,0" ToolTipService.ShowOnDisabled="True"
+                          ToolTip="{l:T 'When this window closes, the conversation goes to the bot\'s memory on your Hindsight server. The tick stays as you leave it, for each bot.'}" />
                 <CheckBox x:Name="web" Content="{l:T 'Search the web'}"
                           ToolTip="{l:T 'The model may search the web through your SearXNG server when the question needs it.'}" />
             </StackPanel>

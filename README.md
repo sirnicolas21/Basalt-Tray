@@ -126,13 +126,13 @@ Select a text in any program and press **Ctrl+Alt+Q**. A small window opens with
 - **instructions**: what it is and does, in your words;
 - **Does its one job at once**: it works on the selected text as soon as it opens, without a question;
 - a **memory bank** and, if you like, other banks that it **also reads** and never writes to;
-- whether it **remembers** its conversations. **Remember this** in the window decides it for one conversation;
+- whether it **remembers** its conversations. That is the same as the tick at **Hindsight Memory** in the window, which stays as you leave it, for each bot;
 - whether it **may search the web**. **Search the web** in the window decides it for one conversation.
 
 Memory needs a [Hindsight](https://github.com/vectorize-io/hindsight) server: give its address and, if it has one, its key under **Servers…**, on the page **Memory and web search**, and press **Connect**. Without a port it is 8888. Quick ask works without it too, and then remembers nothing.
 
 - Before an answer, the bot's banks are searched for what has to do with the question. **2 memories used** under the answer shows what was found. A typed question waits at most 8 seconds for that, a job on a text 2 seconds.
-- When the window closes, the conversation goes to the bot's bank if **Remember this** is ticked. Hindsight takes the facts out of it with its own language model.
+- When the window closes, or you pick another bot in it, the conversation goes to the bot's bank if **Hindsight Memory** is ticked. That includes what the buttons did, such as a translation. Of a picture only the text of the conversation is kept. Hindsight takes the facts out of it with its own language model.
 - A bank that is not there yet is made with the first conversation. The first bot's is `BasaltTray`. Giving a bot another bank name points it to another bank: what the old one holds stays there.
 - Of the banks that a bot also reads, only the *observations* are searched, which are what Hindsight sums up from single facts. Searching a large bank whole can take many seconds on a server without a GPU.
 - Conversations and selected texts go to the Hindsight server only when they are remembered. The question, with the start of the selected text, goes there for every search. Over plain `http` that travels unprotected.

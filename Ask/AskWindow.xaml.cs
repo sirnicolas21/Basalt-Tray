@@ -32,7 +32,7 @@ sealed partial class AskWindow : Ui.Pane
     readonly DispatcherTimer flow = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(40) }, wait = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(700) };
     // The words that show all of a long text, which stands there with its first lines.
     readonly List<Hyperlink> folds = new List<Hyperlink>();
-    bool touched, setting, gone;
+    bool setting, gone;
     bool quoted;                    // the selected text stands in the conversation already
     Settings.Bot bot;
 
@@ -89,8 +89,8 @@ sealed partial class AskWindow : Ui.Pane
         setup.Click += (s, e) => Setup();
         copy.Click += (s, e) => { try { Clipboard.SetText(last); Say(Lang.T("Copied.")); } catch (ExternalException) { Say(Lang.T("Another program holds the clipboard.")); } };
         replace.Click += (s, e) => Replace();
-        remember.Checked += (s, e) => { if (!setting) touched = true; };
-        remember.Unchecked += (s, e) => { if (!setting) touched = true; };
+        remember.Checked += (s, e) => Ticked(true);
+        remember.Unchecked += (s, e) => Ticked(false);
         facts.Click += (s, e) => MessageBox.Show(this, string.Join("\n\n", used.Select(f => "• " + f)), Lang.T("Memories used"));
         sites.Click += (s, e) => { pages.PlacementTarget = sites; pages.IsOpen = true; };
         input.PreviewKeyDown += (s, e) =>
@@ -106,7 +106,7 @@ sealed partial class AskWindow : Ui.Pane
         foreach (Settings.Bot b in mine) who.Items.Add(b.Name);
         this.bot = mine.Contains(bot) ? bot : mine[0];
         who.SelectedIndex = mine.IndexOf(this.bot);
-        who.SelectionChanged += (s, e) => { if (who.SelectedIndex >= 0 && mine[who.SelectedIndex] != this.bot) { this.bot = mine[who.SelectedIndex]; Anew(); } };
+        who.SelectionChanged += (s, e) => { if (who.SelectedIndex >= 0 && mine[who.SelectedIndex] != this.bot) { Finish(); this.bot = mine[who.SelectedIndex]; Anew(); } };
         Blank();
         Loaded += (s, e) =>
         {
@@ -203,10 +203,9 @@ sealed partial class AskWindow : Ui.Pane
 
     bool Minds { get { return settings.Memory != null && bot.Bank.Length > 0; } }
 
-    // Another bot was picked: what was said to the one before is done.
+    // Another bot was picked. What was said to the one before is done, and in that one's memory.
     void Anew()
     {
-        Finish();
         Blank();
         if (bot.AtOnce && text.Length > 0) Send("", "", true);
     }
@@ -218,8 +217,7 @@ sealed partial class AskWindow : Ui.Pane
         last = "";
         used = new List<string>();
         read = new List<WebSearch.Page>();
-        touched = false;
-        Tick(false);
+        Tick(Minds && bot.Remember);
         remember.IsEnabled = Minds;
         web.Visibility = Seen(settings.Search.Length > 0);
         web.IsChecked = settings.Search.Length > 0 && bot.Web;
@@ -233,6 +231,17 @@ sealed partial class AskWindow : Ui.Pane
     void Clear() { answer.Document.Blocks.Clear(); folds.Clear(); quoted = false; }
 
     void Tick(bool on) { setting = true; remember.IsChecked = on; setting = false; }
+
+    // The user's tick is the bot's own setting, and stays for the next time.
+    void Ticked(bool on)
+    {
+        if (setting || !Minds) return;
+        bot.Remember = on;
+        // The list may have been read or saved anew since this window opened.
+        Settings.Bot same = settings.Bots.FirstOrDefault(b => b.Name == bot.Name);
+        if (same != null) same.Remember = on;
+        settings.Save(true);
+    }
 
     void Say(string t) { status.Text = t; }
 

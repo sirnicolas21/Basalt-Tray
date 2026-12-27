@@ -100,7 +100,8 @@ static class T
         var far = new Settings.Remote("Stand-in", at, "basalt-key"); s.Servers = new List<Settings.Remote> { far }; s.Following = at; File.WriteAllText(folder + "basalt-args.txt", "--port 18799");
         var server = new Server(folder, s); server.Follow(far); server.Met(far);
         string told = null;
-        Func<Settings.Bot, string, AskWindow> show = (b, t) => { var x = new AskWindow(s, server, b, t, IntPtr.Zero) { Failed = m => told = m }; x.Show(); Until(3000, () => x.IsLoaded); Until(60, () => false); return x; };
+        bool fresh = true;      // each window with the tick that the bot had at first
+        Func<Settings.Bot, string, AskWindow> show = (b, t) => { if (fresh && b == bot) b.Remember = true; var x = new AskWindow(s, server, b, t, IntPtr.Zero) { Failed = m => told = m }; x.Show(); Until(3000, () => x.IsLoaded); Until(60, () => false); return x; };
         if (a.Length > 4 && a[4] == "small")
         {
             var d = show(bot, "Good morning"); Ask(d, "What?"); Rest(d); Until(500, () => false); Shot(d, "small-ask"); Get<WC.CheckBox>(d, "remember").On = false; d.Close();
@@ -122,7 +123,7 @@ static class T
         var rec = Seen().GetProperty("recalls"); var types = rec.EnumerateArray().ToDictionary(r => r[0].GetString(), r => r[1].TryGetProperty("types", out _));
         Check("its own bank is asked for all, another for observations only", types.Count == 2 && !types["BasaltTray"] && types["second-bank"]);
         Check("a bank of its own that is not there yet is no trouble", Status(w) == "", Status(w));
-        Check("a typed question is ticked to be remembered", Get<WC.CheckBox>(w, "remember").On);
+        Check("a bot that remembers has its tick", Get<WC.CheckBox>(w, "remember").On);
         Ask(w, "And then?"); Rest(w); msgs = Seen().GetProperty("chats")[1].GetProperty("messages");
         Check("a second question has the conversation before it, and the text only once", msgs.GetArrayLength() == 4 && msgs[2].GetProperty("role").GetString() == "assistant" && msgs[3].GetProperty("content").GetString() == "And then?");
         Check("nothing is kept while it goes on", Seen().GetProperty("keeps").GetArrayLength() == 0);
@@ -133,8 +134,16 @@ static class T
         w = show(bot, ""); Ask(w, "Secret"); Rest(w); Get<WC.CheckBox>(w, "remember").On = false; Ask(w, "More"); Rest(w);
         bool still = Get<WC.CheckBox>(w, "remember").On; w.Close(); AskWindow.Settle(5000);
         Check("unticked, nothing is kept, and the next question does not tick it again", !still && Seen().GetProperty("keeps").GetArrayLength() == 2);
+        {
+            Func<bool> ticked = () => Get<WC.CheckBox>(w, "remember").On; Func<int> keeps1 = () => { AskWindow.Settle(5000); return Seen().GetProperty("keeps").GetArrayLength(); };
+            fresh = false; w = show(bot, ""); bool quiet1 = !ticked(); Ask(w, "Quiet"); Rest(w); quiet1 &= !ticked(); w.Close(); bool filed = !new Settings(folder).Bots[0].Remember && keeps1() == 2;
+            w = show(bot, ""); Get<WC.CheckBox>(w, "remember").On = true; w.Close(); w = show(bot, ""); bool again1 = ticked() && new Settings(folder).Bots[0].Remember; fresh = true;
+            Check("the tick stays as it was left, in the next window and in the settings", quiet1 && filed && again1, quiet1 + " " + filed + " " + again1);
+            Ask(w, "Stays here"); Rest(w); Get<WC.ComboBox>(w, "who").SelectedIndex = 1; bool other1 = ticked(); int three = keeps1(); var where = Seen().GetProperty("keeps").EnumerateArray().Last();
+            Check("        for each bot its own, and a conversation goes to the bot that it was with when another one is picked", !other1 && three == 3 && where[0].GetString() == "BasaltTray" && where[1].GetProperty("items")[0].GetProperty("content").GetString().Contains("Stays here"), other1 + " " + three + " " + where[0].GetString()); w.Close();
+        }
         w = show(bot, "Some text"); Click(w, "Fix spelling"); Rest(w); w.Close(); AskWindow.Settle(5000); se = Seen(); usr = se.GetProperty("chats").EnumerateArray().Last().GetProperty("messages")[1].GetProperty("content").GetString();
-        Check("a job's button sends its order with the text once, and is not remembered by itself", usr.StartsWith("Correct the spelling") && usr.Split("<text>").Length == 2 && se.GetProperty("keeps").GetArrayLength() == 2);
+        Check("a job's button sends its order with the text once, and is remembered like a question", usr.StartsWith("Correct the spelling") && usr.Split("<text>").Length == 2 && se.GetProperty("keeps").GetArrayLength() == 4);
 
         // ---- the text that a job was given ----
         w = show(bot, ""); Get<WC.TextBox>(w, "input").Text = "one two three"; Click(w, "Translate"); Rest(w); string talk = Get<WC.RichTextBox>(w, "answer").Text; Shot(w, "9-job-typed"); Check("the window is drawn to its end after it grew", Drawn(w));

@@ -68,7 +68,6 @@ partial class AskWindow
         if (about && !order.Contains("<text>")) order = (order + "\n\n" + Mark(text)).Trim();
         else if (bot.AtOnce && !alone && !order.Contains("<text>")) order = Mark(order);
         string kept = about ? (shown + "\nSelected text: " + Cut(text, 4000)).Trim() : Cut(given != null && text.Length == 0 ? shown + "\nText: " + given : shown, 8000);
-        if ((bot.AtOnce || shown == input.Text.Trim()) && !touched && Minds) Tick(bot.Remember);
         var r = now = new Round { Typed = input.Text, Pictures = pictures.ToList(), Asking = true };
         if (r.Pictures.Count > 0) kept = (kept + (r.Pictures.Count == 1 ? "\n(with a picture)" : "\n(with " + r.Pictures.Count + " pictures)")).Trim();
         turns.Add(new Turn { Role = "user", Sent = order, Kept = kept, Pictures = r.Pictures.Select(p => p.Address).ToArray(), Alone = alone });

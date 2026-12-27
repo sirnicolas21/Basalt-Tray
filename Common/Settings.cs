@@ -101,13 +101,13 @@ class Settings
         public string Name = "", Hotkey = "", Instructions = "";    // the shortcut as Hotkey reads it, such as Ctrl+Alt+Q. Empty: none
         public string Bank = "";                        // the memory bank that is its own, for reading and for new memories. Empty: it has no memory
         public string[] Also = new string[0];           // more banks that it reads
-        public bool Remember;                           // a conversation is remembered unless the user says no
+        public bool Remember;                           // its conversations go to that bank. The tick in Quick ask's window changes it
         public bool AtOnce;                             // it has one job, and does it on the selected text without being asked
         public bool Web;                                // it may search the web, when there is a server for that
     }
     public const string FirstHotkey = "Ctrl+Alt+Q", FirstBank = "BasaltTray";
     public const int LongestInstructions = 8000;
-    public List<Bot> Bots = FirstBots();                // never empty. Replaced, never changed in place
+    public List<Bot> Bots = FirstBots();                // never empty. Replaced, never changed in place but for Remember
     public Remote Memory;                               // the Hindsight server that remembers for all of them, or null
     public string Search;                               // the SearXNG server that searches the web for them, as http://host:port. Empty: none
 
