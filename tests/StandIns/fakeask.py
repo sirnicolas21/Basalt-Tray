@@ -1,11 +1,11 @@
 # Stand-ins for Quick ask. python fakeask.py <port> : a Basalt that streams (key "basalt-key") a Hindsight (key "mind-key") and a SearXNG, all on this port of 127.0.0.1.
-# &stock=1 puts facts and what was concluded from them into BasaltTray, &nocut=1 is a Hindsight that cannot take one out.
+# &stock=1 puts facts and what was concluded from them into BasaltTray, &nocut=1 is a Hindsight that cannot take one out, &dead=1 is one whose database is gone, and a SearXNG with an error.
 # /set?mode=ok|err500|blind|breakoff|errline|length|slow|think|hang|search|searchon|searchodd|searchstill  &searx=ok|nojson|slow|empty|limit|engines|once  &paused= &loading= &loaded= &late=<seconds for a recall> &refusekeep=1   /seen   /reset
 import sys, json, time, threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs, unquote
-st = {"mode": "ok", "paused": 0, "loading": 0, "loaded": 1, "late": 0, "refusekeep": 0, "searx": "ok", "stock": 0, "nocut": 0}
-fresh = lambda: {"chats": [], "recalls": [], "puts": [], "keeps": [], "gone": 0, "searches": [], "cuts": [], "backs": []}
+st = {"mode": "ok", "paused": 0, "loading": 0, "loaded": 1, "late": 0, "refusekeep": 0, "searx": "ok", "stock": 0, "nocut": 0, "dead": 0}
+fresh = lambda: {"chats": [], "recalls": [], "puts": [], "keeps": [], "gone": 0, "searches": [], "cuts": [], "backs": [], "alive": 0, "empties": 0}
 seen = fresh(); lock = threading.Lock()
 banks = {"second-bank": ["The user prefers short replies.", "The user's\ncat is called Pixel."], "slow::one": ["x"]}
 fact = lambda i, t, k, day, src=(): {"id": i, "text": t, "fact_type": k, "mentioned_at": "2026-12-%02dT10:00:00+00:00" % day, "date": "", "state": "valid", "source_memory_ids": list(src)}
@@ -29,13 +29,18 @@ class H(BaseHTTPRequestHandler):
             return self.out(200, st)
         if u.path == "/seen": return self.out(200, seen)
         if u.path == "/reset":
-            seen.update(fresh()); banks.pop("BasaltTray", None); st.update(mode="ok", paused=0, loading=0, loaded=1, late=0, refusekeep=0, searx="ok", stock=0, nocut=0); mem.clear(); return self.out(200, st)
+            seen.update(fresh()); banks.pop("BasaltTray", None); st.update(mode="ok", paused=0, loading=0, loaded=1, late=0, refusekeep=0, searx="ok", stock=0, nocut=0, dead=0); mem.clear(); return self.out(200, st)
+        if u.path == "/health" and st["dead"]: return self.out(503, {"status": "unhealthy"})
         if u.path == "/health": return self.out(200, {"status": "ok", "model": "stand-in", "service": "basalt", "api_key": True, "loaded": bool(st["loaded"]), "loading": bool(st["loading"]), "percent": 40, "paused": bool(st["paused"])})
+        if u.path == "/version" and not st["dead"]: return self.out(200, {"api_version": "1.4.1", "features": {}})
+        if u.path == "/healthz": seen["alive"] += 1; return self.out(200, "OK") if not st["dead"] else self.out(502, {})
+        if u.path == "/config" and not st["dead"]: return self.out(200, {"version": "2026.12.26+34c1", "engines": [{"name": n, "enabled": e, "categories": c} for n, e, c in (("google", True, ["general", "web"]), ("brave", True, ["general"]), ("off", False, ["general"]), ("maps", True, ["map"]))]})
         if u.path == "/search":        # as searx/webapp.py: 403 when the format is off, 400 without a question
             if q.get("format") != ["json"] or st["searx"] == "nojson": return self.out(403, {})
-            if not q.get("q"): return self.out(400, {"error": "No query"})
+            if not q.get("q"): seen["empties"] += 1; return self.out(400, {"error": "No query"})
             if st["searx"] in ("limit", "once"): st["searx"] = "limit" if st["searx"] == "limit" else "ok"; return self.out(429, {})
             if st["searx"] == "engines": return self.out(200, {"query": "", "results": [], "answers": [], "unresponsive_engines": [["google", "CAPTCHA"]]})
+            if q["q"] == ["weather"]: seen["searches"].append("weather"); return self.out(200, {"results": [{"url": "https://example.org/1"}, {"url": "https://example.org/2"}], "unresponsive_engines": [["google", "CAPTCHA"]]})
             seen["searches"].append(q["q"][0])
             if st["searx"] == "slow": time.sleep(8)
             return self.out(200, {"query": q["q"][0], "answers": [{"answer": "42", "template": "x"}], "infoboxes": [], "results": [] if st["searx"] == "empty" else [
@@ -43,7 +48,7 @@ class H(BaseHTTPRequestHandler):
                 {"url": "https://example.org/opening & hours", "title": "twice"}, {"title": "no address"}, 7] + [{"url": "https://example.com/%d" % i, "title": "", "content": "x" * 2000} for i in range(12)]})
         if u.path == "/v1/default/banks":
             if not self.allowed("mind-key"): return
-            o = int(q.get("offset", ["0"])[0]); l = [{"bank_id": b, "fact_count": len(f), "disposition": {}} for b, f in banks.items()][o:o + 100]
+            o = int(q.get("offset", ["0"])[0]); l = [{"bank_id": b, "fact_count": len(f), "disposition": {}, "last_document_at": "2026-12-20T10:00:00+00:00"} for b, f in banks.items()][o:o + 100]
             return self.out(200, {"banks": l, "total": len(banks), "limit": 100, "offset": o})
         if u.path.endswith("/memories/list"):
             if not self.allowed("mind-key"): return

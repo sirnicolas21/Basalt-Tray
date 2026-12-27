@@ -265,8 +265,8 @@ static class T
         Check("        with its expert map, moving", ok && frames.IsEnabled && Get<TextBlock>(w, "why").Text == "" && Get<TextBlock>(w, "vram").Text.Contains("%"), "map " + view.Map.HasData + ", " + view.ActualWidth + "x" + view.ActualHeight + " " + Get<TextBlock>(w, "vram").Text);
         Pump(a.Length > 3 && a[3] == "long" ? 60000 : 14000); Shot(w, "servers-1-followed-busy");
         bool labelled = Wpf.All<Button>((System.Windows.DependencyObject)w.Content).Where(b => b.IsVisible && b != cb && b.TemplatedParent == null).All(b => b.ToolTip is string s && s.Length > 10); w.Page = 1; Pump(300);
-        bool second = cb.Visible && !Get<Button>(w, "add").Visible && Get<HelpersPage>(w, "helpers").Visible && !view.Visible; string tight2 = Wpf.Tight(w); Shot(w, "servers-10-page-2"); w.Page = 0; Pump(300);
-        Check("        every button but Close says what it does, and its second page comes and goes", labelled && second && Get<Button>(w, "add").Visible && !Get<HelpersPage>(w, "helpers").Visible && tight2 == "", labelled + " " + second + " " + tight2);
+        bool second = cb.Visible && !Get<Button>(w, "add").Visible && Get<HelperPage[]>(w, "helpers")[0].Visible && !view.Visible; string tight2 = Wpf.Tight(w); Shot(w, "servers-10-page-2"); w.Page = 0; Pump(300);
+        Check("        every button but Close says what it does, and its second page comes and goes", labelled && second && Get<Button>(w, "add").Visible && !Get<HelperPage[]>(w, "helpers")[0].Visible && tight2 == "", labelled + " " + second + " " + tight2);
         // What the moving map costs: this program's processor time over four seconds, as a share of one core.
         Func<int, double> cost = every =>
         {

@@ -30,7 +30,7 @@ namespace Ui
             fill.Freeze();
             g.DrawGeometry(fill, null, area);
             var pen = new Pen(Ink, 1.4) { LineJoin = PenLineJoin.Round };
-            pen.Freeze();
+            if (pen.CanFreeze) pen.Freeze();       // one of the theme's accent colours cannot be
             g.DrawGeometry(null, pen, line);
         }
     }

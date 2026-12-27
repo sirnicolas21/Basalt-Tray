@@ -84,13 +84,49 @@ static class WebSearch
     // Whether a SearXNG that gives JSON is there. Null: yes. It is asked without a question, so nothing is searched.
     public static string Wrong(string at)
     {
+        try { return Usable(at); }
+        catch (Exception e) when (e is HttpRequestException || e is TimeoutException || e is IOException) { return Why(e); }
+    }
+
+    // The same, but throws as Server.Send does when nothing answered.
+    public static string Usable(string at)
+    {
         try
         {
             Server.Send(at, "", "GET", "/search?format=json", null, 6000);
             return Lang.T("That is not a SearXNG server");      // SearXNG refuses an empty question
         }
-        catch (HttpRequestException e) { return e.StatusCode == HttpStatusCode.BadRequest ? null : Why(e); }
-        catch (Exception e) when (e is TimeoutException || e is IOException) { return Why(e); }
+        catch (HttpRequestException e) when (e.StatusCode != null) { return e.StatusCode == HttpStatusCode.BadRequest ? null : Why(e); }
+    }
+
+    // What a server says of itself: its version, and the engines that a search without further words goes to.
+    // Null for what it does not say. Throws as Server.Send does, and JsonException.
+    public static void About(string at, out string version, out List<string> engines)
+    {
+        object o;
+        var d = Json.Object(Server.Send(at, "", "GET", "/config", null, 6000));
+        version = Word(d, "version", 40);
+        var all = d.TryGetValue("engines", out o) ? o as List<object> : null;
+        engines = all == null ? null : all.OfType<Dictionary<string, object>>().Where(e => e.TryGetValue("enabled", out o) && o is bool && (bool)o
+            && e.TryGetValue("categories", out o) && o is List<object> && ((List<object>)o).Contains("general")).Select(e => Word(e, "name", 40)).Where(n => n.Length > 0).Distinct().ToList();
+    }
+
+    // One real search. How many pages it found, and which engines did not answer, each with SearXNG's word for why.
+    public class Trial { public int Pages; public long Ms; public Dictionary<string, string> Failed = new Dictionary<string, string>(); }
+
+    // Throws as Server.Send does, and JsonException.
+    public static Trial Try(string at)
+    {
+        object o;
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        var d = Json.Object(Server.Send(at, "", "GET", "/search?format=json&q=weather", null, 15000));
+        var t = new Trial { Ms = clock.ElapsedMilliseconds };
+        var results = d.TryGetValue("results", out o) ? o as List<object> : null;
+        if (results == null) throw new JsonException("There are no results in the answer.");
+        t.Pages = results.Count;
+        foreach (var e in ((d.TryGetValue("unresponsive_engines", out o) ? o as List<object> : null) ?? new List<object>()).OfType<List<object>>())
+            if (e.Count > 0 && e[0] is string) t.Failed[OneLine((string)e[0], 40)] = e.Count > 1 && e[1] is string ? OneLine((string)e[1], 100) : "";
+        return t;
     }
 
     public static string Why(Exception e)

@@ -12,7 +12,8 @@ using System.Windows.Threading;
 
 // The window with the Basalt servers: this PC's own and the ones on other PCs that the user named.
 // While it is open each of them is asked for its state and figures. One of them is the one that the tray
-// and the overlay follow, and it is chosen here. A second page has the servers that Quick ask uses besides Basalt.
+// and the overlay follow, and it is chosen here. Two more pages have the servers that Quick ask uses besides Basalt.
+// Each page has a light at its name: the first one for the Basalt that is followed.
 sealed partial class ServersWindow : Ui.Pane
 {
     const int MostFound = 24;       // as many servers from a search are shown: each one is asked for as long as the window is open
@@ -24,7 +25,8 @@ sealed partial class ServersWindow : Ui.Pane
 
     readonly Settings settings;
     readonly Server server;
-    readonly HelpersPage helpers;
+    readonly HelperCard[] helped;
+    readonly HelperPage[] helpers;       // the second page and the third
     readonly DispatcherTimer timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(1500) };
     readonly SynchronizationContext ui;
     // The servers that are silent have a crew of their own: each look at one waits until its time has run out, and the ones
@@ -37,14 +39,17 @@ sealed partial class ServersWindow : Ui.Pane
     int tick, mapMissed;
     bool finding, building, gone;
 
-    // page: 0 for the Basalt servers, 1 for the ones that Quick ask uses.
+    // page: 0 for the Basalt servers, 1 for the memory server, 2 for the web search.
     public ServersWindow(Settings settings, Server server, int page = 0)
     {
         InitializeComponent();
         ui = new DispatcherSynchronizationContext(Dispatcher);
         this.settings = settings;
         this.server = server;
-        second.Content = helpers = new HelpersPage(settings) { Kept = () => Kept() };
+        helped = new HelperCard[] { new MemoryCard(settings, ui), new SearchCard(settings, ui) };
+        helpers = helped.Select(c => new HelperPage(settings, c) { Kept = () => Kept() }).ToArray();
+        second.Content = helpers[0]; second.Header = helped[0];
+        third.Content = helpers[1]; third.Header = helped[1];
         Start(1120, 720);
 
         list.ItemsSource = cards;
@@ -82,9 +87,9 @@ sealed partial class ServersWindow : Ui.Pane
         Loaded += (s, e) =>
         {
             Native.SetForegroundWindow(Handle);
-            if (Page == 0) Hold(); else helpers.Enter();
+            Enter();
         };
-        Closed += (s, e) => { gone = true; timer.Stop(); crew.End(); slow.End(); };
+        Closed += (s, e) => { gone = true; foreach (HelperCard c in helped) c.End(); timer.Stop(); crew.End(); slow.End(); };
 
         Build(settings.Following);
         timer.Start();
@@ -95,13 +100,15 @@ sealed partial class ServersWindow : Ui.Pane
 
     void Turned()
     {
-        bool first = Page == 0;
-        if (first) helpers.Keep(false);
-        left.Visibility = open.Visibility = follow.Visibility = first ? Visibility.Visible : Visibility.Hidden;
+        bool basalt = Page == 0;
+        foreach (HelperPage p in helpers) p.Keep(false);
+        left.Visibility = open.Visibility = follow.Visibility = basalt ? Visibility.Visible : Visibility.Hidden;
         // The keyboard goes along to the page, as when another window asked for it. On the tab itself it stays, for the arrow keys.
         // Later: what is on the page is not there yet.
-        if (IsLoaded) Dispatcher.BeginInvoke(new Action(() => { if (gone || Keyboard.FocusedElement is TabItem) return; if (Page == 0) Hold(); else helpers.Enter(); }), DispatcherPriority.Loaded);
+        if (IsLoaded) Dispatcher.BeginInvoke(new Action(() => { if (gone || Keyboard.FocusedElement is TabItem) return; Enter(); }), DispatcherPriority.Loaded);
     }
+
+    void Enter() { if (Page == 0) Hold(); else helpers[Page - 1].Enter(); }
 
     // The keyboard goes to the chosen card. The arrow keys go on from the card that has it, and from the first one when none has.
     void Hold()
@@ -113,7 +120,7 @@ sealed partial class ServersWindow : Ui.Pane
 
     protected override void OnClosing(System.ComponentModel.CancelEventArgs e)
     {
-        helpers.Keep(false);
+        foreach (HelperPage p in helpers) p.Keep(false);
         base.OnClosing(e);
     }
 
@@ -179,6 +186,7 @@ sealed partial class ServersWindow : Ui.Pane
     void Show(ServerCard c)
     {
         c.Show(Followed(c));
+        if (c.Followed) first.Header = c;
         if (c == chosen) Board();
     }
 
@@ -212,7 +220,7 @@ sealed partial class ServersWindow : Ui.Pane
 
     void Look()
     {
-        helpers.Look();
+        foreach (HelperPage p in helpers) p.Look();
         // The settings file was edited, or the tray followed another one.
         if (settings.Servers != seen) { Build(null); return; }
         if (settings.Following != seenFollowing) { seenFollowing = settings.Following; ShowAll(); }

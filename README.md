@@ -96,7 +96,7 @@ The **Overlay** submenu of the tray menu sets it up:
 
 ![The servers window](pics/servers.png)
 
-**Servers…** in the tray menu opens a window with two pages. The second one, **Memory and web search**, has the servers that [Quick ask](#quick-ask) uses. The first one is the list of Basalt servers: this PC's own, and those on other PCs that you add. The tray and the overlay follow one of them at a time. Its card says *Followed*, and the first line of the tray menu names it.
+**Servers…** in the tray menu opens a window with three pages: **Basalt**, and **Memory** and **Web search** for the servers that [Quick ask](#quick-ask) uses. Each has a light at its name. The one for Basalt has the colour of the followed server's state. The other two are green when the server can be used, amber when something is in the way, red when it does not answer, and grey when none is set up. The first page is the list of Basalt servers: this PC's own, and those on other PCs that you add. The tray and the overlay follow one of them at a time. Its card says *Followed*, and the first line of the tray menu names it.
 
 - **Add server…** takes an address such as `192.168.1.20`, `pc-name:11434` or `https://basalt.example.com`, a name, and the API key. Without a port it is 11434, and 443 for an `https` address. **Test** says whether Basalt answers there and whether it takes the key. On the other PC, sharing must be on in its settings, and its tray menu copies its key.
 - **Edit…** changes a server's name, address or key. The key in the box goes with the address in the box, so clear it when the new address is another PC's. **Remove** takes it off the list, after asking. When it was the one followed, the tray goes back to this PC's Basalt.
@@ -105,6 +105,9 @@ The **Overlay** submenu of the tray menu sets it up:
 - **Follow this server**, or a double-click, turns the tray and the overlay to it. Following another PC stops the Basalt that the tray started here, after asking. Basalt as a Windows service goes on. Following **This PC** starts it again. On a PC without Basalt the first server that you add is followed at once.
 - While another PC is followed, **Open web page**, **Free GPU now** and **Pause** in the menu work on that PC, and **Copy API key** copies its key. The entries for this PC's own Basalt (start and stop, the log, the service, updates) are left out, and Basalt does not have to be installed here. **Models…** and **Settings…** stay and are about this PC's own Basalt: a model that is chosen there is used when it starts the next time.
 - The status says what is wrong with the followed server: *No answer*, *Starting* while its Basalt starts, *It refuses this address* when Basalt there does not accept the name it was asked under, *Not a Basalt server*, or that the key is missing or not accepted.
+- **Memory** shows how long Hindsight takes to answer, how many memories it holds, when it saved something last, and its banks, with the bots that write to them.
+- **Web search** shows how long SearXNG takes to answer and which search engines it asks. **Try a search** searches once for the word *weather* and shows which of them answered. Nothing else on that page searches.
+- Both are asked every four and a half seconds while the window is open. The page says what is wrong, such as a key that is not accepted.
 - A key is kept in `settings.json` in a form that only your Windows account on this PC can read back. It is sent only to a server that has answered as Basalt. Over plain `http` it travels unprotected, which is fine on your own network. Across the internet use `https` or a VPN.
 
 ### Quick ask
@@ -129,7 +132,7 @@ Select a text in any program and press **Ctrl+Alt+Q**. A small window opens with
 - whether it **remembers** its conversations. That is the same as the tick at **Hindsight Memory** in the window, which stays as you leave it, for each bot;
 - whether it **may search the web**. **Search the web** in the window decides it for one conversation.
 
-Memory needs a [Hindsight](https://github.com/vectorize-io/hindsight) server: give its address and, if it has one, its key under **Servers…**, on the page **Memory and web search**, and press **Connect**. Without a port it is 8888. Quick ask works without it too, and then remembers nothing.
+Memory needs a [Hindsight](https://github.com/vectorize-io/hindsight) server: give its address and, if it has one, its key under **Servers…**, on the page **Memory**, and press **Connect**. Without a port it is 8888. Quick ask works without it too, and then remembers nothing.
 
 - Before an answer, the bot's banks are searched for what has to do with the question. **2 memories used** under the answer shows what was found. A typed question waits at most 8 seconds for that, a job on a text 2 seconds.
 - A click on **2 memories used** opens the bot's memories, with the ones that went with the answer first. Tick what the bot should forget and press **Delete**. What Hindsight concluded from a fact goes with it. Hindsight keeps deleted facts in its archive, and **Undo** brings the last ones back while the window is open. Memories from banks that the bot only reads cannot be deleted here.
@@ -385,7 +388,9 @@ A value that is missing or makes no sense has its default, and a number outside 
 | `Forms/ServersWindow.xaml` | The servers window. |
 | `Forms/ServerCard.cs` | One server in its list, with its figures. |
 | `Forms/ServerDialog.xaml` | The dialog to add a server or change one. |
-| `Forms/HelpersPage.xaml` | Its second page: the servers for memory and web search. |
+| `Forms/HelperPage.xaml` | Its other two pages: the server for memory, and the one for web search. |
+| `Forms/HelperCard.cs` | How those two servers are, with their figures. |
+| `Forms/Light.cs` | The colours of a server's state. |
 | `Forms/AboutWindow.xaml` | The About window. |
 | `Forms/Question.xaml` | The window for a question. |
 | `Forms/WorkWindow.xaml` | The progress of a move or an update that runs with administrator rights. |

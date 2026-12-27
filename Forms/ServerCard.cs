@@ -4,14 +4,12 @@ using System.ComponentModel;
 using System.Drawing;
 using System.Globalization;
 using System.Linq;
+using static Light;
 using Brush = System.Windows.Media.SolidColorBrush;
 
 // One Basalt in the servers window: what the last looks at it brought, and how that is shown.
 sealed class ServerCard : INotifyPropertyChanged
 {
-    static readonly Color Green = Color.FromArgb(60, 190, 90), Blue = Color.FromArgb(70, 140, 230), Purple = Color.FromArgb(150, 100, 210),
-        Amber = Color.FromArgb(235, 165, 35), Red = Color.FromArgb(225, 85, 75), Grey = Color.FromArgb(135, 140, 150);
-
     public Settings.Remote At;          // null: this PC, or one that was only found
     public bool Found;                  // found on the network, and not on the user's list
     public Server.Look Look;            // the last look at it. Null: none yet, or this PC's Basalt does not run
@@ -142,24 +140,22 @@ sealed class ServerCard : INotifyPropertyChanged
     public event PropertyChangedEventHandler PropertyChanged;
     public override string ToString() { return Name + ", " + State; }       // for screen readers
 
-    static Color Mix(Color a, Color b, double t) { return Color.FromArgb((int)(a.R + (b.R - a.R) * t), (int)(a.G + (b.G - a.G) * t), (int)(a.B + (b.B - a.B) * t)); }
     static string Num(double v, string format) { return v.ToString(format, CultureInfo.InvariantCulture); }
 
     // Works out all of that anew. followed: the tray follows this one.
     public void Show(bool followed)
     {
         bool dark = Shell.Dark;
-        Func<Color, Brush> ink = c => Ui.Cells.Frozen(dark ? Mix(c, Color.White, .3) : Mix(c, Color.Black, .3)), tint = c => Ui.Cells.Frozen(Color.FromArgb(dark ? 60 : 36, c));
         Brush plain = Shell.Brush("TextFillColorPrimaryBrush"), dim = Shell.Brush("TextFillColorSecondaryBrush");
         Color colour;
         State = Doing(out colour);
         Fill = Ui.Cells.Frozen(colour);
-        StateInk = ink(colour);
-        StateTint = tint(colour);
+        StateInk = Ink(colour);
+        StateTint = Tint(colour);
         Followed = followed;
         Mark = followed ? Lang.T("Followed") : Found ? Lang.T("Found") : "";
-        MarkInk = followed ? Shell.Brush("AccentTextFillColorPrimaryBrush") : ink(Amber);
-        MarkTint = tint(followed ? Color.FromArgb(MarkInk.Color.R, MarkInk.Color.G, MarkInk.Color.B) : Amber);
+        MarkInk = followed ? Shell.Brush("AccentTextFillColorPrimaryBrush") : Ink(Amber);
+        MarkTint = Tint(followed ? Color.FromArgb(MarkInk.Color.R, MarkInk.Color.G, MarkInk.Color.B) : Amber);
         string model = Probe.Word(Health, "model");
         Where = Address.Substring(Address.IndexOf("//") + 2) + (model.Length > 0 ? "  ·  " + model : "");
         Took = Ms < 0 ? "" : "  ·  " + Ms + " ms";
@@ -199,9 +195,9 @@ sealed class ServerCard : INotifyPropertyChanged
         double running = Stat("requests_running"), slots = Stat("request_slots"), waiting = Stat("requests_waiting");
         Jobs = double.IsNaN(running) ? "–" : Num(running, "0");
         JobsUnit = double.IsNaN(slots) ? "" : Lang.T("of {0} slots", Num(slots, "0"));
-        JobsInk = !any ? dim : running > 0 ? ink(Green) : plain;
+        JobsInk = !any ? dim : running > 0 ? Ink(Green) : plain;
         Below = waiting > 0 ? Lang.T("{0} waiting", Num(waiting, "0")) : Figure.Context(Stat);
-        BelowInk = waiting > 0 ? ink(Amber) : dim;
+        BelowInk = waiting > 0 ? Ink(Amber) : dim;
         if (PropertyChanged != null) PropertyChanged(this, new PropertyChangedEventArgs(null));      // null: all of it
     }
 

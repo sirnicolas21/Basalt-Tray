@@ -6,11 +6,13 @@
          x:ClassModifier="internal"
          Title="{l:T 'Servers'}" MinWidth="980" MinHeight="600">
     <Window.Resources>
-        <Style x:Key="Small" TargetType="TextBlock">
-            <Setter Property="FontSize" Value="11" />
-            <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}" />
-            <Setter Property="TextTrimming" Value="CharacterEllipsis" />
-        </Style>
+        <!-- The name of a page, with a light for how its server is. -->
+        <DataTemplate x:Key="Lit">
+            <StackPanel Orientation="Horizontal" Background="Transparent" ToolTip="{Binding State}">
+                <ui:Dot Fill="{Binding Fill}" Busy="{Binding Busy}" Margin="0,1,7,0" />
+                <TextBlock Text="{Binding Tag, RelativeSource={RelativeSource AncestorType=TabItem}}" VerticalAlignment="Center" />
+            </StackPanel>
+        </DataTemplate>
         <!-- One server in the list. -->
         <DataTemplate x:Key="Card">
             <Grid Margin="10,9,12,10">
@@ -29,7 +31,7 @@
                     <ContentControl DockPanel.Dock="Right" Style="{DynamicResource Pill}" Content="{Binding Mark}" Foreground="{Binding MarkInk}" Background="{Binding MarkTint}" />
                     <TextBlock Text="{Binding Name}" FontSize="15" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
                 </DockPanel>
-                <TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding Where}" Style="{StaticResource Small}" VerticalAlignment="Center" />
+                <TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding Where}" Style="{DynamicResource Small}" VerticalAlignment="Center" />
                 <TextBlock Grid.Row="2" Grid.Column="1" TextTrimming="CharacterEllipsis" FontSize="12" VerticalAlignment="Center"><Run Text="{Binding State, Mode=OneWay}" Foreground="{Binding StateInk}" /><Run Text="{Binding Took, Mode=OneWay}" FontSize="11" Foreground="{DynamicResource TextFillColorSecondaryBrush}" /></TextBlock>
                 <!-- Its speed, and how that went. -->
                 <StackPanel Grid.Row="1" Grid.Column="2" Grid.RowSpan="2" Width="104" Margin="10,0,0,0" Visibility="{Binding Rated}">
@@ -81,7 +83,7 @@
             </StackPanel>
         </DockPanel>
         <TabControl x:Name="tabs" Style="{DynamicResource Pages}">
-            <TabItem Style="{DynamicResource Page}" Header="Basalt">
+            <TabItem x:Name="first" Style="{DynamicResource Page}" HeaderTemplate="{StaticResource Lit}" Tag="Basalt">
                 <DockPanel Margin="0,10,0,0">
                     <TextBlock x:Name="hint" DockPanel.Dock="Top" Style="{DynamicResource Dim}" Margin="2,0,2,10" Text="{l:T 'The tray and the overlay follow one Basalt at a time. Double-click a server to follow it.'}" />
                     <TextBlock x:Name="line" DockPanel.Dock="Bottom" MinHeight="18" Margin="2,8,2,0" TextTrimming="CharacterEllipsis" />
@@ -105,31 +107,31 @@
                             <UniformGrid DockPanel.Dock="Top" Rows="1" Margin="-4,10,-4,8">
                         <Border Style="{DynamicResource Tile}">
                             <DockPanel>
-                                <TextBlock DockPanel.Dock="Top" Text="{l:T 'Speed'}" Style="{StaticResource Small}" />
+                                <TextBlock DockPanel.Dock="Top" Text="{l:T 'Speed'}" Style="{DynamicResource Small}" />
                                 <TextBlock DockPanel.Dock="Top" TextTrimming="CharacterEllipsis" Margin="0,2,0,0"><Run Text="{Binding Speed, Mode=OneWay}" FontSize="24" FontWeight="SemiBold" Foreground="{Binding SpeedInk}" /><Run Text=" " /><Run Text="{Binding SpeedUnit, Mode=OneWay}" FontSize="11" Foreground="{DynamicResource TextFillColorSecondaryBrush}" /></TextBlock>
                                 <Grid Margin="0,2,0,0">
                                     <ui:Spark Values="{Binding Course}" Ink="{Binding CourseInk}" />
-                                    <TextBlock Text="{Binding Reading}" Style="{StaticResource Small}" VerticalAlignment="Bottom" />
+                                    <TextBlock Text="{Binding Reading}" Style="{DynamicResource Small}" VerticalAlignment="Bottom" />
                                 </Grid>
                             </DockPanel>
                         </Border>
                         <Border Style="{DynamicResource Tile}">
                             <DockPanel>
-                                <TextBlock DockPanel.Dock="Top" Text="{l:T 'GPU memory'}" Style="{StaticResource Small}" />
+                                <TextBlock DockPanel.Dock="Top" Text="{l:T 'GPU memory'}" Style="{DynamicResource Small}" />
                                 <TextBlock DockPanel.Dock="Top" TextTrimming="CharacterEllipsis" Margin="0,2,0,0"><Run Text="{Binding Gpu, Mode=OneWay}" FontSize="24" FontWeight="SemiBold" Foreground="{DynamicResource TextFillColorPrimaryBrush}" /><Run Text=" " /><Run Text="{Binding GpuUnit, Mode=OneWay}" FontSize="11" Foreground="{DynamicResource TextFillColorSecondaryBrush}" /></TextBlock>
                                 <ProgressBar Style="{DynamicResource Meter}" VerticalAlignment="Bottom" Margin="0,0,0,4" Value="{Binding GpuShare, Mode=OneWay}" Foreground="{Binding GpuInk}" />
                             </DockPanel>
                         </Border>
                         <Border Style="{DynamicResource Tile}">
                             <DockPanel>
-                                <TextBlock DockPanel.Dock="Top" Text="{l:T 'Temperature'}" Style="{StaticResource Small}" />
+                                <TextBlock DockPanel.Dock="Top" Text="{l:T 'Temperature'}" Style="{DynamicResource Small}" />
                                 <TextBlock DockPanel.Dock="Top" TextTrimming="CharacterEllipsis" Margin="0,2,0,0"><Run Text="{Binding Heat, Mode=OneWay}" FontSize="24" FontWeight="SemiBold" Foreground="{DynamicResource TextFillColorPrimaryBrush}" /><Run Text=" " /><Run Text="{Binding HeatUnit, Mode=OneWay}" FontSize="11" Foreground="{DynamicResource TextFillColorSecondaryBrush}" /></TextBlock>
                                 <ProgressBar Style="{DynamicResource Meter}" VerticalAlignment="Bottom" Margin="0,0,0,4" Value="{Binding HeatShare, Mode=OneWay}" Foreground="{Binding HeatInk}" />
                             </DockPanel>
                         </Border>
                         <Border Style="{DynamicResource Tile}">
                             <DockPanel>
-                                <TextBlock DockPanel.Dock="Top" Text="{l:T 'Requests'}" Style="{StaticResource Small}" />
+                                <TextBlock DockPanel.Dock="Top" Text="{l:T 'Requests'}" Style="{DynamicResource Small}" />
                                 <TextBlock DockPanel.Dock="Top" TextTrimming="CharacterEllipsis" Margin="0,2,0,0"><Run Text="{Binding Jobs, Mode=OneWay}" FontSize="24" FontWeight="SemiBold" Foreground="{Binding JobsInk}" /><Run Text=" " /><Run Text="{Binding JobsUnit, Mode=OneWay}" FontSize="11" Foreground="{DynamicResource TextFillColorSecondaryBrush}" /></TextBlock>
                                 <TextBlock Text="{Binding Below}" Foreground="{Binding BelowInk}" FontSize="11" TextTrimming="CharacterEllipsis" VerticalAlignment="Bottom" />
                             </DockPanel>
@@ -148,7 +150,8 @@
                     </Grid>
                 </DockPanel>
             </TabItem>
-            <TabItem x:Name="second" Style="{DynamicResource Page}" Header="{l:T 'Memory and web search'}" />
+            <TabItem x:Name="second" Style="{DynamicResource Page}" HeaderTemplate="{StaticResource Lit}" Tag="{l:T 'Memory'}" />
+            <TabItem x:Name="third" Style="{DynamicResource Page}" HeaderTemplate="{StaticResource Lit}" Tag="{l:T 'Web search'}" />
         </TabControl>
     </DockPanel>
 </ui:Pane>

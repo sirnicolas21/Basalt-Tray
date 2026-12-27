@@ -37,7 +37,7 @@ class Memory
         }
     }
 
-    public class Bank { public string Id; public int Facts; }
+    public class Bank { public string Id; public int Facts; public DateTimeOffset? Saved; }      // saved: when it got its last conversation
 
     readonly Settings.Remote at;
     readonly Settings.Bot use;
@@ -176,7 +176,8 @@ class Memory
             if (some == null) throw new JsonException("There are no banks in the answer.");
             foreach (var b in some.OfType<Dictionary<string, object>>())
                 if (b.TryGetValue("bank_id", out o) && o is string && Settings.BankName((string)o))
-                    all.Add(new Bank { Id = (string)o, Facts = b.TryGetValue("fact_count", out o) && o is int ? (int)o : 0 });
+                    all.Add(new Bank { Id = (string)o, Facts = b.TryGetValue("fact_count", out o) && o is int ? (int)o : 0,
+                        Saved = b.TryGetValue("last_document_at", out o) && o is string && DateTimeOffset.TryParse((string)o, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.AssumeUniversal, out DateTimeOffset at1) ? at1 : null });
             if (some.Count < 100) break;
         }
         return all;
@@ -187,13 +188,15 @@ class Memory
     {
         got = null;
         try { got = Banks(at); return null; }
-        catch (HttpRequestException e)
-        {
-            return e.StatusCode == HttpStatusCode.Unauthorized || e.StatusCode == HttpStatusCode.Forbidden ? Lang.T("Hindsight does not accept the key")
-                : e.StatusCode != null ? Lang.T("That is not a Hindsight server") : Lang.T("Hindsight does not answer");
-        }
-        catch (JsonException) { return Lang.T("That is not a Hindsight server"); }
-        catch (Exception e) when (e is TimeoutException || e is IOException) { return Lang.T("Hindsight does not answer"); }
+        catch (Exception e) when (e is HttpRequestException || e is JsonException || e is TimeoutException || e is IOException) { return Why(e); }
+    }
+
+    // Why a server did not give its banks.
+    public static string Why(Exception e)
+    {
+        var h = e as HttpRequestException;
+        return h != null && (h.StatusCode == HttpStatusCode.Unauthorized || h.StatusCode == HttpStatusCode.Forbidden) ? Lang.T("Hindsight does not accept the key")
+            : e is JsonException || h != null && h.StatusCode != null ? Lang.T("That is not a Hindsight server") : Lang.T("Hindsight does not answer");
     }
 
     // Hands a conversation over. Hindsight answers at once, and takes the facts out of it later. The same id again replaces

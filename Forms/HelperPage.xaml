@@ -1,0 +1,84 @@
+<UserControl x:Class="HelperPage"
+         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+         xmlns:ui="clr-namespace:Ui"
+         xmlns:l="clr-namespace:Words"
+         x:ClassModifier="internal">
+    <UserControl.Resources>
+        <!-- A bank: its name, the bots that write to it, how much is in it and when it got something last. -->
+        <DataTemplate x:Key="Bank">
+            <DockPanel Margin="0,0,12,0" Height="30">
+                <TextBlock DockPanel.Dock="Right" Text="{Binding When}" Style="{DynamicResource Small}" Width="92" TextAlignment="Right" VerticalAlignment="Center" />
+                <TextBlock DockPanel.Dock="Right" Text="{Binding Text}" Style="{DynamicResource Small}" Margin="12,0,0,0" VerticalAlignment="Center" />
+                <ContentControl DockPanel.Dock="Right" Style="{DynamicResource Pill}" Content="{Binding Mark}" Foreground="{Binding Ink}" Background="{Binding Tint}" />
+                <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" ToolTip="{Binding Name}" />
+            </DockPanel>
+        </DataTemplate>
+        <DataTemplate x:Key="Engine">
+            <ContentControl Style="{DynamicResource Pill}" Content="{Binding Name}" Foreground="{Binding Ink}" Background="{Binding Tint}" ToolTip="{Binding Tip}" FontSize="12" Margin="0,0,8,8" />
+        </DataTemplate>
+        <ItemsPanelTemplate x:Key="Rows"><StackPanel /></ItemsPanelTemplate>
+        <ItemsPanelTemplate x:Key="Wrap"><WrapPanel /></ItemsPanelTemplate>
+    </UserControl.Resources>
+    <DockPanel Margin="0,10,0,0">
+        <TextBlock x:Name="about" DockPanel.Dock="Top" Style="{DynamicResource Dim}" Margin="2,0,2,10" />
+        <DockPanel DockPanel.Dock="Top" Margin="4,0,4,0">
+            <ui:Dot DockPanel.Dock="Left" Fill="{Binding Fill}" Busy="{Binding Busy}" Margin="0,0,8,0" />
+            <ContentControl DockPanel.Dock="Right" Style="{DynamicResource Pill}" Content="{Binding State}" Foreground="{Binding StateInk}" Background="{Binding StateTint}" />
+            <TextBlock Text="{Binding Name, Mode=OneWay}" Style="{DynamicResource Head}" FontSize="22" />
+        </DockPanel>
+        <TextBlock DockPanel.Dock="Top" Text="{Binding Facts}" Foreground="{Binding FactsInk}" TextWrapping="Wrap" MinHeight="18" Margin="28,3,4,0" />
+        <ItemsControl DockPanel.Dock="Top" ItemsSource="{Binding Tiles}" Focusable="False" Margin="0,10,0,16">
+            <ItemsControl.ItemsPanel><ItemsPanelTemplate><UniformGrid Rows="1" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+            <ItemsControl.ItemTemplate>
+                <DataTemplate>
+                    <Border Style="{DynamicResource Tile}">
+                        <DockPanel>
+                            <TextBlock DockPanel.Dock="Top" Text="{Binding Name}" Style="{DynamicResource Small}" />
+                            <TextBlock DockPanel.Dock="Top" TextTrimming="CharacterEllipsis" Margin="0,2,0,0"><Run Text="{Binding Value, Mode=OneWay}" FontSize="24" FontWeight="SemiBold" /><Run Text=" " /><Run Text="{Binding Unit, Mode=OneWay}" FontSize="11" Foreground="{DynamicResource TextFillColorSecondaryBrush}" /></TextBlock>
+                            <Grid Margin="0,2,0,0">
+                                <ui:Spark Values="{Binding Course}" Ink="{Binding Line}" />
+                                <TextBlock Text="{Binding Below}" Style="{DynamicResource Small}" VerticalAlignment="Bottom" />
+                            </Grid>
+                        </DockPanel>
+                    </Border>
+                </DataTemplate>
+            </ItemsControl.ItemTemplate>
+        </ItemsControl>
+        <Grid Margin="4,0,0,0">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="470" />
+                <ColumnDefinition Width="32" />
+                <ColumnDefinition />
+            </Grid.ColumnDefinitions>
+            <ScrollViewer VerticalScrollBarVisibility="Auto">
+                <StackPanel>
+                    <TextBlock Text="{l:T 'Connection'}" Style="{DynamicResource Group}" />
+                    <DockPanel Style="{DynamicResource Row}">
+                        <TextBlock Text="{l:T 'Address'}" Style="{DynamicResource Label}" Width="90" />
+                        <Button x:Name="test" DockPanel.Dock="Right" MinWidth="110" Margin="8,0,0,0" />
+                        <TextBox x:Name="address" ToolTip="{l:T 'Like 192.168.1.20 or pc-name:8890. Without a port it is 8888.'}" />
+                    </DockPanel>
+                    <DockPanel x:Name="keyRow" Style="{DynamicResource Row}">
+                        <TextBlock Text="{l:T 'API key'}" Style="{DynamicResource Label}" Width="90" />
+                        <CheckBox x:Name="show" DockPanel.Dock="Right" Content="{l:T 'Show'}" MinWidth="0" Width="106" Margin="12,0,0,0" />
+                        <ui:Secret x:Name="key" ToolTip="{l:T 'Only when your Hindsight asks for one.'}" />
+                    </DockPanel>
+                    <TextBlock x:Name="says" TextWrapping="Wrap" MinHeight="36" Margin="92,0,0,0" />
+                    <TextBlock Text="{l:T 'What you type here is kept when you leave its box. Empty: Quick ask works without that server.'}" Style="{DynamicResource Dim}" Margin="0,4,0,0" />
+                </StackPanel>
+            </ScrollViewer>
+            <DockPanel Grid.Column="2">
+                <TextBlock x:Name="listed" DockPanel.Dock="Top" Style="{DynamicResource Group}" />
+                <StackPanel x:Name="more" DockPanel.Dock="Top" Orientation="Horizontal">
+                    <Button x:Name="tried" Content="{l:T 'Try a search'}" ToolTip="{l:T 'Searches the web once for the word weather, to see which search engines answer.'}" />
+                    <Button x:Name="web" Content="{l:T 'Open web page'}" Margin="8,0,0,0" ToolTip="{l:T 'Opens SearXNG in your browser.'}" />
+                </StackPanel>
+                <TextBlock x:Name="triedSays" DockPanel.Dock="Top" TextWrapping="Wrap" MinHeight="18" Margin="0,8,0,10" />
+                <ScrollViewer VerticalScrollBarVisibility="Auto">
+                    <ItemsControl x:Name="items" ItemsSource="{Binding Items}" Focusable="False" />
+                </ScrollViewer>
+            </DockPanel>
+        </Grid>
+    </DockPanel>
+</UserControl>
