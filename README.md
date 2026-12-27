@@ -132,8 +132,9 @@ Select a text in any program and press **Ctrl+Alt+Q**. A small window opens with
 Memory needs a [Hindsight](https://github.com/vectorize-io/hindsight) server: give its address and, if it has one, its key under **Servers…**, on the page **Memory and web search**, and press **Connect**. Without a port it is 8888. Quick ask works without it too, and then remembers nothing.
 
 - Before an answer, the bot's banks are searched for what has to do with the question. **2 memories used** under the answer shows what was found. A typed question waits at most 8 seconds for that, a job on a text 2 seconds.
+- A click on **2 memories used** opens the bot's memories, with the ones that went with the answer first. Tick what the bot should forget and press **Delete**. What Hindsight concluded from a fact goes with it. Hindsight keeps deleted facts in its archive, and **Undo** brings the last ones back while the window is open. Memories from banks that the bot only reads cannot be deleted here.
 - When the window closes, or you pick another bot in it, the conversation goes to the bot's bank if **Hindsight Memory** is ticked. That includes what the buttons did, such as a translation. Of a picture only the text of the conversation is kept. Hindsight takes the facts out of it with its own language model.
-- A bank that is not there yet is made with the first conversation. The first bot's is `BasaltTray`. Giving a bot another bank name points it to another bank: what the old one holds stays there.
+- A bank that is not there yet is made with the first conversation. Each bot starts with a bank of its own, named after it like `BasaltTray::Translator`, so none knows what another was told. Giving a bot another bank name points it to another bank: what the old one holds stays there.
 - Of the banks that a bot also reads, only the *observations* are searched, which are what Hindsight sums up from single facts. Searching a large bank whole can take many seconds on a server without a GPU.
 - Conversations and selected texts go to the Hindsight server only when they are remembered. The question, with the start of the selected text, goes there for every search. Over plain `http` that travels unprotected.
 
@@ -328,7 +329,7 @@ In Program Files, `settings.json`, `basalt-args.txt`, `api-key.txt` and the tray
         "hotkey": "Ctrl+Alt+Q",
         "instructions": "",
         "atOnce": false,
-        "bank": "BasaltTray",
+        "bank": "BasaltTray::Assistant",
         "also": [],
         "remember": true,
         "web": true
@@ -407,7 +408,8 @@ A value that is missing or makes no sense has its default, and a number outside 
 | `Ask/AskWindow.Talk.cs` | Its conversation with Basalt, the searches and what is remembered. |
 | `Ask/Picture.cs` | A picture for a question: from a file, the clipboard or a drop. |
 | `Ask/BotsWindow.xaml` | The window for the bots and their memory banks. |
-| `Ask/Memory.cs` | Asking a Hindsight server, and handing conversations to it. |
+| `Ask/MemoriesWindow.xaml` | The window with a bot's memories, to delete from. |
+| `Ask/Memory.cs` | Asking a Hindsight server, handing conversations to it, and deleting facts from it. |
 | `Ask/WebSearch.cs` | Searching the web through a SearXNG server. |
 | `Server/Server.cs` | Starting and stopping `basalt serve`, as a process or as the service, and asking it. |
 | `Server/Crew.cs`, `Server/Probe.cs` | Asking the other servers how they are, and what one answer says. |

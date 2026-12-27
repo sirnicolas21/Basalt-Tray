@@ -1,0 +1,73 @@
+<ui:Pane x:Class="MemoriesWindow"
+         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+         xmlns:ui="clr-namespace:Ui"
+         xmlns:l="clr-namespace:Words"
+         x:ClassModifier="internal"
+         MinWidth="560" MinHeight="340" ShowInTaskbar="False" Topmost="True">
+    <Window.Resources>
+        <Style x:Key="Tickable" TargetType="ListBoxItem" BasedOn="{StaticResource {x:Type ListBoxItem}}">
+            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+            <Setter Property="AutomationProperties.Name" Value="{Binding Text}" />
+            <Setter Property="IsEnabled" Value="{Binding Own}" />
+            <Setter Property="ToolTipService.ShowOnDisabled" Value="True" />
+            <Setter Property="ToolTip" Value="{Binding More}" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ListBoxItem">
+                        <Border x:Name="ground" CornerRadius="4" Background="Transparent" Margin="4,1" Padding="10,6">
+                            <DockPanel>
+                                <CheckBox x:Name="tick" DockPanel.Dock="Left" IsChecked="{Binding IsSelected, RelativeSource={RelativeSource TemplatedParent}, Mode=OneWay}"
+                                          Focusable="False" IsHitTestVisible="False" MinWidth="0" Padding="0" Margin="0,0,12,0" VerticalAlignment="Top" />
+                                <ContentPresenter />
+                            </DockPanel>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="ground" Property="Background" Value="{DynamicResource SubtleFillColorTertiaryBrush}" />
+                            </Trigger>
+                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                <Setter TargetName="ground" Property="Background" Value="{DynamicResource SubtleFillColorSecondaryBrush}" />
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter TargetName="tick" Property="Visibility" Value="Hidden" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </Window.Resources>
+    <DockPanel Margin="20,10,20,20">
+        <TextBlock x:Name="head" DockPanel.Dock="Top" Style="{DynamicResource Dim}" Margin="0,0,0,12" />
+        <DockPanel DockPanel.Dock="Bottom" Margin="0,14,0,0">
+            <Button x:Name="close" DockPanel.Dock="Right" Content="{l:T 'Close'}" MinWidth="96" Margin="8,0,0,0" />
+            <Button x:Name="drop" DockPanel.Dock="Right" MinWidth="110"
+                    ToolTip="{l:T 'The bot finds them no more. Hindsight keeps them in its archive, so Undo can bring them back.'}" />
+            <CheckBox x:Name="every" Content="{l:T 'Select all'}" Margin="0,0,16,0" />
+            <Button x:Name="undo" Style="{DynamicResource LinkButton}" Content="{l:T 'Undo'}" Margin="0,0,14,0" Visibility="Collapsed"
+                    ToolTip="{l:T 'Brings back what you deleted last.'}" />
+            <TextBlock x:Name="status" Style="{DynamicResource Dim}" VerticalAlignment="Center" Margin="0,0,12,0" />
+        </DockPanel>
+        <Border CornerRadius="4" BorderThickness="1" BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}" Background="{DynamicResource ControlFillColorDefaultBrush}">
+            <ListBox x:Name="list" SelectionMode="Multiple" FocusVisualStyle="{x:Null}" Background="Transparent" BorderThickness="0" Margin="0,4" ItemContainerStyle="{StaticResource Tickable}"
+                     ScrollViewer.HorizontalScrollBarVisibility="Disabled" VirtualizingPanel.IsVirtualizingWhenGrouping="True" VirtualizingPanel.ScrollUnit="Pixel">
+                <ListBox.GroupStyle>
+                    <GroupStyle>
+                        <GroupStyle.HeaderTemplate>
+                            <DataTemplate><TextBlock Text="{Binding Name}" Style="{DynamicResource Group}" Margin="14,10,14,6" /></DataTemplate>
+                        </GroupStyle.HeaderTemplate>
+                    </GroupStyle>
+                </ListBox.GroupStyle>
+                <ListBox.ItemTemplate>
+                    <DataTemplate>
+                        <StackPanel>
+                            <TextBlock Text="{Binding Text}" TextWrapping="Wrap" />
+                            <TextBlock Text="{Binding Note}" Style="{DynamicResource Dim}" FontSize="12" Margin="0,2,0,0" />
+                        </StackPanel>
+                    </DataTemplate>
+                </ListBox.ItemTemplate>
+            </ListBox>
+        </Border>
+    </DockPanel>
+</ui:Pane>

@@ -1,12 +1,18 @@
 # Stand-ins for Quick ask. python fakeask.py <port> : a Basalt that streams (key "basalt-key") a Hindsight (key "mind-key") and a SearXNG, all on this port of 127.0.0.1.
+# &stock=1 puts facts and what was concluded from them into BasaltTray, &nocut=1 is a Hindsight that cannot take one out.
 # /set?mode=ok|err500|blind|breakoff|errline|length|slow|think|hang|search|searchon|searchodd|searchstill  &searx=ok|nojson|slow|empty|limit|engines|once  &paused= &loading= &loaded= &late=<seconds for a recall> &refusekeep=1   /seen   /reset
 import sys, json, time, threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs, unquote
-st = {"mode": "ok", "paused": 0, "loading": 0, "loaded": 1, "late": 0, "refusekeep": 0, "searx": "ok"}
-fresh = lambda: {"chats": [], "recalls": [], "puts": [], "keeps": [], "gone": 0, "searches": []}
+st = {"mode": "ok", "paused": 0, "loading": 0, "loaded": 1, "late": 0, "refusekeep": 0, "searx": "ok", "stock": 0, "nocut": 0}
+fresh = lambda: {"chats": [], "recalls": [], "puts": [], "keeps": [], "gone": 0, "searches": [], "cuts": [], "backs": []}
 seen = fresh(); lock = threading.Lock()
 banks = {"second-bank": ["The user prefers short replies.", "The user's\ncat is called Pixel."], "slow::one": ["x"]}
+fact = lambda i, t, k, day, src=(): {"id": i, "text": t, "fact_type": k, "mentioned_at": "2026-12-%02dT10:00:00+00:00" % day, "date": "", "state": "valid", "source_memory_ids": list(src)}
+stock = lambda: [fact("f1", "The user has a cat called Pixel.", "world", 20), fact("f2", "The user corrected the spelling of a word.", "experience", 21), fact("f3", "The user prefers\nshort replies.", "world", 22),
+    fact("o1", "Pixel is a cat.", "observation", 22, ["f1"]), fact("o2", "The user writes about cats.", "observation", 22, ["f1", "f2"])]
+mem = []
+def held(): return [m for m in mem if m["state"] == "valid" and (not m["source_memory_ids"] or all(x["state"] == "valid" for x in mem if x["id"] in m["source_memory_ids"]))]
 class H(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
     def log_message(self, *a): pass
@@ -19,10 +25,11 @@ class H(BaseHTTPRequestHandler):
         u = urlparse(self.path); q = parse_qs(u.query)
         if u.path == "/set":
             for k, v in q.items(): st[k] = type(st[k])(v[0])
+            if "stock" in q: mem[:] = stock() if st["stock"] else []; banks.setdefault("BasaltTray", [])
             return self.out(200, st)
         if u.path == "/seen": return self.out(200, seen)
         if u.path == "/reset":
-            seen.update(fresh()); banks.pop("BasaltTray", None); st.update(mode="ok", paused=0, loading=0, loaded=1, late=0, refusekeep=0, searx="ok"); return self.out(200, st)
+            seen.update(fresh()); banks.pop("BasaltTray", None); st.update(mode="ok", paused=0, loading=0, loaded=1, late=0, refusekeep=0, searx="ok", stock=0, nocut=0); mem.clear(); return self.out(200, st)
         if u.path == "/health": return self.out(200, {"status": "ok", "model": "stand-in", "service": "basalt", "api_key": True, "loaded": bool(st["loaded"]), "loading": bool(st["loading"]), "percent": 40, "paused": bool(st["paused"])})
         if u.path == "/search":        # as searx/webapp.py: 403 when the format is off, 400 without a question
             if q.get("format") != ["json"] or st["searx"] == "nojson": return self.out(403, {})
@@ -38,12 +45,22 @@ class H(BaseHTTPRequestHandler):
             if not self.allowed("mind-key"): return
             o = int(q.get("offset", ["0"])[0]); l = [{"bank_id": b, "fact_count": len(f), "disposition": {}} for b, f in banks.items()][o:o + 100]
             return self.out(200, {"banks": l, "total": len(banks), "limit": 100, "offset": o})
+        if u.path.endswith("/memories/list"):
+            if not self.allowed("mind-key"): return
+            o = int(q.get("offset", ["0"])[0]); l = held()
+            return self.out(200, {"items": l[o:o + int(q["limit"][0])], "total": len(l), "limit": int(q["limit"][0]), "offset": o})
         self.out(404, {"detail": "Not Found"})
     def body(self): return json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)).decode("utf-8"))
     def do_PUT(self):
         d = self.body()
         if not self.allowed("mind-key"): return
         b = unquote(self.path.split("/")[4]); seen["puts"].append([b, d]); banks[b] = []; self.out(200, {"bank_id": b})
+    def do_PATCH(self):
+        d = self.body()
+        if not self.allowed("mind-key"): return
+        i = unquote(self.path.split("/")[6]); seen["backs"].append([i, d]); m = [x for x in mem if x["id"] == i]
+        if not m: return self.out(404, {"detail": "Memory not found"})
+        m[0]["state"] = d["state"]; self.out(200, m[0])
     def do_POST(self):
         d = self.body(); p = self.path
         if p == "/v1/chat/completions":
@@ -80,8 +97,16 @@ class H(BaseHTTPRequestHandler):
             seen["recalls"].append([b, d])
             if st["mode"] == "doc": return self.out(200, {"results": [{"text": "The user finishes work at 17:00."}, {"text": "The user reads Greek and English."}]})
             if b not in banks: return self.out(404, {"detail": "Bank not found"})
+            if st["stock"] and b == "BasaltTray": return self.out(200, {"results": [{"id": m["id"], "text": m["text"], "type": m["fact_type"]} for m in held() if m["id"] in ("o1", "f3")]})
             if st["late"] and b != "BasaltTray": time.sleep(st["late"])
             return self.out(200, {"results": [{"id": str(i), "text": t, "type": "observation"} for i, t in enumerate(banks[b])], "trace": None, "chunks": None})
+        if p.endswith("/invalidate"):
+            if st["nocut"]: return self.out(404, {"detail": "Not Found"})
+            seen["cuts"].append([b, d]); how = []
+            for i in d["memory_ids"]:
+                m = [x for x in mem if x["id"] == i]; how.append({"memory_id": i, "status": "not_found" if not m else "not_curatable" if m[0]["fact_type"] == "observation" else "already_invalidated" if m[0]["state"] != "valid" else "invalidated"})
+                if how[-1]["status"] == "invalidated": m[0]["state"] = "invalidated"
+            return self.out(200, {"results": how})
         if p.endswith("/memories"):
             if st["refusekeep"]: return self.out(500, {"detail": "x"})
             seen["keeps"].append([b, d]); return self.out(200, {"success": True, "bank_id": b, "items_count": 1, "async": True, "operation_id": "1"})

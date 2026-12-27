@@ -91,7 +91,7 @@ sealed partial class AskWindow : Ui.Pane
         replace.Click += (s, e) => Replace();
         remember.Checked += (s, e) => Ticked(true);
         remember.Unchecked += (s, e) => Ticked(false);
-        facts.Click += (s, e) => MessageBox.Show(this, string.Join("\n\n", used.Select(f => "• " + f)), Lang.T("Memories used"));
+        facts.Click += (s, e) => Remembered();
         sites.Click += (s, e) => { pages.PlacementTarget = sites; pages.IsOpen = true; };
         input.PreviewKeyDown += (s, e) =>
         {
@@ -206,6 +206,7 @@ sealed partial class AskWindow : Ui.Pane
     // Another bot was picked. What was said to the one before is done, and in that one's memory.
     void Anew()
     {
+        if (memories != null) memories.Close();
         Blank();
         if (bot.AtOnce && text.Length > 0) Send("", "", true);
     }
@@ -215,7 +216,7 @@ sealed partial class AskWindow : Ui.Pane
         turns = new List<Turn>();
         id = "quick-ask-" + Guid.NewGuid().ToString("N");
         last = "";
-        used = new List<string>();
+        used = new List<Memory.Fact>();
         read = new List<WebSearch.Page>();
         Tick(Minds && bot.Remember);
         remember.IsEnabled = Minds;
@@ -231,6 +232,17 @@ sealed partial class AskWindow : Ui.Pane
     void Clear() { answer.Document.Blocks.Clear(); folds.Clear(); quoted = false; }
 
     void Tick(bool on) { setting = true; remember.IsChecked = on; setting = false; }
+
+    // The memories of this bot, to look at and to delete. The window closes with this one.
+    void Remembered()
+    {
+        if (memories != null) { memories.Activate(); return; }
+        if (!Minds) return;
+        memories = new MemoriesWindow(new Memory(settings.Memory, bot), bot, used) { Owner = this };
+        memories.Closed += (s, e) => memories = null;
+        memories.Show();
+    }
+    MemoriesWindow memories;
 
     // The user's tick is the bot's own setting, and stays for the next time.
     void Ticked(bool on)

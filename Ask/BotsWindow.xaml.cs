@@ -15,7 +15,7 @@ sealed partial class BotsWindow : Ui.Pane
     {
         public string Name = "", Hotkey = "", Instructions = "", Bank = "";
         public List<string> Also = new List<string>();
-        public bool Remember, AtOnce, Web;
+        public bool Remember, AtOnce, Web, New;         // new: its bank is named after it, until another one is given
         public override string ToString() { return Name.Trim().Length > 0 ? Name.Trim() : "…"; }
     }
 
@@ -46,9 +46,14 @@ sealed partial class BotsWindow : Ui.Pane
             string keys = Hotkey.From(new System.Windows.Forms.KeyEventArgs(Held() | (System.Windows.Forms.Keys)KeyInterop.VirtualKeyFromKey(key)));
             if (keys != null) hotkey.Text = keys;
         };
-        name.TextChanged += (s, e) => { if (filling || shown == null) return; shown.Name = name.Text; filling = true; list.Items.Refresh(); filling = false; };
+        name.TextChanged += (s, e) =>
+        {
+            if (filling || shown == null) return;
+            if (shown.New && bank.Text == Settings.BankFor(shown.Name)) bank.Text = Settings.BankFor(name.Text);
+            shown.Name = name.Text; filling = true; list.Items.Refresh(); filling = false;
+        };
         list.SelectionChanged += (s, e) => { if (!filling && list.SelectedIndex >= 0) Show(bots[list.SelectedIndex]); };
-        add.Click += (s, e) => { Take(); var d = new Draft { Name = Lang.T("New bot"), Remember = true, Web = true }; bots.Add(d); Fill(d); name.Focus(); name.SelectAll(); };
+        add.Click += (s, e) => { Take(); var d = new Draft { New = true, Name = Lang.T("New bot"), Bank = Settings.BankFor(Lang.T("New bot")), Remember = true, Web = true }; bots.Add(d); Fill(d); name.Focus(); name.SelectAll(); };
         remove.Click += (s, e) => { int i = bots.IndexOf(shown); if (bots.Count < 2) return; bots.RemoveAt(i); shown = null; Fill(bots[Math.Min(i, bots.Count - 1)]); };
         ok.Click += (s, e) => Accept();
         cancel.Click += (s, e) => Close();

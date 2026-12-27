@@ -22,7 +22,7 @@ partial class AskWindow
     class Turn { public string Role, Sent, Kept; public List<object> Found; public string[] Pictures = new string[0]; public bool Alone; }
     List<Turn> turns = new List<Turn>();
     string id;                      // what the conversation is kept under
-    List<string> used = new List<string>();
+    List<Memory.Fact> used = new List<Memory.Fact>();
     List<WebSearch.Page> read = new List<WebSearch.Page>();      // the pages that the newest answer was given
     string last = "";               // the newest answer
     Round now;                      // the question that is being answered, or null
@@ -79,7 +79,7 @@ partial class AskWindow
         if (r.Pictures.Count > 0) Give(r.Pictures);
         // The selected text once: the next jobs are about the same one.
         if (given != null && !(text.Length > 0 && quoted)) { quoted = text.Length > 0; Give(given); }
-        used = new List<string>();
+        used = new List<Memory.Fact>();
         read = new List<WebSearch.Page>();
         Ready();
         // A job on a picture has no words to look for memories with.
@@ -115,7 +115,7 @@ partial class AskWindow
                         var calls = new List<Call>();
                         bool may = finder.Length > 0 && round < MostRounds;     // then it answers with what it has
                         end = null;
-                        server.Stream(at, "/v1/chat/completions", Body(model, asked, found == null ? null : found.Facts, said, r.Found, quick, finder.Length > 0, may),
+                        server.Stream(at, "/v1/chat/completions", Body(model, asked, found == null ? null : found.Facts.Select(f => f.Text).ToList(), said, r.Found, quick, finder.Length > 0, may),
                             l => { string error = Take(r, l, calls, ref end); if (error != null) throw new HttpRequestException(error); }, r.Stop.Token);
                         if (calls.Count == 0 || !may || end == null) break;
                         lost = Search(r, finder, calls, lost);

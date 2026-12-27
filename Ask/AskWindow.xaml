@@ -39,7 +39,7 @@
                      IsInactiveSelectionHighlightEnabled="True" VerticalScrollBarVisibility="Auto" />
         <DockPanel Margin="2,10,2,0" MinHeight="20">
             <Button x:Name="facts" DockPanel.Dock="Right" Style="{DynamicResource LinkButton}" Margin="14,0,0,0" Visibility="Collapsed"
-                    ToolTip="{l:T 'Shows which memories this answer was given.'}" />
+                    ToolTip="{l:T 'Shows which memories this answer was given, and all others of this bot. You can delete them there.'}" />
             <Button x:Name="sites" DockPanel.Dock="Right" Style="{DynamicResource LinkButton}" Margin="14,0,0,0" Visibility="Collapsed"
                     ToolTip="{l:T 'Shows the pages that the search found, to open in your browser.'}">
                 <Button.ContextMenu><ContextMenu x:Name="pages" /></Button.ContextMenu>

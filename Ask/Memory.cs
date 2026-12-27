@@ -13,10 +13,18 @@ class Memory
 {
     const string Root = "/v1/default/banks";
 
+    // One thing that a bank holds: a fact from a conversation, or what Hindsight concluded from facts, which it calls an observation.
+    public class Fact
+    {
+        public string Id = "", Bank = "", Text = "", When = "";     // when: as Hindsight writes it, the year first
+        public bool Concluded;
+        public string[] From = new string[0];                       // the facts that it was concluded from
+    }
+
     // What a look brought. Late, Missing and Failed name what did not come, so that the user is told and not left to guess.
     public class Found
     {
-        public List<string> Facts = new List<string>();
+        public List<Fact> Facts = new List<Fact>();
         public bool Late, Refused, Failed;
         public List<string> Missing = new List<string>();       // banks to read from that are not there
         public string Trouble
@@ -56,7 +64,7 @@ class Memory
             Found f = asked[i].Result;
             all.Late |= f.Late; all.Refused |= f.Refused; all.Failed |= f.Failed;
             if (i > 0) all.Missing.AddRange(f.Missing);     // its own bank is made with the first memory
-            all.Facts.AddRange(f.Facts.Where(seen.Add));
+            all.Facts.AddRange(f.Facts.Where(x => seen.Add(x.Text)));
         }
         return all;
     }
@@ -73,9 +81,9 @@ class Memory
             var results = d.TryGetValue("results", out o) ? o as List<object> : null;
             foreach (var r in (results ?? new List<object>()).OfType<Dictionary<string, object>>())
             {
-                string text = r.TryGetValue("text", out o) ? o as string : null;
-                if (string.IsNullOrWhiteSpace(text)) continue;
-                f.Facts.Add(OneLine(text));
+                Fact one = Read(r, bank);
+                if (one.Text.Length == 0) continue;
+                f.Facts.Add(one);
                 if (f.Facts.Count == 25) break;
             }
         }
@@ -88,6 +96,66 @@ class Memory
         catch (TimeoutException) { f.Late = true; }
         catch (Exception e) when (e is IOException || e is JsonException) { f.Failed = true; }
         return f;
+    }
+
+    static Fact Read(Dictionary<string, object> d, string bank)
+    {
+        object o;
+        Func<string, string> word = k => d.TryGetValue(k, out o) ? o as string ?? "" : "";
+        var from = d.TryGetValue("source_memory_ids", out o) ? o as List<object> : null;
+        return new Fact { Id = word("id"), Bank = bank, Text = OneLine(word("text")), When = word("mentioned_at").Length > 0 ? word("mentioned_at") : word("date"),
+            Concluded = (word("fact_type").Length > 0 ? word("fact_type") : word("type")) == "observation", From = from == null ? new string[0] : from.OfType<string>().ToArray() };
+    }
+
+    // All that its own bank holds. One that is not there yet holds nothing. Throws as Server.Send does, and JsonException.
+    public List<Fact> All(int wait)
+    {
+        const int Page = 1000;
+        var all = new List<Fact>();
+        for (int page = 0; page < 20; page++)
+        {
+            object o;
+            Dictionary<string, object> d;
+            try { d = Json.Object(Server.Send(at.Address, at.Key, "GET", Path(use.Bank) + "/memories/list?limit=" + Page + "&offset=" + page * Page, null, wait)); }
+            catch (HttpRequestException e) when (e.StatusCode == HttpStatusCode.NotFound) { break; }
+            var some = d.TryGetValue("items", out o) ? o as List<object> : null;
+            if (some == null) throw new JsonException("There are no memories in the answer.");
+            all.AddRange(some.OfType<Dictionary<string, object>>().Where(x => !(x.TryGetValue("state", out o) && o is string && (string)o == "invalidated")).Select(x => Read(x, use.Bank)).Where(f => f.Id.Length > 0));
+            if (some.Count < Page) break;
+        }
+        return all;
+    }
+
+    // Takes facts out of its own bank. Hindsight puts them in an archive, where nothing finds them any more, and drops what it
+    // concluded from them. Returns the ones that went. Throws as Server.Send does, and JsonException.
+    public List<string> Drop(List<string> ids, int wait)
+    {
+        var went = new List<string>();
+        for (int i = 0; i < ids.Count; i += 1000)
+        {
+            object o;
+            var d = Json.Object(Server.Send(at.Address, at.Key, "POST", Path(use.Bank) + "/memories/invalidate",
+                JsonSerializer.Serialize(new Dictionary<string, object> { { "memory_ids", ids.Skip(i).Take(1000).ToArray() }, { "reason", "deleted in BasaltTray" } }), wait));
+            foreach (var r in ((d.TryGetValue("results", out o) ? o as List<object> : null) ?? new List<object>()).OfType<Dictionary<string, object>>())
+                if (r.TryGetValue("status", out o) && o as string == "invalidated" && r.TryGetValue("memory_id", out o) && o is string) went.Add((string)o);
+        }
+        return went;
+    }
+
+    // Brings a fact back that was taken out. Hindsight takes them one at a time. Throws as Server.Send does.
+    public void Restore(string id, int wait)
+    {
+        Server.Send(at.Address, at.Key, "PATCH", Path(use.Bank) + "/memories/" + Uri.EscapeDataString(id), "{\"state\": \"valid\"}", wait);
+    }
+
+    // What went wrong with one of those, in words.
+    public static string Trouble(Exception e)
+    {
+        var h = e as HttpRequestException;
+        if (h != null && (h.StatusCode == HttpStatusCode.Unauthorized || h.StatusCode == HttpStatusCode.Forbidden)) return Lang.T("Hindsight does not accept the key");
+        if (h != null && (h.StatusCode == HttpStatusCode.NotFound || h.StatusCode == HttpStatusCode.MethodNotAllowed)) return Lang.T("This Hindsight cannot do that. A newer one can.");
+        if (h != null && h.StatusCode != null) return Lang.T("Hindsight answered with an error, {0}.", (int)h.StatusCode);
+        return Lang.T("Hindsight does not answer");
     }
 
     static string OneLine(string s)
