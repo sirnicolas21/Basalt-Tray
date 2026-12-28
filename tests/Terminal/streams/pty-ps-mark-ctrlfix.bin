@@ -1,0 +1,19 @@
+[?9001h[?1004h[?25l[2J[m[H]0;C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe[?25h]133;D;0;00112233445566778899aabbccddeeff\]9;9;C:\Windows\System32\drivers\etc\]133;A;00112233445566778899aabbccddeeff\PS C:\Windows\System32\drivers\etc> ]133;B;00112233445566778899aabbccddeeff\[?25l[93mecho [37mhello
+[?25h[mhello
+]133;D;0;00112233445566778899aabbccddeeff\]9;9;C:\Windows\System32\drivers\etc\]133;A;00112233445566778899aabbccddeeff\PS C:\Windows\System32\drivers\etc> ]133;B;00112233445566778899aabbccddeeff\[?25l[93mcd [37mC:\Windows\System32\drivers
+[?25h[m]133;D;0;00112233445566778899aabbccddeeff\]9;9;C:\Windows\System32\drivers\]133;A;00112233445566778899aabbccddeeff\PS C:\Windows\System32\drivers> ]133;B;00112233445566778899aabbccddeeff\[?25l[93mcmd [37m/c exit [97m5
+[?25h[m]133;D;1;00112233445566778899aabbccddeeff\]9;9;C:\Windows\System32\drivers\]133;A;00112233445566778899aabbccddeeff\PS C:\Windows\System32\drivers> ]133;B;00112233445566778899aabbccddeeff\[?25l[93mGet-Item [37mC:\nope-nope
+[?25h[m[38;5;9mGet-Item : Cannot find path 'C:\nope-nope' because it does not exist.[m[38;5;9m
+At line:1 char:1
++ Get-Item C:\nope-nope
++ ~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : ObjectNotFound: (C:\nope-nope:String) [Get-Item], ItemNotFoundException
+    + FullyQualifiedErrorId : PathNotFound,Microsoft.PowerShell.Commands.GetItemCommand
+ 
+]133;D;1;00112233445566778899aabbccddeeff\]9;9;C:\Windows\System32\drivers\[m]133;A;00112233445566778899aabbccddeeff\PS C:\Windows\System32\drivers> ]133;B;00112233445566778899aabbccddeeff\[?25l[93mGet-ChildItem [37m| [93mSelect-Object [90m-First [97m3
+[?25h[?25l[m[16;1H    Directory: C:\Windows\System32\drivers[19;1HMode                 LastWriteTime         Length Name[65X
+----                 -------------         ------ ----[65X
+d-----         7/23/2025   1:32 PM                DriverData[59X
+d-----         12/9/2026   3:34 PM                el-GR[64X
+d-----         12/9/2026   3:34 PM                en-US[64X[26;1H[?25h]133;D;0;00112233445566778899aabbccddeeff\]9;9;C:\Windows\System32\drivers\]133;A;00112233445566778899aabbccddeeff\PS C:\Windows\System32\drivers> ]133;B;00112233445566778899aabbccddeeff\[?25l[92mexit
+[?25h[?9001l[?1004l[m

@@ -257,9 +257,9 @@ static class Native
         throw new IOException(Lang.T("Could not make the link {0} (Windows error {1}).", link, error));
     }
 
-    // Puts the process into a job that ends it, and all it started, when this program ends.
+    // A job that ends all that is in it when this program ends. A program that is started with the job is in it from its first moment.
     // error: 0, or Windows' error number when that is not so. The job may be there all the same, and has to be closed.
-    public static IntPtr KillOnCloseJob(IntPtr process, out int error)
+    public static IntPtr KillOnCloseJob(out int error)
     {
         error = 0;
         IntPtr job = CreateJobObjectW(IntPtr.Zero, null);
@@ -267,7 +267,14 @@ static class Native
         var info = new ExtendedLimits();
         info.Basic.LimitFlags = 0x2000;     // JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
         if (!SetInformationJobObject(job, 9, ref info, Marshal.SizeOf(typeof(ExtendedLimits)))) error = Marshal.GetLastWin32Error();
-        if (!AssignProcessToJobObject(job, process)) error = Marshal.GetLastWin32Error();
+        return job;
+    }
+
+    // Puts the process into such a job, which ends it, and all it started, when this program ends.
+    public static IntPtr KillOnCloseJob(IntPtr process, out int error)
+    {
+        IntPtr job = KillOnCloseJob(out error);
+        if (job != IntPtr.Zero && !AssignProcessToJobObject(job, process)) error = Marshal.GetLastWin32Error();
         return job;
     }
 }

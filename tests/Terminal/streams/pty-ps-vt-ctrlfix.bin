@@ -1,0 +1,88 @@
+[?9001h[?1004h[?25l[2J[m[HPS C:\Windows\System32\drivers\etc>[1C]0;C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe[?25h[?25l[1;35H> [92m$e[90m=[37m[char][97m27[37m; [Console]::[97mWrite[37m([36m"[92m$e[36m[?1049hALT[92m$e[36m[?1049l|[92m$e[36m[?2004h[92m$e[36m[?2004l|[92m$e[36m[2 q|[92m$e[36m[3;5r[92m$e[36m[r|[92m$e[36m[6n|[92m$e[36m[c|[92m$e[36m[38;2;1;2;3mT[92m$e[36m[m|[92m$e[36m]7777;custom[92m$e[36m\|[92m$e[36m[1mB[92m$e[36m[22m[92m$e[36m[7mR[92m$e[36m[27m"[37m)
+[?25h[?25l[m[?1049h[H[K
+[K
+ALT[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K[3;4H[?25h[?1049l[?2004h[?2004l[2 q]7777;custom\[?25l[H|||[38;2;1;2;3mT[m||[1mB[22m[7mR[27mndows\System32\drivers\etc> [92m$e[90m=[37m[char][97m27[37m; [Console]::[97mWrite[37m([36m"[92m$e[36m[?1049hALT[92m$e[36m[?1049l|[92m$e[36m[?2004h[92m$e[36m[?2004l|[92m$e[36m[2 q|[92m$e[36m[3;[m
+PS C:\Windows\System32\drivers\etc[91m> [93m[?61[37m;[97m6[37m;[97m7[37m;[97m21[37m;[97m22[37m;[97m23[37m;[97m24[37m;[97m28[37m;[36mmB[92m$e[36m[22m[92m$e[36m[7mR[92m$e[36m[27m"[37m)[K[m
+|||[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K[2;61H[?25h[?25l[93m[2;37H[?61[37m;[97m6[37m;[97m7[37m;[97m21[37m;[97m22[37m;[97m23[37m;[97m24[37m;[97m28[37m;[97m32[37m;[93m42c[?25h[m[?25l[93m[2;37H[?61[37m;[97m6[37m;[97m7[37m;[97m21[37m;[97m22[37m;[97m23[37m;[97m24[37m;[97m28[37m;[97m32[37m;[93m42cecho [37mone
+[?25h[m[38;5;9mAt line:1 char:2[m[38;5;9m
++ [?61;6;7;21;22;23;24;28;32;42cecho one
++  ~
+Missing type name after '['.
+    + CategoryInfo          : ParserError: (:) [], ParentContainsErrorRecordException
+    + FullyQualifiedErrorId : MissingTypename
+ [m
+PS C:\Windows\System32\drivers\etc> [?25l[91m[10;35H> [93m[?61[37m;[97m6[37m;[97m7[37m;[97m21[37m;[97m22[37m;[97m23[37m;[97m24[37m;[97m28[37m;[97m32[37m;[93m42cecho [37mone[?25h[m[38;5;9m
+At line:1 char:2
++ [?61;6;7;21;22;23;24;28;32;42cecho one
++  ~
+Missing type name after '['.
+    + CategoryInfo          : ParserError: (:) [], ParentContainsErrorRecordException
+    + FullyQualifiedErrorId : MissingTypename
+ 
+[mPS C:\Windows\System32\drivers\etc> [?25l[93mGet-Chi[?25h[m[?25l[93m[18;37HGet-ChildItem[?25h[m
+[?25l[21;1H    Directory: C:\Windows\System32\drivers\etc[24;1HMode                 LastWriteTime         Length Name[65X
+----                 -------------         ------ ----[65X
+-a----        12/28/2026   7:39 PM            824 hosts[64X
+-a----        12/28/2026   7:41 PM            440 hosts.ics[60X
+-a----         7/23/2025  11:48 PM           3683 lmhosts.sam[58X
+-a----         7/23/2025  11:48 PM            407 networks[61X
+-a----         7/23/2025  11:48 PM           1358 protocol[61X[?25h
+-a----         7/23/2025  11:48 PM          17635 services
+
+
+PS C:\Windows\System32\drivers\etc>[1C[?25l[92mexit[?25h[m
+[?9001l[?1004l

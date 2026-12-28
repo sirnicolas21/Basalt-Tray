@@ -1,0 +1,22 @@
+[?9001h[?1004h[?25l[2J[m[HPS C:\Windows\System32\drivers\etc>[1C]0;C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe[?25h[?25l[1;35H> [36m"len=[37m$([36m'Γειά'[37m.[97mLength[37m) [36mcp out=[37m$([Console]::[97mOutputEncoding[37m.[97mCodePage[37m) [36min=[37m$([Console]::[97mInputEncoding[37m.[97mCodePage[37m)[36m"
+[?25h[mlen=4 cp out=437 in=437
+PS C:\Windows\System32\drivers\etc> [?25l[93mGet-ChildItem [90m-Name
+[?25h[mhosts
+hosts.ics
+lmhosts.sam
+networks
+protocol
+services
+PS C:\Windows\System32\drivers\etc> [?25l[11;35H> [36m'Γειά σου.txt'[m
+Γειά σου.txt
+PS C:\Windows\System32\drivers\etc> [?25h[?25l[93mcmd [37m/c dir /b
+[?25h[mhosts
+hosts.ics
+lmhosts.sam
+networks
+protocol
+services
+PS C:\Windows\System32\drivers\etc> [?25l[93mcmd [37m/c echo Γειά από cmd
+[?25h[mΓειά από cmd
+PS C:\Windows\System32\drivers\etc> [?25l[92mexit
+[?25h[?9001l[?1004l[m

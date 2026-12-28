@@ -1,0 +1,175 @@
+[?9001h[?1004h[?25l[2J[m[HMicrosoft Windows [Version 10.0.26300.10253]]0;C:\Windows\System32\cmd.exe[?25h[?25l
+(c) Microsoft Corporation. All rights reserved.[4;1HC:\Windows\System32\drivers\etc>[?25hecho hello
+[?25lhello[7;1HC:\Windows\System32\drivers\etc>[?25hdir C:\nope-nope
+[?25l Volume in drive C is Windows  
+ Volume Serial Number is 0000-0000[11;1H Directory of C:\[13;1HFile Not Found[15;1HC:\Windows\System32\drivers\etc>[?25hecho exit=%errorlevel%
+[?25lexit=1[18;1HC:\Windows\System32\drivers\etc>[?25hset /p n=name: 
+name: ]0;C:\Windows\System32\cmd.exe - set  /p n=name: Maria
+
+C:\Windows\System32\drivers\etc>]0;C:\Windows\System32\cmd.exeecho got %n%
+[?25lgot Maria[24;1HC:\Windows\System32\drivers\etc>[?25hecho Γειά σου κόσμε ✓
+[?25lΓειά σου κόσμε ✓[27;1HC:\Windows\System32\drivers\etc>[?25hchcp
+[?25lActive code page: 437[30;1HC:\Windows\System32\drivers\etc>[?25hfor /L %i in (1,1,80) do @echo line %i
+line 1]0;C:\Windows\System32\cmd.exe - echo  line 1
+line 2]0;C:\Windows\System32\cmd.exe - echo  line 2
+line 3]0;C:\Windows\System32\cmd.exe - echo  line 3
+line 4]0;C:\Windows\System32\cmd.exe - echo  line 4
+line 5]0;C:\Windows\System32\cmd.exe - echo  line 5
+line 6]0;C:\Windows\System32\cmd.exe - echo  line 6
+line 7]0;C:\Windows\System32\cmd.exe - echo  line 7
+line 8]0;C:\Windows\System32\cmd.exe - echo  line 8
+line 9]0;C:\Windows\System32\cmd.exe - echo  line 9
+line 10]0;C:\Windows\System32\cmd.exe - echo  line 10
+line 11]0;C:\Windows\System32\cmd.exe - echo  line 11
+line 12]0;C:\Windows\System32\cmd.exe - echo  line 12
+line 13]0;C:\Windows\System32\cmd.exe - echo  line 13
+line 14]0;C:\Windows\System32\cmd.exe - echo  line 14
+line 15]0;C:\Windows\System32\cmd.exe - echo  line 15
+line 16]0;C:\Windows\System32\cmd.exe - echo  line 16
+line 17]0;C:\Windows\System32\cmd.exe - echo  line 17
+line 18]0;C:\Windows\System32\cmd.exe - echo  line 18
+line 19]0;C:\Windows\System32\cmd.exe - echo  line 19
+line 20]0;C:\Windows\System32\cmd.exe - echo  line 20
+line 21]0;C:\Windows\System32\cmd.exe - echo  line 21
+line 22]0;C:\Windows\System32\cmd.exe - echo  line 22
+line 23]0;C:\Windows\System32\cmd.exe - echo  line 23
+line 24]0;C:\Windows\System32\cmd.exe - echo  line 24
+line 25]0;C:\Windows\System32\cmd.exe - echo  line 25
+line 26]0;C:\Windows\System32\cmd.exe - echo  line 26
+line 27]0;C:\Windows\System32\cmd.exe - echo  line 27
+line 28]0;C:\Windows\System32\cmd.exe - echo  line 28
+line 29]0;C:\Windows\System32\cmd.exe - echo  line 29
+line 30]0;C:\Windows\System32\cmd.exe - echo  line 30
+line 31]0;C:\Windows\System32\cmd.exe - echo  line 31
+line 32]0;C:\Windows\System32\cmd.exe - echo  line 32
+line 33]0;C:\Windows\System32\cmd.exe - echo  line 33
+line 34]0;C:\Windows\System32\cmd.exe - echo  line 34
+line 35]0;C:\Windows\System32\cmd.exe - echo  line 35
+line 36]0;C:\Windows\System32\cmd.exe - echo  line 36
+line 37]0;C:\Windows\System32\cmd.exe - echo  line 37
+line 38]0;C:\Windows\System32\cmd.exe - echo  line 38
+line 39]0;C:\Windows\System32\cmd.exe - echo  line 39
+line 40]0;C:\Windows\System32\cmd.exe - echo  line 40
+line 41]0;C:\Windows\System32\cmd.exe - echo  line 41
+line 42]0;C:\Windows\System32\cmd.exe - echo  line 42
+line 43]0;C:\Windows\System32\cmd.exe - echo  line 43
+line 44]0;C:\Windows\System32\cmd.exe - echo  line 44
+line 45]0;C:\Windows\System32\cmd.exe - echo  line 45
+line 46]0;C:\Windows\System32\cmd.exe - echo  line 46
+line 47]0;C:\Windows\System32\cmd.exe - echo  line 47
+line 48]0;C:\Windows\System32\cmd.exe - echo  line 48
+line 49]0;C:\Windows\System32\cmd.exe - echo  line 49
+line 50]0;C:\Windows\System32\cmd.exe - echo  line 50
+line 51]0;C:\Windows\System32\cmd.exe - echo  line 51
+line 52]0;C:\Windows\System32\cmd.exe - echo  line 52
+line 53]0;C:\Windows\System32\cmd.exe - echo  line 53
+line 54]0;C:\Windows\System32\cmd.exe - echo  line 54
+line 55]0;C:\Windows\System32\cmd.exe - echo  line 55
+line 56]0;C:\Windows\System32\cmd.exe - echo  line 56
+line 57]0;C:\Windows\System32\cmd.exe - echo  line 57
+line 58]0;C:\Windows\System32\cmd.exe - echo  line 58
+line 59]0;C:\Windows\System32\cmd.exe - echo  line 59
+line 60]0;C:\Windows\System32\cmd.exe - echo  line 60
+line 61]0;C:\Windows\System32\cmd.exe - echo  line 61
+line 62]0;C:\Windows\System32\cmd.exe - echo  line 62
+line 63]0;C:\Windows\System32\cmd.exe - echo  line 63
+line 64]0;C:\Windows\System32\cmd.exe - echo  line 64
+line 65]0;C:\Windows\System32\cmd.exe - echo  line 65
+line 66]0;C:\Windows\System32\cmd.exe - echo  line 66
+line 67]0;C:\Windows\System32\cmd.exe - echo  line 67
+line 68]0;C:\Windows\System32\cmd.exe - echo  line 68
+line 69]0;C:\Windows\System32\cmd.exe - echo  line 69
+line 70]0;C:\Windows\System32\cmd.exe - echo  line 70
+line 71]0;C:\Windows\System32\cmd.exe - echo  line 71
+line 72]0;C:\Windows\System32\cmd.exe - echo  line 72
+line 73]0;C:\Windows\System32\cmd.exe - echo  line 73
+line 74]0;C:\Windows\System32\cmd.exe - echo  line 74
+line 75]0;C:\Windows\System32\cmd.exe - echo  line 75
+line 76]0;C:\Windows\System32\cmd.exe - echo  line 76
+line 77]0;C:\Windows\System32\cmd.exe - echo  line 77
+line 78]0;C:\Windows\System32\cmd.exe - echo  line 78
+line 79]0;C:\Windows\System32\cmd.exe - echo  line 79
+line 80]0;C:\Windows\System32\cmd.exe - echo  line 80
+]0;C:\Windows\System32\cmd.exe
+C:\Windows\System32\drivers\etc>(for /L %i in (1,1,80) do @echo line %i) | more
+line 1[113X
+line 2
+line 3
+line 4
+line 5
+line 6
+line 7
+line 8
+line 9
+line 10
+line 11
+line 12
+line 13
+line 14
+line 15
+line 16
+line 17
+line 18
+line 19
+line 20
+line 21
+line 22
+line 23
+line 24
+line 25
+line 26
+line 27
+line 28
+line 29
+-- More  --[1C[119X
+C:\Windows\System32\drivers\etc>cd /d C:\Windows
+
+C:\Windows>[?25l[8;30;100t[Hline 4[K
+line 5[K
+line 6[K
+line 7[K
+line 8[K
+line 9[K
+line 10[K
+line 11[K
+line 12[K
+line 13[K
+line 14[K
+line 15[K
+line 16[K
+line 17[K
+line 18[K
+line 19[K
+line 20[K
+line 21[K
+line 22[K
+line 23[K
+line 24[K
+line 25[K
+line 26[K
+line 27[K
+line 28[K
+line 29[K
+[K
+C:\Windows\System32\drivers\etc>cd /d C:\Windows[K
+[K
+C:\Windows>[K[?25hping -n 30 127.0.0.1
+]0;C:\Windows\System32\cmd.exe - ping  -n 30 127.0.0.1
+Pinging 127.0.0.1 with 32 bytes of data:
+Reply from 127.0.0.1: bytes=32 time<1ms TTL=128
+Reply from 127.0.0.1: bytes=32 time<1ms TTL=128
+
+Ping statistics for 127.0.0.1:
+    Packets: Sent = 2, Received = 2, Lost = 0 (0% loss),
+Approximate round trip times in milli-seconds:
+    Minimum = 0ms, Maximum = 0ms, Average = 0ms
+Control-C
+^C]0;C:\Windows\System32\cmd.exe
+C:\Windows>echo after-ctrlc
+after-ctrlc]0;C:\Windows\System32\cmd.exe - echo  after-ctrlc
+]0;C:\Windows\System32\cmd.exe
+C:\Windows>echo after2
+after2]0;C:\Windows\System32\cmd.exe - echo  after2
+]0;C:\Windows\System32\cmd.exe
+C:\Windows>exit
+[?9001l[?1004l

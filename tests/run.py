@@ -15,7 +15,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 WORK, RUN, FILES = (os.path.join(HERE, "work", *p) for p in ((), ("run",), ("files",)))
 STAND = os.path.join(HERE, "StandIns")
 CSC = os.path.expandvars(r"%WINDIR%\Microsoft.NET\Framework64\v4.0.30319\csc.exe")
-SUITES = ["Windows", "FirstStart", "Core", "LoadMap", "Models", "Install", "Questions", "Servers", "Ask", "Comb", "Stop", "Renewal"]
+SUITES = ["Windows", "FirstStart", "Core", "LoadMap", "Models", "Install", "Questions", "Servers", "Ask", "Comb", "Stop", "Renewal", "Terminal"]
 failed = []
 
 join = os.path.join
@@ -46,6 +46,8 @@ def make_files():
         subprocess.run([CSC, "-nologo", "-out:" + join(FILES, name + ".exe"), join(STAND, name + ".cs")], check=True, stdout=subprocess.DEVNULL)
     for name, how in (("own-up", []), ("own-dead", ["-define:DEAD"])):
         subprocess.run([CSC, "-nologo", *how, "-out:" + join(FILES, name + ".exe"), join(STAND, "newtray.cs")], check=True, stdout=subprocess.DEVNULL)
+    for name, how in (("ttyprobe", []), ("noconsole", ["-target:winexe"])):
+        subprocess.run([CSC, "-nologo", *how, "-out:" + join(FILES, name + ".exe"), join(STAND, "ttyprobe.cs")], check=True, stdout=subprocess.DEVNULL)
     chunk = lambda kind, b: struct.pack(">I", len(b)) + kind + b + struct.pack(">I", zlib.crc32(kind + b))
     icon = b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", 32, 32, 8, 6, 0, 0, 0)) + chunk(b"IDAT", zlib.compress((b"\0" + b"\xf2\x66\x2b\xff" * 32) * 32)) + chunk(b"IEND", b"")
     project = '[project]\nname = "basalt"\nversion = "0"\nrequires-python = ">=3.8"\ndependencies = []\n\n[tool.uv]\npackage = false\n'
@@ -196,6 +198,11 @@ def renewal():
     with Downloads(18852) as s: s.set(); test("Renewal", "Renewal", d, s.at, options.lang, options.theme, env={"BASALT_TEST_FILES": FILES})
 
 
+# Real shells, cmd and Windows PowerShell, without the user's profile. No stand-in server: nothing here asks a model yet.
+def terminal():
+    test("Terminal", "Terminal", folder("terminal"), options.lang, options.theme, limit=300, env={"BASALT_TEST_FILES": FILES, "BASALT_TEST_STREAMS": join(HERE, "Terminal", "streams")})
+
+
 def comb():
     for theme in ("dark", "light"): test("Comb " + theme, "Comb", folder("comb-" + theme), theme)
 
@@ -277,6 +284,6 @@ if __name__ == "__main__":
                 pool.submit(lane, ("Models", models), ("Install", install), ("Questions", questions)),
                 pool.submit(lane, ("Servers", servers))]        # the longest: it watches what the window does over minutes
     for j in jobs: j.result()
-    lane(("Ask", ask), ("Renewal", renewal), ("Stop", stop), ("Pictures", pictures))
+    lane(("Ask", ask), ("Renewal", renewal), ("Stop", stop), ("Terminal", terminal), ("Pictures", pictures))
     print("%s, %d s" % ("all fine" if not failed else "failed: " + ", ".join(failed), time.time() - began))
     sys.exit(bool(failed))
