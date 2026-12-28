@@ -31,7 +31,7 @@
     <Authors>Andriopoulos Nikolaos</Authors>
     <Company>Andriopoulos Nikolaos</Company>
     <Copyright>Copyright (c) 2026 Andriopoulos Nikolaos and BasaltTray contributors</Copyright>
-    <Version>0.0.0.2</Version>
+    <Version>0.0.0.3</Version>
     <ApplicationIcon>Drawing\BasaltTray.ico</ApplicationIcon>
     <!-- This program's own repository. The About window links to it, unless this is empty. -->
     <RepositoryUrl>https://github.com/sirnicolas21/Basalt-Tray</RepositoryUrl>
