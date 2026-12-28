@@ -138,6 +138,9 @@ static class T
         Func<string> status = () => Get<Ui.Entry>(tray, "status").Text;
         bool up = Wait(() => ts.Running && !Get<bool>(tray, "busy") && status().StartsWith("Ready"), 60000);
         Check("the tray starts the stand-in Basalt", up, status());
+        var bots = Get<Ui.Entry>(tray, "botsItem"); Get<Ui.TrayMenu>(tray, "menu").Fill(); bots.Perform(); Pump(600); var shownBots = Shell.Open<BotsWindow>().ToList(); bots.Perform(); Pump(300);
+        Check("Bots… in the tray menu opens the bots window, once", bots.Shown && bots.Text == Lang.T("Bots…") && shownBots.Count == 1 && Shell.Open<BotsWindow>().Count() == 1, bots.Text + " " + shownBots.Count);
+        foreach (var b in Shell.Open<BotsWindow>().ToList()) b.Close(); Pump(300);
         Call(tray, "Stop"); Pump(500); bool down = !ts.Running;
         Call(tray, "Search"); bool began = Get<bool>(tray, "busy");
         Wait(() => !Get<bool>(tray, "busy"), 60000); Pump(1500);

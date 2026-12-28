@@ -50,6 +50,7 @@ The icon is Basalt's own, or BasaltTray's honeycomb until Basalt is installed, w
 | **Stop / Start**, **Restart** | The server. While an install or download runs, this entry is **Cancel**. |
 | **Servers…** | The servers window: this PC's Basalt and those on other PCs, and the servers for memory and web search. |
 | **Models…** | The models window. Always about this PC's own Basalt. |
+| **Bots…** | The [bots of Quick ask](#quick-ask): their instructions, shortcuts and memory. |
 | **Settings…** | The settings window. Always about this PC's own Basalt. |
 | **Start with Windows** | Starts BasaltTray when you sign in. |
 | **Run Basalt as a Windows service** | Installs or removes the service. See below. |

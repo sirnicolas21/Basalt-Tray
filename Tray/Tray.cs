@@ -20,7 +20,7 @@ class Tray : ApplicationContext
     readonly NotifyIcon icon = new NotifyIcon();
     readonly System.Windows.Forms.Timer timer = new System.Windows.Forms.Timer();
     readonly Ui.TrayMenu menu;
-    readonly Ui.Entry version, status, open, startStop, restart, free, pause, copyKey, autostart, asService, autoupdate, autorenew, configure, manage, farItem, askItem, rollback, renew, log, about, exit;
+    readonly Ui.Entry version, status, open, startStop, restart, free, pause, copyKey, autostart, asService, autoupdate, autorenew, configure, manage, farItem, askItem, botsItem, rollback, renew, log, about, exit;
     readonly System.Windows.Controls.Separator gap = new System.Windows.Controls.Separator();
     readonly SynchronizationContext ui;
     readonly Server server;
@@ -119,6 +119,8 @@ class Tray : ApplicationContext
         manage = new Ui.Entry(ShowModels);
         farItem = new Ui.Entry(() => ShowServers());
         askItem = new Ui.Entry(() => OpenAsk(settings.Bots[0], "", IntPtr.Zero));
+        // The bots, at the one that Quick ask shows now. Its window closes for that, as with its own link.
+        botsItem = new Ui.Entry(() => { Settings.Bot at = quick != null ? quick.Bot : settings.Bots[0]; if (quick != null) quick.Close(); ShowBots(at); });
         rollback = new Ui.Entry(() => { if (server.Remote) return; bool was = server.Running; Stop(); GoBack(null, was); });
         log = new Ui.Entry(ShowLog);
         about = new Ui.Entry(ShowAbout);
@@ -129,7 +131,7 @@ class Tray : ApplicationContext
             open, askItem, copyKey, log, null,
             free, pause, overlay.Menu, null,
             startStop, restart, gap,
-            farItem, manage, configure, autostart, asService, autoupdate, autorenew, rollback, null, about, exit }) menu.Items.Add(c ?? new System.Windows.Controls.Separator());
+            farItem, manage, botsItem, configure, autostart, asService, autoupdate, autorenew, rollback, null, about, exit }) menu.Items.Add(c ?? new System.Windows.Controls.Separator());
         Name();
         menu.Opening += () =>
         {
@@ -497,6 +499,7 @@ class Tray : ApplicationContext
         manage.Text = Lang.T("Models…");
         farItem.Text = Lang.T("Servers…");
         askItem.Text = Lang.T("Quick ask…");
+        botsItem.Text = Lang.T("Bots…");
         askItem.InputGestureText = settings.Bots[0].Hotkey;
         autostart.Text = Lang.T("Start with Windows");
         asService.Text = Lang.T("Run Basalt as a Windows service");
