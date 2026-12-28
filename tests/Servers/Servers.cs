@@ -148,7 +148,7 @@ static class T
         var menu = Get<Ui.TrayMenu>(tray, "menu"); menu.Fill();
         Func<string, bool> there = n => Get<Ui.Entry>(tray, n).Shown;
         Check("the menu leaves out what is only about this PC's own Basalt, and keeps the rest",
-            !there("startStop") && !there("restart") && !there("log") && !there("asService") && !there("check") && !there("autoupdate") && !there("rollback") && there("copyKey") && there("farItem") && there("open") && there("pause") && there("manage")
+            !there("startStop") && !there("restart") && !there("log") && !there("asService") && !there("autoupdate") && !there("rollback") && there("copyKey") && there("farItem") && there("open") && there("pause") && there("manage")
             && Get<Ui.Entry>(tray, "version").Text == Lang.T("Basalt on {0}", "Workshop PC") && Get<Ui.Entry>(tray, "open").Enabled, Get<Ui.Entry>(tray, "version").Text);
         Call(tray, "TogglePause");
         ok = Until(7000, () => status.Text == Lang.T("Paused, GPU free"));
@@ -218,7 +218,7 @@ static class T
         Process local = own(); int localId = local == null ? 0 : local.Id;
         Check("back to this PC: its own Basalt is started and followed", ok && !server.Remote && settings.Following == "" && icon.Text.StartsWith("Basalt: ") && said == Lang.T("The tray follows Basalt on this PC now."), status.Text + " | " + icon.Text);
         menu.Fill();
-        Check("        and the menu has everything again", there("startStop") && there("restart") && there("log") && there("asService") && there("check"));
+        Check("        and the menu has everything again", there("startStop") && there("restart") && there("log") && there("asService"));
 
         decide = t => false; asked.Clear();
         said = (string)Call(tray, "Follow", ra); Pump(800);

@@ -56,9 +56,8 @@ The icon is Basalt's own, or BasaltTray's honeycomb until Basalt is installed, w
 | **Update BasaltTray to …** | Shown at the top when a newer BasaltTray is out. Asks, then [updates it](#updates-of-basalttray). |
 | **Update Basalt on start** | Looks for a newer Basalt each time the tray starts. |
 | **Update BasaltTray on start** | Puts a newer BasaltTray in place by itself when the tray starts, before it starts Basalt. Off at first: the tray then only says that there is one. |
-| **Check for updates now** | Looks for a newer BasaltTray, a newer Basalt and a newer model file. While another PC is followed, for a newer BasaltTray alone. |
 | **Go back to …** | Shown after an update: returns to the version before it. |
-| **About** | The author, the license, both versions, and links to the projects on GitHub. |
+| **About** | The author, the license, both versions, and links to the projects on GitHub. [**Check for updates**](#about) is there too. |
 | **Exit** | Ends BasaltTray, and Basalt with it unless it runs as a Windows service. Basalt is asked to stop first, as with Ctrl+C in its own window, and is ended only when it has not stopped after 10 seconds. `taskkill /IM BasaltTray.exe` without `/F` does the same, and so do signing out and shutting down, with less time to wait. |
 
 ### Overlay
@@ -175,7 +174,7 @@ Changes are saved with OK. If Basalt runs, the tray asks before it restarts it.
 
 ![The About window](pics/about.png)
 
-**About** in the tray menu shows who made BasaltTray, its version and the installed Basalt's, and links to the projects.
+**About** in the tray menu shows who made BasaltTray, its version and the installed Basalt's, and links to the projects. **Check for updates** there looks for a newer BasaltTray, a newer Basalt and a newer model file, and the window says what it found. While another PC is followed, it looks for a newer BasaltTray alone.
 
 ### Updates of BasaltTray
 
@@ -186,7 +185,7 @@ Soon after its start and then once a day the tray asks GitHub for the [releases 
 - **When the new version does not start,** the old file goes back and starts again. The tray says so, and does not try that release again by itself. `logs\update.log` has the reason.
 - **In Program Files** Windows asks for permission, also with the tick. The Basalt service is not interrupted: it uses the new file from its next start. Until the PC restarts, the old file can stay there as `BasaltTray.removed.exe`.
 
-There is no second program for this: Windows lets a program that runs be renamed, so BasaltTray makes room for its own successor. To turn the look at GitHub off, set `trayUpdates` in [settings.json](#settingsjson) to `"off"`. **Check for updates now** still works then.
+There is no second program for this: Windows lets a program that runs be renamed, so BasaltTray makes room for its own successor. To turn the look at GitHub off, set `trayUpdates` in [settings.json](#settingsjson) to `"off"`. **Check for updates** in the About window still works then.
 
 ### Language and theme
 

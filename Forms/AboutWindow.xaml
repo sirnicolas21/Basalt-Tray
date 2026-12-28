@@ -12,12 +12,15 @@
         </Grid.ColumnDefinitions>
         <ui:CombRain x:Name="rain" Width="264" Height="264" VerticalAlignment="Top" />
         <DockPanel Grid.Column="1" Margin="24,0,0,0">
-            <Button x:Name="close" DockPanel.Dock="Bottom" Content="{l:T 'Close'}" MinWidth="96" HorizontalAlignment="Right" IsDefault="True" IsCancel="True" Click="Leave" />
+            <DockPanel DockPanel.Dock="Bottom" LastChildFill="False">
+                <Button x:Name="close" DockPanel.Dock="Right" Content="{l:T 'Close'}" MinWidth="96" IsDefault="True" IsCancel="True" Click="Leave" />
+                <Button x:Name="check" DockPanel.Dock="Left" Content="{l:T 'Check for updates'}" Click="Look" />
+            </DockPanel>
             <StackPanel>
                 <TextBlock Text="BasaltTray" Style="{DynamicResource Head}" Margin="0,-6,0,4" />
                 <TextBlock x:Name="version" Style="{DynamicResource Dim}" />
-                <TextBlock x:Name="news" Visibility="Collapsed"><Run x:Name="said" /><Hyperlink x:Name="act" Style="{DynamicResource Link}" Click="Act"><Run x:Name="does" /></Hyperlink></TextBlock>
                 <TextBlock x:Name="basaltVersion" Style="{DynamicResource Dim}" />
+                <TextBlock x:Name="news" TextWrapping="Wrap" Visibility="Collapsed"><Run x:Name="said" /><Hyperlink x:Name="act" Style="{DynamicResource Link}" Click="Act"><Run x:Name="does" /></Hyperlink></TextBlock>
                 <TextBlock x:Name="author" Margin="0,14,0,0" TextWrapping="Wrap" />
                 <TextBlock Text="{l:T 'Free software under the MIT License'}" Style="{DynamicResource Dim}" />
                 <TextBlock Text="{l:T 'BasaltTray installs and runs Basalt, a local LLM server. Basalt is a project of its own, by jesdga95.'}" TextWrapping="Wrap" Margin="0,14,0,12" />

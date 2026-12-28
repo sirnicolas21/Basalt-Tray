@@ -20,7 +20,7 @@ class Tray : ApplicationContext
     readonly NotifyIcon icon = new NotifyIcon();
     readonly System.Windows.Forms.Timer timer = new System.Windows.Forms.Timer();
     readonly Ui.TrayMenu menu;
-    readonly Ui.Entry version, status, open, startStop, restart, free, pause, copyKey, autostart, asService, autoupdate, autorenew, configure, manage, farItem, askItem, check, rollback, renew, log, about, exit;
+    readonly Ui.Entry version, status, open, startStop, restart, free, pause, copyKey, autostart, asService, autoupdate, autorenew, configure, manage, farItem, askItem, rollback, renew, log, about, exit;
     readonly System.Windows.Controls.Separator gap = new System.Windows.Controls.Separator();
     readonly SynchronizationContext ui;
     readonly Server server;
@@ -62,6 +62,8 @@ class Tray : ApplicationContext
     Renewal.Found newer;            // the newer BasaltTray that GitHub has, or null
     bool looking, looked;           // it is being asked right now. It has answered since this program started
     string unknown;                 // why it did not answer the last time, or null
+    bool searching;                 // the job of the About window's button runs
+    string answer;                  // what it came to, while that window is open. Or null
     long lookAt = Environment.TickCount64 + 15000;      // when it is asked again, in TickCount64
     bool offering;                  // the question about the newer one is open
     bool tidied;                    // what the last update left behind is being removed
@@ -117,7 +119,6 @@ class Tray : ApplicationContext
         manage = new Ui.Entry(ShowModels);
         farItem = new Ui.Entry(() => ShowServers());
         askItem = new Ui.Entry(() => OpenAsk(settings.Bots[0], "", IntPtr.Zero));
-        check = new Ui.Entry(() => Work(Lang.T("Checking for updates"), Check, false));
         rollback = new Ui.Entry(() => { if (server.Remote) return; bool was = server.Running; Stop(); GoBack(null, was); });
         log = new Ui.Entry(ShowLog);
         about = new Ui.Entry(ShowAbout);
@@ -128,7 +129,7 @@ class Tray : ApplicationContext
             open, askItem, copyKey, log, null,
             free, pause, overlay.Menu, null,
             startStop, restart, gap,
-            farItem, manage, configure, autostart, asService, autoupdate, autorenew, check, rollback, null, about, exit }) menu.Items.Add(c ?? new System.Windows.Controls.Separator());
+            farItem, manage, configure, autostart, asService, autoupdate, autorenew, rollback, null, about, exit }) menu.Items.Add(c ?? new System.Windows.Controls.Separator());
         Name();
         menu.Opening += () =>
         {
@@ -139,7 +140,6 @@ class Tray : ApplicationContext
             bool far = server.Remote;
             copyKey.Shown = far ? server.Key.Length > 0 : server.Shared;
             log.Shown = restart.Shown = asService.Shown = autoupdate.Shown = !far;
-            check.Shown = !far || Renewal.Able;     // while another PC's is followed, it is about BasaltTray alone
             autorenew.Shown = Renewal.Able;
             autorenew.IsChecked = settings.TrayUpdates == Renewal.OnStart;
             renew.Shown = newer != null;
@@ -150,7 +150,7 @@ class Tray : ApplicationContext
             asService.IsChecked = server.AsService;
             asService.IsEnabled = !busy;
             rollback.Shown = !far && updater.Previous != null;
-            rollback.IsEnabled = check.IsEnabled = !busy;
+            rollback.IsEnabled = !busy;
         };
 
         icon.MouseUp += (s, e) => { if (e.Button == MouseButtons.Right) menu.Open(); };
@@ -337,7 +337,8 @@ class Tray : ApplicationContext
     void ShowAbout()
     {
         if (aboutWindow != null) { aboutWindow.Activate(); return; }
-        var w = aboutWindow = new AboutWindow(updater.Installed);
+        var w = aboutWindow = new AboutWindow(updater.Installed) { Check = Search };
+        answer = null;
         signals.Watch(w);
         w.Closed += (s, e) => aboutWindow = null;
         if (Renewal.Able && !looked && settings.TrayUpdates != Renewal.Off) AskGitHub(); else Tell();
@@ -502,7 +503,6 @@ class Tray : ApplicationContext
         autoupdate.Text = Lang.T("Update Basalt on start");
         autorenew.Text = Lang.T("Update BasaltTray on start");
         renew.Text = newer == null ? "" : Lang.T("Update BasaltTray to {0}…", newer.Name);
-        check.Text = Lang.T("Check for updates now");
         rollback.Text = Lang.T("Go back to {0}", updater.Previous ?? "");
         about.Text = Lang.T("About");
         exit.Text = Lang.T("Exit");
@@ -816,12 +816,22 @@ class Tray : ApplicationContext
     void Tell()
     {
         AboutWindow w = aboutWindow;
-        if (w == null || !Renewal.Able) return;
-        if (looking) w.Say(Lang.T("Checking for updates"), null, null);
-        else if (newer != null) w.Say(Lang.T("Version {0} is out.", newer.Name), Lang.T("Update…"), Offer);
-        else if (unknown != null) { w.Say(Lang.T("GitHub did not answer."), Lang.T("Try again"), AskGitHub); }
-        else if (looked) w.Say(Lang.T("This is the newest version."), null, null);
-        else w.Say("", Lang.T("Check for updates"), AskGitHub);
+        if (w == null) return;
+        w.Has(updater.Installed);
+        w.May(!busy, !server.Remote ? Lang.T("Looks for a newer BasaltTray, a newer Basalt and a newer model file.") : Renewal.Able ? Lang.T("Looks for a newer BasaltTray.") : null);
+        if (searching) w.Say(status.Text);
+        else if (looking) w.Say(Lang.T("Checking for updates"));
+        else if (newer != null) w.Say(Lang.T("BasaltTray {0} is out.", newer.Name), Lang.T("Update…"), Offer);
+        else w.Say(answer ?? (unknown != null ? Lang.T("GitHub did not answer.") : looked ? Lang.T("BasaltTray is up to date.") : ""));
+    }
+
+    // For the button in the About window, which then also says what it came to.
+    void Search()
+    {
+        if (busy || quitting) return;
+        searching = true;
+        answer = null;
+        Work(Lang.T("Checking for updates"), Check, false);
     }
 
     // Asks whether to update BasaltTray, and does it.
@@ -884,7 +894,7 @@ class Tray : ApplicationContext
         }
     }
 
-    // On a worker thread, for "Check for updates now": BasaltTray, Basalt and the model. While another PC's Basalt is followed,
+    // On a worker thread, for "Check for updates": BasaltTray, Basalt and the model. While another PC's Basalt is followed,
     // BasaltTray alone.
     Outcome Check(Job j)
     {
@@ -956,7 +966,12 @@ class Tray : ApplicationContext
                 if (o.Then != null) { Next = o.Then; End(false); return; }
                 if (o.Offer != null) Later(Offer);      // once this is done
                 trial = o.Updated;
-                if (o.Error != null) Balloon(o.Error, ToolTipIcon.Warning);
+                // The About window says it itself while it is open. A newer BasaltTray has its line there, and what can be clicked is a notification.
+                bool said = searching && aboutWindow != null && newer == null && o.Link == null;
+                searching = false;
+                answer = said ? o.Error ?? o.Message : null;
+                if (said) { }
+                else if (o.Error != null) Balloon(o.Error, ToolTipIcon.Warning);
                 else if (o.Message != null) Balloon(o.Message, ToolTipIcon.Info, o.Link);
                 if (models != null) models.Finished(o.Error ?? o.Message);
                 bool start = thenStart || was || owed;
@@ -1171,6 +1186,7 @@ class Tray : ApplicationContext
         pause.IsChecked = s == State.Paused;
         if (s != state || icon.Icon == null) SetIcon(s);
         state = s;
+        Tell();
     }
 
     static Color ColorOf(State s)

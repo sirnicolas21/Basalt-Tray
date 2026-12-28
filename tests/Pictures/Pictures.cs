@@ -151,12 +151,15 @@ static class P
         Lang.Use("en");
 
         // ---- the tray menu, of a tray that runs a stand-in Basalt ----
+        Renewal.Able = true; Renewal.Releases = "http://127.0.0.1:9/";      // the menu of a release
         var tray = new Tray(menuRoot); var status = Get<Ui.Entry>(tray, "status");
         Console.WriteLine("ready: " + Wait(() => status.Text == "Ready, GPU free", 15000) + " (" + status.Text + ")");
         var menu = Get<Ui.TrayMenu>(tray, "menu"); Rectangle w = small.WorkingArea;
         menu.Open(new Point(w.X + w.Width / 2, w.Y + w.Height / 3)); Pump(900);
         // Drawn by itself: a picture of the screen would have what else is there around it.
         using (Bitmap b = Wpf.Picture(menu, 1)) { b.Save(Path.Combine(outDir, "tray-menu.png"), ImageFormat.Png); Console.WriteLine("tray-menu.png " + b.Width + "x" + b.Height); } menu.IsOpen = false; Pump(200);
+        // The About window of that tray, where the check for updates is. As in a release that is up to date.
+        Set(tray, "looked", true); Get<Ui.Entry>(tray, "about").Perform(); Pump(2600); var about = Get<AboutWindow>(tray, "aboutWindow"); Shot(about, "about.png"); about.Close(); Pump(200);
         // The entry opens Quick ask, a second time the same bot's window anew, and Exit closes it.
         var item = Get<Ui.Entry>(tray, "askItem"); Console.WriteLine("entry: " + item.Text + " | " + item.InputGestureText);
         Func<int> open = () => Shell.Open<AskWindow>().Count();

@@ -12,7 +12,8 @@ static class T
     static int Asked() { return ((List<object>)Json.Read(Http("/log"))).Cast<string>().Count(l => l.Contains("/own/releases")); }
     static bool Until(int ms, Func<bool> done) { for (var c = Stopwatch.StartNew(); c.ElapsedMilliseconds < ms; System.Threading.Thread.Sleep(15)) { Application.DoEvents(); if (done()) return true; } return done(); }
     static string Tag() { Renewal.Found f = Renewal.Newest(); return f == null ? "none" : f.Tag; }
-    static string Files(string d) { return string.Join(",", Directory.GetFiles(d, "BasaltTray*").Select(Path.GetFileName).OrderBy(x => x)); }
+    // The programs alone: a virus scanner can have a BASALTTRAY.NEW.EXE.tmp there for a moment.
+    static string Files(string d) { return string.Join(",", Directory.GetFiles(d, "BasaltTray*.exe").Select(Path.GetFileName).OrderBy(x => x)); }
     static string Is(string exe) { return FileVersionInfo.GetVersionInfo(exe).FileVersion; }
     static void Shot(Ui.Pane w, string name)
     {
@@ -74,7 +75,7 @@ static class T
         settings.TrayUpdates = "tell"; bool told = Until(6000, () => entry(renew) != "");
         Check("then the user is told, once, and the menu offers it", told && entry(renew) == Lang.T("Update BasaltTray to {0}…", "99.0.0.1") && Get<Action>(tray, "balloonDoes") != null && Get<long>(tray, "lookAt") > Environment.TickCount64 + 23 * 3600000L, entry(renew));
         Get<Ui.Entry>(tray, "about").Perform(); var about = Get<AboutWindow>(tray, "aboutWindow"); Until(400, () => false); var news = Wpf.All<System.Windows.Controls.TextBlock>(about).First(t => t.Name == "news");
-        string line = Get<System.Windows.Documents.Run>(about, "said").Text + Get<System.Windows.Documents.Run>(about, "does").Text; Check("the About window says it too, and has room for it", line.Contains(Lang.T("Version {0} is out.", "99.0.0.1")) && line.Contains(Lang.T("Update…")) && Wpf.Tight(about) == "", line + Wpf.Tight(about)); Shot(about, "about");
+        string line = Get<System.Windows.Documents.Run>(about, "said").Text + Get<System.Windows.Documents.Run>(about, "does").Text; Check("the About window says it too, and has room for it", line.Contains(Lang.T("BasaltTray {0} is out.", "99.0.0.1")) && line.Contains(Lang.T("Update…")) && Wpf.Tight(about) == "", line + Wpf.Tight(about)); Shot(about, "about");
         var asked = new List<string>(); bool yes = false, at = false; Question open = null; var answer = new Timer { Interval = 300 };
         answer.Tick += (s, e) =>
         {
@@ -85,7 +86,9 @@ static class T
         answer.Start();
         renew.Perform(); Until(1500, () => false);
         Check("it asks first and says that Basalt restarts, and a no changes nothing", asked.Count == 1 && asked[0].Contains("99.0.0.1") && asked[0].Contains(Lang.T("Basalt restarts with it. A request that is running would be cut off.")) && server.Running && !File.Exists(fresh) && tray.Next == null, asked.FirstOrDefault());
-        Get<Ui.Entry>(tray, "check").Perform(); Until(8000, () => asked.Count == 2); Until(300, () => false); Check("Check for updates now asks it again", asked.Count == 2 && server.Running, asked.Count);
+        var look = Get<System.Windows.Controls.Button>(about, "check"); Action press = () => look.RaiseEvent(new System.Windows.RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent)); Func<string> says = () => news.IsVisible ? Get<System.Windows.Documents.Run>(about, "said").Text + Get<System.Windows.Documents.Run>(about, "does").Text : "";
+        bool can = look.IsVisible && look.IsEnabled; press(); bool waits = !look.IsEnabled && says() == Lang.T("Checking for updates"); Until(8000, () => asked.Count == 2); Until(300, () => false);
+        Check("Check for updates in the About window asks it again", can && waits && look.IsEnabled && asked.Count == 2 && server.Running && says().Contains("99.0.0.1"), asked.Count + " " + says());
         Get<Ui.Entry>(tray, "autorenew").Perform(); menu.Fill(); Check("the tick in the menu is kept in settings.json", Get<Ui.Entry>(tray, "autorenew").IsChecked && File.ReadAllText(here + "settings.json").Contains("\"trayUpdates\": \"start\""));
         yes = true; renew.Perform(); Until(15000, () => tray.Next != null);
         Check("a yes fetches it, and the tray closes with Basalt to make room", tray.Next != null && File.Exists(fresh) && Is(fresh) == "99.0.0.1" && Until(12000, () => !server.Running) && Get<bool>(tray, "quitting"));
@@ -97,11 +100,15 @@ static class T
         tray = new Tray(here, null, false, null, "v99.0.0.1"); server = Get<Server>(tray, "server"); Until(9000, () => server.Running); Set(tray, "lookAt", 0L); renew = Get<Ui.Entry>(tray, "renew"); menu = Get<Ui.TrayMenu>(tray, "menu"); Until(5000, () => entry(renew) != "");
         Check("one that did not start here is not tried again by itself, and stays in the menu", server.Running && tray.Next == null && entry(renew) != "" && Get<Action>(tray, "balloonDoes") == null && new Settings(here).SkippedTray == "v99.0.0.1");
         tray.GetType().GetMethod("Quit", F).Invoke(tray, null); Until(8000, () => !server.Running);
-        Http("/set?own=v0.0.0.1=own-up.exe"); tray = new Tray(here); server = Get<Server>(tray, "server"); Until(9000, () => server.Running); asked.Clear(); Get<Ui.Entry>(tray, "check").Perform(); Until(10000, () => !Get<bool>(tray, "busy"));
-        Check("without a newer one the check asks nothing, and Basalt runs on", asked.Count == 0 && server.Running && tray.Next == null);
+        Http("/set?own=v0.0.0.1=own-up.exe"); tray = new Tray(here); server = Get<Server>(tray, "server"); Until(9000, () => server.Running); asked.Clear(); Action window = () => { Get<Ui.Entry>(tray, "about").Perform(); about = Get<AboutWindow>(tray, "aboutWindow"); Until(400, () => false); news = Wpf.All<System.Windows.Controls.TextBlock>(about).First(t => t.Name == "news"); look = Get<System.Windows.Controls.Button>(about, "check"); };
+        window(); Until(5000, () => says() == Lang.T("BasaltTray is up to date.")); Set(tray, "balloonLink", "before"); press(); Until(10000, () => !Get<bool>(tray, "busy")); Until(300, () => false); Shot(about, "about-checked");
+        Check("without a newer one it asks nothing, Basalt runs on, and the window says what was wrong with the model instead of a notification", asked.Count == 0 && server.Running && tray.Next == null && says().Contains("404") && Get<string>(tray, "balloonLink") == "before" && look.IsEnabled && Wpf.Tight(about) == "", says() + Wpf.Tight(about));
+        string real = Renewal.Releases; Renewal.Releases = "http://127.0.0.1:9/a-rather-long-address/that-nobody-answers"; press(); Until(20000, () => !Get<bool>(tray, "busy")); Until(300, () => false); Shot(about, "about-lost");
+        Check("without GitHub the window says that, with room for it", says().StartsWith(Lang.T("Could not look for updates.")) && look.IsEnabled && Wpf.Tight(about) == "", says() + Wpf.Tight(about)); Renewal.Releases = real;
+        press(); about.Close(); Until(10000, () => !Get<bool>(tray, "busy")); Until(300, () => false); Check("closed meanwhile, a notification says it", Get<string>(tray, "balloonLink") == null);
         settings = Get<Settings>(tray, "settings"); settings.Servers = new List<Settings.Remote> { new Settings.Remote("Other", "http://127.0.0.1:9", "") }; settings.Following = "http://127.0.0.1:9"; tray.GetType().GetMethod("Refollow", F).Invoke(tray, null); Until(500, () => false);
-        Http("/log"); entry(renew); Get<Ui.TrayMenu>(tray, "menu").Fill(); bool there = Get<Ui.Entry>(tray, "check").Shown && Get<Ui.Entry>(tray, "autorenew").Shown && !Get<Ui.Entry>(tray, "autoupdate").Shown; Get<Ui.Entry>(tray, "check").Perform(); Until(8000, () => !Get<bool>(tray, "busy"));
-        string wanted = Http("/log"); Check("while another PC's Basalt is followed, the check is about BasaltTray alone", there && wanted.Contains("/own/releases") && !wanted.Contains("/gh/") && !wanted.Contains("/hf/"), wanted);
+        Http("/log"); entry(renew); Get<Ui.TrayMenu>(tray, "menu").Fill(); window(); bool there = look.IsVisible && (string)look.ToolTip == Lang.T("Looks for a newer BasaltTray.") && Get<Ui.Entry>(tray, "autorenew").Shown && !Get<Ui.Entry>(tray, "autoupdate").Shown; press(); Until(8000, () => !Get<bool>(tray, "busy"));
+        string wanted = Http("/log"); Check("while another PC's Basalt is followed, the check is about BasaltTray alone, and the window says that all is up to date", there && says() == Lang.T("Everything is up to date.") && wanted.Contains("/own/releases") && !wanted.Contains("/gh/") && !wanted.Contains("/hf/"), wanted);
         tray.GetType().GetMethod("Quit", F).Invoke(tray, null); Until(8000, () => !server.Running);
         Console.WriteLine(bad + " failed"); return bad;
     }

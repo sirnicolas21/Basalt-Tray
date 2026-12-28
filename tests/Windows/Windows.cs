@@ -121,7 +121,7 @@ static class T
         Check("the overlay over white: lighter at 40% than at 85%, and fully dark at 100%", at100 < 30 && at85 > at100 + 15 && at40 > at85 + 40, "grey at 85%: " + at85 + ", at 100%: " + at100 + ", at 40%: " + at40);
         white.Close(); o.Close(); Pump(200);
 
-        // ---- the tray: Basalt that the user stopped stays stopped after "Check for updates now" ----
+        // ---- the tray: Basalt that the user stopped stays stopped after "Check for updates" ----
         Updater.Releases = B + "/gh/releases/"; Tools.UvRelease = B + "/uv/latest"; ModelPack.Host = B + "/hf/";
         // Every question is answered with no, and noted.
         var no = new Timer { Interval = 100 };
@@ -139,12 +139,12 @@ static class T
         bool up = Wait(() => ts.Running && !Get<bool>(tray, "busy") && status().StartsWith("Ready"), 60000);
         Check("the tray starts the stand-in Basalt", up, status());
         Call(tray, "Stop"); Pump(500); bool down = !ts.Running;
-        Get<Ui.Entry>(tray, "check").Perform(); bool began = Get<bool>(tray, "busy");
+        Call(tray, "Search"); bool began = Get<bool>(tray, "busy");
         Wait(() => !Get<bool>(tray, "busy"), 60000); Pump(1500);
-        Check("stopped by hand, then Check for updates now: it checks and Basalt stays stopped", down && began && !ts.Running && status() == "Stopped", status() + " | asked: " + string.Join(" / ", asked));
+        Check("stopped by hand, then Check for updates: it checks and Basalt stays stopped", down && began && !ts.Running && status() == "Stopped", status() + " | asked: " + string.Join(" / ", asked));
         Call(tray, "Start"); bool back = Wait(() => ts.Running && status().StartsWith("Ready"), 30000);
-        Get<Ui.Entry>(tray, "check").Perform(); Wait(() => !Get<bool>(tray, "busy"), 60000); Pump(1500);
-        Check("running, then Check for updates now: Basalt keeps running", back && ts.Running, status());
+        Call(tray, "Search"); Wait(() => !Get<bool>(tray, "busy"), 60000); Pump(1500);
+        Check("running, then Check for updates: Basalt keeps running", back && ts.Running, status());
         Call(tray, "Quit");
         Console.WriteLine(bad + " failed"); return bad;
     }

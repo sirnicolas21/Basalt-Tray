@@ -18,7 +18,7 @@ sealed partial class AboutWindow : Ui.Pane
     {
         InitializeComponent();
         version.Text = Lang.T("Version {0}", typeof(AboutWindow).Assembly.GetName().Version);
-        basaltVersion.Text = installed == null ? Lang.T("Basalt is not installed") : "Basalt " + installed;
+        Has(installed);
         author.Text = Lang.T("Made by {0}", "Andriopoulos Nikolaos");
         basalt.ToolTip = Basalt;
         home.ToolTip = Home;
@@ -26,16 +26,30 @@ sealed partial class AboutWindow : Ui.Pane
         Loaded += (s, e) => close.Focus();
     }
 
+    public Action Check;        // what the button does
     Action deed;
 
-    // What is known about a newer BasaltTray, and what a click can do about it. does: null for nothing.
-    public void Say(string text, string does, Action deed)
+    public void Has(string installed) { basaltVersion.Text = installed == null ? Lang.T("Basalt is not installed") : "Basalt " + installed; }
+
+    // Whether the button can be pressed now, and what it looks for. what: null when there is nothing to look for.
+    public void May(bool now, string what)
     {
-        news.Visibility = Visibility.Visible;
-        said.Text = does != null && text.Length > 0 ? text + " " : text;
+        if (!now && check.IsKeyboardFocused) close.Focus();      // Enter and Esc go on closing the window
+        check.IsEnabled = now;
+        check.Visibility = what == null ? Visibility.Collapsed : Visibility.Visible;
+        check.ToolTip = what;
+    }
+
+    // What is known about updates, and what a click can do about it. does: null for nothing.
+    public void Say(string text, string does = null, Action deed = null)
+    {
+        news.Visibility = text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        said.Text = does != null ? text + " " : text;
         this.does.Text = does ?? "";
         this.deed = deed;
     }
+
+    void Look(object sender, RoutedEventArgs e) { if (Check != null) Check(); }
 
     void Act(object sender, RoutedEventArgs e) { if (deed != null) deed(); }
 
