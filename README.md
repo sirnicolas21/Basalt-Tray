@@ -126,7 +126,7 @@ Select a text in any program and press **Ctrl+Alt+Q**. A small window opens with
 - When the model is not loaded, the first answer waits until it is, and the window says how far it is.
 - The text is fetched by copying it. The clipboard then gets back what it had: text, files or a picture. When it holds only something else, nothing is copied, so paste the text into the window instead.
 
-**Bots…** opens the list of bots. Two are there at first: *Assistant*, and *Translator*, which only translates. Add as many as you like. Each has:
+**Bots…** opens the list of bots. Two are there at first: *Assistant*, and *Translator*, which only translates. These two can be changed but not removed. Add as many as you like. Each has:
 
 - a **name** and a **shortcut** of its own. Click the box and press the keys;
 - **instructions**: what it is and does, in your words;
@@ -352,6 +352,7 @@ In Program Files, `settings.json`, `basalt-args.txt`, `api-key.txt` and the tray
     },
     "bots": [
       {
+        "kind": "assistant",
         "name": "Assistant",
         "hotkey": "Ctrl+Alt+Q",
         "instructions": "",
@@ -389,7 +390,7 @@ In Program Files, `settings.json`, `basalt-args.txt`, `api-key.txt` and the tray
 - `ask.width`, `ask.answerHeight`: the size that Quick ask's window was dragged to, at 100% scale. The rest of its height follows from what is in it.
 - `ask.memory`: the Hindsight server's `address` as `http://host:port`, and its `key`. An empty address means no memory. The key is kept like a server's.
 - `ask.search`: the SearXNG server's `address`, as `http://host:port`. Empty means no web search.
-- `ask.bots`: the bots of Quick ask. `hotkey` is empty or like `Ctrl+Alt+Q`, `also` lists the banks that are only read, and an empty `bank` means no memory. An empty list gives the first two again. `web` lets the bot search the web; without it that is `true`, except for a bot with `atOnce`.
+- `ask.bots`: the bots of Quick ask. `hotkey` is empty or like `Ctrl+Alt+Q`, `also` lists the banks that are only read, and an empty `bank` means no memory. An empty list gives the first two again. `kind` is `assistant` or `translator` for the two that BasaltTray comes with, which cannot be removed in the window, and empty for your own. `web` lets the bot search the web; without it that is `true`, except for a bot with `atOnce`.
 - `overlay.show`: the overlay is shown.
 - `overlay.position`: `top-left`, `top-middle`, `top-right`, `bottom-left`, `bottom-middle`, `bottom-right`, `dragged`, `bar-top` or `bar-bottom`.
 - `overlay.lines`: `1` or `2`, for the bar. The expert map needs two.

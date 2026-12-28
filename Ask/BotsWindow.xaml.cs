@@ -13,7 +13,7 @@ sealed partial class BotsWindow : Ui.Pane
     // A bot while it is edited.
     class Draft
     {
-        public string Name = "", Hotkey = "", Instructions = "", Bank = "";
+        public string Name = "", Hotkey = "", Instructions = "", Bank = "", Kind = "";
         public List<string> Also = new List<string>();
         public bool Remember, AtOnce, Web, New;         // new: its bank is named after it, until another one is given
         public override string ToString() { return Name.Trim().Length > 0 ? Name.Trim() : "…"; }
@@ -35,7 +35,7 @@ sealed partial class BotsWindow : Ui.Pane
         InitializeComponent();
         ui = new DispatcherSynchronizationContext(Dispatcher);
         this.settings = settings;
-        bots = settings.Bots.Select(b => new Draft { Name = b.Name, Hotkey = b.Hotkey, Instructions = b.Instructions.Replace("\r\n", "\n").Replace("\n", "\r\n"), Bank = b.Bank, Also = b.Also.ToList(), Remember = b.Remember, AtOnce = b.AtOnce, Web = b.Web }).ToList();
+        bots = settings.Bots.Select(b => new Draft { Kind = b.Kind, Name = b.Name, Hotkey = b.Hotkey, Instructions = b.Instructions.Replace("\r\n", "\n").Replace("\n", "\r\n"), Bank = b.Bank, Also = b.Also.ToList(), Remember = b.Remember, AtOnce = b.AtOnce, Web = b.Web }).ToList();
         servers.Click += (s, e) => Servers();
         none.Click += (s, e) => hotkey.Text = "";
         hotkey.PreviewKeyDown += (s, e) =>
@@ -54,7 +54,7 @@ sealed partial class BotsWindow : Ui.Pane
         };
         list.SelectionChanged += (s, e) => { if (!filling && list.SelectedIndex >= 0) Show(bots[list.SelectedIndex]); };
         add.Click += (s, e) => { Take(); var d = new Draft { New = true, Name = Lang.T("New bot"), Bank = Settings.BankFor(Lang.T("New bot")), Remember = true, Web = true }; bots.Add(d); Fill(d); name.Focus(); name.SelectAll(); };
-        remove.Click += (s, e) => { int i = bots.IndexOf(shown); if (bots.Count < 2) return; bots.RemoveAt(i); shown = null; Fill(bots[Math.Min(i, bots.Count - 1)]); };
+        remove.Click += (s, e) => { int i = bots.IndexOf(shown); if (bots.Count < 2 || shown.Kind.Length > 0) return; bots.RemoveAt(i); shown = null; Fill(bots[Math.Min(i, bots.Count - 1)]); };
         ok.Click += (s, e) => Accept();
         cancel.Click += (s, e) => Close();
         Fill(bots[Math.Max(0, settings.Bots.IndexOf(first))]);
@@ -77,7 +77,6 @@ sealed partial class BotsWindow : Ui.Pane
         foreach (Draft d in bots) list.Items.Add(d);
         list.SelectedIndex = bots.IndexOf(select);
         filling = false;
-        remove.IsEnabled = bots.Count > 1;
         Show(select);
     }
 
@@ -94,6 +93,9 @@ sealed partial class BotsWindow : Ui.Pane
     {
         Take();
         shown = d;
+        // The bots that BasaltTray comes with stay: Quick ask's window is made for them. They can be changed.
+        remove.IsEnabled = bots.Count > 1 && d.Kind.Length == 0;
+        remove.ToolTip = d.Kind.Length > 0 ? Lang.T("This bot comes with BasaltTray and stays. It can be changed.") : Lang.T("Removes the selected bot. Its memory bank stays on the server.");
         filling = true;
         name.Text = d.Name; hotkey.Text = d.Hotkey; told.Text = d.Instructions; remember.IsChecked = d.Remember; atOnce.IsChecked = d.AtOnce; web.IsChecked = d.Web;
         // The banks that the server has, and those that the bots name: they stay to pick also while it does not answer.
@@ -176,7 +178,7 @@ sealed partial class BotsWindow : Ui.Pane
             trouble.Text = wrong;
             return;
         }
-        settings.Bots = bots.Select(d => new Settings.Bot { Name = d.Name.Trim(), Hotkey = d.Hotkey, Instructions = d.Instructions.Replace("\r\n", "\n").Trim(), Bank = d.Bank,
+        settings.Bots = bots.Select(d => new Settings.Bot { Kind = d.Kind, Name = d.Name.Trim(), Hotkey = d.Hotkey, Instructions = d.Instructions.Replace("\r\n", "\n").Trim(), Bank = d.Bank,
             Also = d.Also.Where(b => b != d.Bank).ToArray(), Remember = d.Remember, AtOnce = d.AtOnce, Web = d.Web }).ToList();
         Saved = settings.Save();
         if (Saved) Close();

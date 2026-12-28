@@ -515,6 +515,7 @@ static partial class Lang
         { "Opens the page where Hindsight, for memory, and SearXNG, for web search, are set up.", "Ανοίγει τη σελίδα όπου ορίζονται το Hindsight, για τη μνήμη, και το SearXNG, για την αναζήτηση στο διαδίκτυο." },
         { "Adds a new bot.", "Προσθέτει νέο βοηθό." },
         { "Removes the selected bot. Its memory bank stays on the server.", "Αφαιρεί τον επιλεγμένο βοηθό. Η τράπεζα μνήμης του μένει στον διακομιστή." },
+        { "This bot comes with BasaltTray and stays. It can be changed.", "Αυτός ο βοηθός έρχεται με το BasaltTray και μένει. Μπορεί να αλλάξει." },
         { "The bot then has no shortcut.", "Ο βοηθός μένει τότε χωρίς συντόμευση." },
         { "Servers", "Διακομιστές" },
         { "Connection", "Σύνδεση με τον διακομιστή" },

@@ -78,9 +78,19 @@ static class T
         // ---- settings ----
         var s = new Settings(folder);
         Check("first settings: an assistant and a translator, each with a bank of its own, and no memory server", s.Bots.Count == 2 && s.Bots[0].Bank == "BasaltTray::Assistant" && s.Bots[1].Bank == "BasaltTray::Translator" && s.Bots[0].Remember && s.Bots[1].AtOnce && !s.Bots[1].Remember && s.Memory == null);
+        Check("the two are the ones that BasaltTray comes with", s.Bots[0].Kind == "assistant" && s.Bots[1].Kind == "translator");
+        { var builtIn = new BotsWindow(s, s.Bots[0]); builtIn.Show(); var rm = Buttons(builtIn).First(x => x.Text == Lang.T("Remove")); bool a0 = !rm.IsEnabled; Get<WC.ListBox>(builtIn, "list").SelectedIndex = 1; bool a1 = !rm.IsEnabled;
+          Click(builtIn, "Add"); bool own = rm.IsEnabled; Click(builtIn, "Remove"); Get<WC.ListBox>(builtIn, "list").SelectedIndex = 0; builtIn.Close();
+          Check("they cannot be removed in the bots window, a bot of one's own can", a0 && a1 && own && !rm.IsEnabled && Get<System.Collections.IList>(builtIn, "bots").Count == 2, a0 + " " + a1 + " " + own); }
         var custom = new Settings.Bot { Name = "Μεταφραστής \"x\"", Hotkey = "Ctrl+Alt+F20", Instructions = "Line one\nline \"two\" \\", Bank = "my bank/ü", Also = new[] { "second-bank", "slow::one" }, AtOnce = true };
         s.Memory = new Settings.Remote("Hindsight", at, "mind-key"); s.Bots = new List<Settings.Bot> { s.Bots[0], custom }; s.Save();
         string file = File.ReadAllText(folder + "settings.json"); var back = new Settings(folder); var c1 = back.Bots[1];
+        Check("the kind is kept in the file, and a bot of one's own has none", back.Bots[0].Kind == "assistant" && c1.Kind == "" && file.Contains("\"kind\": \"assistant\""));
+        File.WriteAllText(folder + "settings.json", "{\"ask\": {\"bots\": [{\"name\": \"Mine\"}, {\"name\": \"Translator\", \"atOnce\": true}, {\"name\": \"Assistant\"}, {\"name\": \"Translator\", \"atOnce\": true}]}}");
+        var old2 = new Settings(folder); Check("a file from before: the two are known by their names, each once", string.Join(",", old2.Bots.Select(b => b.Kind)) == ",translator,assistant,", string.Join(",", old2.Bots.Select(b => b.Kind)));
+        File.WriteAllText(folder + "settings.json", "{\"ask\": {\"bots\": [{\"name\": \"A\", \"kind\": \"translator\"}, {\"name\": \"B\", \"kind\": \"translator\"}, {\"name\": \"Assistant\", \"kind\": \"root\"}]}}");
+        old2 = new Settings(folder); Check("a kind is one of the two, and no two bots have one", string.Join(",", old2.Bots.Select(b => b.Kind)) == "translator,,", string.Join(",", old2.Bots.Select(b => b.Kind)));
+        File.WriteAllText(folder + "settings.json", file);
         Check("bots and server come back as they were saved", c1.Name == custom.Name && c1.Hotkey == custom.Hotkey && c1.Instructions == custom.Instructions && c1.Bank == custom.Bank && c1.Also.SequenceEqual(custom.Also) && c1.AtOnce && !c1.Remember && back.Memory.Address == at && back.Memory.Key == "mind-key");
         Check("the key is not readable in the file", !file.Contains("mind-key"));
         Check("a typed address without a port is Hindsight's 8888, and Basalt's stays 11434", Settings.Address("nas", 8888) == "http://nas:8888" && Settings.Address("nas") == "http://nas:11434");

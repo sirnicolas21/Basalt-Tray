@@ -46,7 +46,7 @@
             <TextBlock DockPanel.Dock="Top" Text="{l:T 'Bots'}" Style="{DynamicResource Group}" />
             <UniformGrid DockPanel.Dock="Bottom" Rows="1" Margin="-4,8,-4,0">
                 <Button x:Name="add" Content="{l:T 'Add'}" Margin="4,0" HorizontalAlignment="Stretch" ToolTip="{l:T 'Adds a new bot.'}" />
-                <Button x:Name="remove" Content="{l:T 'Remove'}" Margin="4,0" HorizontalAlignment="Stretch" ToolTip="{l:T 'Removes the selected bot. Its memory bank stays on the server.'}" />
+                <Button x:Name="remove" Content="{l:T 'Remove'}" Margin="4,0" HorizontalAlignment="Stretch" ToolTipService.ShowOnDisabled="True" />
             </UniformGrid>
             <ListBox x:Name="list" />
         </DockPanel>
