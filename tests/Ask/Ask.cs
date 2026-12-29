@@ -410,6 +410,34 @@ static class T
         string home = folder + "home"; Directory.CreateDirectory(home + "\\.hindsight"); File.WriteAllText(home + "\\.hindsight\\coding-agent.json", "{\"apiUrl\": \"http://10.0.0.9:8890\"}");
         Check("Hindsight's own settings on this PC give the address to suggest", Memory.Suggested(home) == "http://10.0.0.9:8890" && Memory.Suggested(folder) == null);
 
+        // ---- the ` marks that a model writes around names and code ----
+        MarksChecks.Run((x, y, z) => Check(x, y, z));
+        {
+            string wrote = "The folder is `temp2`, see ``a`b`` and the `file`s.\nHere \"one`ttwo\" stays:\n```powershell\necho `x`\n```\nDone with `z`.", clean = "The folder is temp2, see a`b and the files.\nHere \"one`ttwo\" stays:\necho `x`\nDone with z.";
+            Func<IEnumerable<System.Windows.Documents.Run>> runs = () => Get<WC.RichTextBox>(w, "answer").Document.Blocks.OfType<System.Windows.Documents.Paragraph>().Last().Inlines.OfType<System.Windows.Documents.Run>();
+            Func<string> box1 = () => Get<WC.RichTextBox>(w, "answer").Text, code = () => string.Join("|", runs().Where(x => x.FontFamily.Source.StartsWith("Cascadia Mono") && x.Text.Length > 0).Select(x => x.Text));
+            Func<bool> asIs = () => ("\n" + box1()).EndsWith("\n" + wrote) && code() == ""; Action shut1 = () => { Get<WC.CheckBox>(w, "remember").On = false; w.Close(); };
+            Web("/set?mode=ok&loaded=1&loading=0&say=" + Uri.EscapeDataString(wrote)); w = show(bot, ""); Ask(w, "Where is it?"); Rest(w); Shot(w, "18-marks");
+            Check("an answer is shown without the ` marks around names and code, which have the terminal's font", box1().EndsWith("\n" + clean) && code() == "temp2|a`b|file|echo `x`|z", box1() + " / " + code());
+            string last1 = Get<string>(w, "last"); Ask(w, "And then?"); Rest(w); Check("        Copy, Replace and the next question have it as the model wrote it", last1 == wrote && Seen().GetProperty("chats").EnumerateArray().Last().GetProperty("messages")[2].GetProperty("content").GetString() == wrote, last1);
+            Ask(w, "Without markdown, and what does README.md say?"); Rest(w); bool md = !asIs(); Ask(w, "Give me that in Markdown"); Rest(w); md &= asIs(); Ask(w, "Shorter"); Rest(w); md &= asIs(); Call(w, "Anew"); Ask(w, "Where is it?"); Rest(w); Check("        who asks for Markdown sees every mark, until a new conversation begins", md && !asIs(), box1());
+            Get<WC.CheckBox>(w, "remember").On = true; w.Close(); AskWindow.Settle(5000); string mind = Seen().GetProperty("keeps").EnumerateArray().Last()[1].GetProperty("items")[0].GetProperty("content").GetString(); Check("        what is remembered has them", mind.Contains("The folder is `temp2`"), mind);
+            string kept1 = ""; foreach (string job in new[] { "Translate", "Fix spelling", "Explain" }) { w = show(bot, "Some text"); Click(w, job); Rest(w); kept1 += asIs() + " "; shut1(); }
+            tr.AtOnce = true; s.Bots = new List<Settings.Bot> { bot, tr }; w = show(tr, "Some text"); Rest(w); kept1 += asIs() + " "; shut1();
+            using (var dot = new Bitmap(40, 20)) dot.Save(folder + "dot.png", ImageFormat.Png); w = show(bot, ""); Call(w, "Add", (Func<List<Func<Picture>>>)(() => Picture.From(new[] { folder + "dot.png" }))); Until(5000, () => Get<int>(w, "coming") == 0); Click(w, "Extract text"); Rest(w); kept1 += asIs(); shut1();
+            Check("        and so do a translation, a corrected text, a bot that does its job at once and the text of a picture, but not an explanation", kept1 == "True True False True True", kept1); Web("/set?say=");
+
+            // The window's own way of writing, with texts that come in pieces of any length.
+            w = show(bot, ""); var kind = typeof(AskWindow).GetNestedType("Round", F); var field = typeof(AskWindow).GetField("now", F); var r2 = new Random(2); string odd1 = null;
+            for (int n1 = 0; n1 < 120 && odd1 == null; n1++)
+            {
+                string t = "x" + MarksChecks.Any(r2); object round = Activator.CreateInstance(kind, true); field.SetValue(w, round);
+                for (int i = 0; i < t.Length; ) { string bit = t.Substring(i, Math.Min(r2.Next(1, 8), t.Length - i)); i += bit.Length; Get<System.Text.StringBuilder>(round, "Text").Append(bit); Call(w, "Pour", true); }
+                Call(w, "Pour", false); string got1 = string.Concat(runs().Where(x => x.Text.Length > 0).Select(x => x.FontFamily.Source.StartsWith("Cascadia Mono") ? "«" + x.Text + "»" : x.Text)); if (got1 != MarksChecks.Shown(t).Replace("»«", "")) odd1 = t + " -> " + got1;
+            }
+            field.SetValue(w, null); Check("        and so while it is written, whatever comes", odd1 == null, odd1); shut1();
+        }
+
         // The keyboard and the clipboard are the user's: only while nobody is at the PC, and when what is copied can be put back.
         var li = new LastInput { Size = 8 }; GetLastInputInfo(ref li); long idle = unchecked((uint)Environment.TickCount - li.Time); var held0 = Clipboard.GetDataObject(); var forms = held0 == null ? new string[0] : held0.GetFormats(false);
         bool mayUse = idle > 60000 && forms.All(x => x == "Text" || x == "UnicodeText" || x == "System.String" || x == "Locale" || x == "OEMText");

@@ -289,7 +289,7 @@ sealed partial class AskWindow : Ui.Pane
         Ready();
     }
 
-    void Clear() { answer.Document.Blocks.Clear(); folds.Clear(); puts.Clear(); first = null; toCopy = quoted = false; }
+    void Clear() { answer.Document.Blocks.Clear(); folds.Clear(); puts.Clear(); first = null; toCopy = quoted = marked = false; }
 
     void Tick(bool on) { setting = true; remember.IsChecked = on; setting = false; }
 
@@ -436,7 +436,7 @@ sealed partial class AskWindow : Ui.Pane
             "Write out all the text in " + it + ", word for word, in its own language and in the order that one reads it. Keep its line breaks and paragraphs. Write a row of a table on one line, with a tab between its cells. "
                 + "Do not translate, correct, describe or add anything. Write [?] for what cannot be read. If there is no text, say only that." }[n];
         if (typed.Length > 0) order += " Also: " + typed;
-        Send((string)jobs[n].Content + (typed.Length > 0 ? ": " + typed : ""), order, true, null, true);
+        Send((string)jobs[n].Content + (typed.Length > 0 ? ": " + typed : ""), order, true, null, true, null, n < 2 || n == Extract);
     }
 
     // One of the buttons: on the pictures, else on the selected text, else on what is typed.
@@ -460,25 +460,44 @@ sealed partial class AskWindow : Ui.Pane
             "Explain what the text means, simply and briefly." }[n];
         bool also = n == 1 && text.Length > 0 && typed.Length > 0;
         if (also) order += " Also: " + typed;
-        Send((string)jobs[n].Content + (also ? ": " + typed : ""), order + "\n\n" + Mark(about), true, about);
+        Send((string)jobs[n].Content + (also ? ": " + typed : ""), order + "\n\n" + Mark(about), true, about, false, null, n < 2);
     }
 
-    // Shows what has come since the last time.
-    void Pour()
+    // Shows what has come since the last time. more: the answer goes on, and a mark waits until it is known what it is.
+    void Pour(bool more = true)
     {
         Round r = now;
         if (r == null) { flow.Stop(); return; }
-        string some;
+        string all = null;
         bool thinking;
-        lock (r) { some = r.New.ToString(); r.New.Clear(); thinking = r.Thinking && !r.Began; }
+        lock (r) { if (r.Text.Length > r.Seen || !more) all = r.Text.ToString(); thinking = r.Thinking && !r.Began; }
         if (thinking) Say(Lang.T("Thinking"));
-        if (some.Length == 0) return;
-        if (!r.Told) { r.Told = true; wait.Stop(); Say(Lang.T("Writing")); }
-        if (r.Shown == null) { r.Shown = Part("Answered", some); return; }
-        bool end = AtEnd;
-        r.Shown.ContentEnd.InsertTextInRun(some);
+        if (string.IsNullOrEmpty(all)) return;
+        if (!r.Told && all.Length > r.Seen) { r.Told = true; wait.Stop(); Say(Lang.T("Writing")); }
+        r.Seen = all.Length;
+        List<Marks.Part> parts = r.Marks.Read(all, more);
+        if (parts.Count == 0) return;
+        bool end = r.Shown == null ? answer.Selection.IsEmpty : AtEnd;
+        r.Shown = Print(r.Shown ?? Part("Answered", ""), all, parts);
         if (end) answer.ScrollToEnd();
     }
+
+    // Puts parts of a text behind the run, what is code in the terminal's font. Returns the last run.
+    static Run Print(Run at, string all, List<Marks.Part> parts)
+    {
+        foreach (Marks.Part p in parts)
+        {
+            string some = all.Substring(p.From, p.To - p.From);
+            if ((at.FontFamily == codeFont) == p.Code) { at.ContentEnd.InsertTextInRun(some); continue; }
+            var next = new Run(some);
+            if (p.Code) next.FontFamily = codeFont;
+            ((Paragraph)at.Parent).Inlines.InsertAfter(at, next);
+            at = next;
+        }
+        return at;
+    }
+
+    static readonly FontFamily codeFont = new FontFamily("Cascadia Mono, Consolas");
 
     // Who scrolled back to read, or selects something, is left there.
     bool AtEnd { get { return answer.Selection.IsEmpty && answer.VerticalOffset + answer.ViewportHeight >= answer.ExtentHeight - 30; } }
@@ -526,7 +545,7 @@ sealed partial class AskWindow : Ui.Pane
     void Done(Round r, string wrong, string trouble)
     {
         if (now != r || gone) return;
-        Pour();
+        Pour(false);
         now = null;
         flow.Stop();
         wait.Stop();

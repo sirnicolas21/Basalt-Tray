@@ -31,7 +31,7 @@ static class Commands
     }
 
     // A line ends here. The rare ones count too, since a text box breaks the line at some of them: what looks like two commands is two.
-    static bool Break(char c) { return c == '\n' || c == '\r' || c == '\v' || c == '\f' || c == '\u0085' || c == '\u2028' || c == '\u2029'; }
+    public static bool Break(char c) { return c == '\n' || c == '\r' || c == '\v' || c == '\f' || c == '\u0085' || c == '\u2028' || c == '\u2029'; }
 
     // The lines of a text with where each begins, the line ends left out.
     static IEnumerable<KeyValuePair<int, string>> Rows(string text)

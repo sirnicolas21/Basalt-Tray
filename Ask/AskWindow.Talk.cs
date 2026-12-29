@@ -25,21 +25,24 @@ partial class AskWindow
     string id;                      // what the conversation is kept under
     List<Memory.Fact> used = new List<Memory.Fact>();
     List<WebSearch.Page> read = new List<WebSearch.Page>();      // the pages that the newest answer was given
-    string last = "";               // the newest answer
+    string last = "";               // the newest answer, as the model wrote it
+    bool marked;                    // Markdown was asked for in this conversation: its marks are shown
     Round now;                      // the question that is being answered, or null
 
     // A question on its way. What the worker brings is put in here, and shown at the window's own pace.
     class Round
     {
         public readonly CancellationTokenSource Stop = new CancellationTokenSource();
-        public readonly StringBuilder Text = new StringBuilder(), New = new StringBuilder();     // locked by the round
+        public readonly StringBuilder Text = new StringBuilder();       // locked by the round
         public bool Began, Thinking, Asking;
         public string Typed;            // to be put back when there was no answer at all
         public List<Picture> Pictures;  // these too
         public Gift Beside;             // what the terminal showed, when that was given with it
         public string Place;            // the shell and the folder that the memory had been told before it
         public bool Told;               // that it writes stands in the window
-        public Run Shown;               // where the answer is written in the window
+        public Marks Marks = new Marks(false);      // how the text is shown, and up to where it is
+        public int Seen;                // how long the text was when the window looked last
+        public Run Shown;               // where the answer is written in the window: its last piece
         public int From;                // where the answer begins in the text: before it is what was said before a search
         public readonly List<object> Found = new List<object>();
     }
@@ -71,7 +74,8 @@ partial class AskWindow
     // shown: what the conversation shows and remembers as the question. order: what is sent for it.
     // quick: a job on a text, which is not worth a long wait for memories. given: the text that it is about.
     // alone: it is about the pictures, and not about the selected text. beside: what the user gives of the terminal with it.
-    void Send(string shown, string order, bool quick, string given = null, bool alone = false, Gift beside = null)
+    // exact: the answer will be a text to use, such as a translation, and is shown with every mark in it.
+    void Send(string shown, string order, bool quick, string given = null, bool alone = false, Gift beside = null, bool exact = false)
     {
         if (now != null) return;
         bool about = text.Length > 0 && !alone && turns.All(t => t.Role != "user" || t.Alone);
@@ -82,7 +86,8 @@ partial class AskWindow
         else if (bot.AtOnce && !alone && !order.Contains("<text>")) order = Mark(order);
         // To a bot that works on a text at once, what is typed is such a text too.
         string kept = about ? (shown + "\nSelected text:\n" + Quoted(Cut(text, 4000))).Trim() : Cut(given != null && text.Length == 0 ? shown + "\nText:\n" + Quoted(given) : bot.AtOnce && shown.Length > 0 ? "Text:\n" + Quoted(shown) : shown, 8000);
-        var r = now = new Round { Typed = input.Text, Pictures = pictures.ToList(), Beside = beside, Place = placeKept, Asking = true };
+        marked |= markdown.IsMatch(shown);
+        var r = now = new Round { Typed = input.Text, Pictures = pictures.ToList(), Beside = beside, Place = placeKept, Asking = true, Marks = new Marks(exact || bot.AtOnce || marked) };
         if (r.Pictures.Count > 0) kept = (kept + (r.Pictures.Count == 1 ? "\n(with a picture)" : "\n(with " + r.Pictures.Count + " pictures)")).Trim();
         // The Terminal bot is told the terminal's folder with every question. Of what the terminal shows it gets only what the user
         // gives, and that is remembered as a part of the conversation, like the selected text.
@@ -181,7 +186,7 @@ partial class AskWindow
         lock (r)
         {
             said = r.Text.ToString(r.From, r.Text.Length - r.From).Trim();
-            if (said.Length > 0) { r.Text.Append("\n\n"); r.New.Append("\n\n"); }
+            if (said.Length > 0) r.Text.Append("\n\n");
             r.From = r.Text.Length;
             r.Began = r.Thinking = false;
         }
@@ -234,6 +239,10 @@ partial class AskWindow
             Say(t);
         }, null);
     }
+
+    // Not when it is to be left out, as in "without markdown", and not every question about a README.
+    static readonly Regex markdown = new Regex(@"(?<!\b(?:no|not|without|avoid|stop|never|remove|hide|don['’]?t|χωρίς|όχι)\b[^.!?\n]{0,30})\b(?:markdown|backticks?)\b|\b(?:write|make|create|draft|generate|rewrite|improve|γράψε|φτιάξε)\b[^.!?\n]{0,40}\breadme\b",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
     static string Cut(string t, int most) { return t.Length > most ? t.Substring(0, most) + "…" : t; }
 
@@ -327,7 +336,7 @@ partial class AskWindow
         lock (r)
         {
             if (delta.TryGetValue("reasoning_content", out o) && o is string && ((string)o).Length > 0) r.Thinking = true;
-            if (delta.TryGetValue("content", out o) && o is string && ((string)o).Length > 0) { r.Began = true; r.Text.Append((string)o); r.New.Append((string)o); }
+            if (delta.TryGetValue("content", out o) && o is string && ((string)o).Length > 0) { r.Began = true; r.Text.Append((string)o); }
         }
         return null;
     }

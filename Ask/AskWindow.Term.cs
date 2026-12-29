@@ -482,23 +482,26 @@ partial class AskWindow
         string said;
         lock (r) said = r.Text.ToString(0, r.From);
         int at = 0;
-        Action<string> words = t =>
+        // own: what the bot says. Else it is what a command showed, with every mark in it.
+        Action<string, bool> words = (t, own) =>
         {
             t = t.Trim('\r', '\n', ' ', '\t');
             if (t.Length == 0) return;
-            var p = new Paragraph(new Run(t));
+            var run = new Run();
+            var p = new Paragraph(run);
             p.SetResourceReference(StyleProperty, "Answered");
             answer.Document.Blocks.InsertBefore(old, p);
+            Print(run, t, new Marks(r.Marks.Exact || !own).Read(t, false));
         };
         foreach (Commands.Card c in cards)
         {
-            words(said + got.Substring(at, c.At - at));
+            words(said + got.Substring(at, c.At - at), true);
             said = "";
             answer.Document.Blocks.InsertBefore(old, new BlockUIContainer(Card(c, from)) { Margin = new Thickness(0, 2, 0, 8), Tag = c.Text });
-            words(c.Came);
+            words(c.Came, false);
             at = c.End;
         }
-        words(got.Substring(at));
+        words(got.Substring(at), true);
         answer.Document.Blocks.Remove(old);
         r.Shown = null;
         if (end) answer.ScrollToEnd();
@@ -566,7 +569,7 @@ partial class AskWindow
 
     static TextBlock Mono(string t)
     {
-        return new TextBlock { Text = t, FontFamily = new FontFamily("Cascadia Mono, Consolas"), TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center };
+        return new TextBlock { Text = t, FontFamily = codeFont, TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center };
     }
 
     static TextBlock Words(string t, string colour)
