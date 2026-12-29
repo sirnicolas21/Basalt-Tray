@@ -147,6 +147,7 @@ static class P
             list.ScrollIntoView(row); Pump(200);
             Shot(mw, lang == "en" ? "models.png" : "models-greek.png"); mw.Close();
         }
+        // The README shows a picture from real use in place of this one, taken on 2026-12-29.
         // Quick ask with the Terminal bot. Its conversation is written here as an answer would write it, since no model answers
         // in this run. The shell is the real Command Prompt, without what the registry has it run first, in the folder of Windows.
         {
