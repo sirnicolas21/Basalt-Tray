@@ -2,12 +2,13 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
+using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Threading;
 
 // The bots of Quick ask: what each is told, its shortcut and its memory banks. The servers that they use, for
-// memory and for web search, are named in the servers window.
+// memory and for web search, are named in the servers window. The Terminal bot has its shell here too.
 sealed partial class BotsWindow : Ui.Pane
 {
     // A bot while it is edited.
@@ -35,6 +36,8 @@ sealed partial class BotsWindow : Ui.Pane
         InitializeComponent();
         ui = new DispatcherSynchronizationContext(Dispatcher);
         this.settings = settings;
+        foreach (string t in new[] { "Windows PowerShell", Lang.T("Command Prompt") }) shell.Items.Add(t);
+        shell.SelectedIndex = Math.Max(0, Array.IndexOf(Settings.Shells, settings.TermShell));
         bots = settings.Bots.Select(b => new Draft { Kind = b.Kind, Name = b.Name, Hotkey = b.Hotkey, Instructions = b.Instructions.Replace("\r\n", "\n").Replace("\n", "\r\n"), Bank = b.Bank, Also = b.Also.ToList(), Remember = b.Remember, AtOnce = b.AtOnce, Web = b.Web }).ToList();
         servers.Click += (s, e) => Servers();
         none.Click += (s, e) => hotkey.Text = "";
@@ -96,6 +99,12 @@ sealed partial class BotsWindow : Ui.Pane
         // The bots that BasaltTray comes with stay: Quick ask's window is made for them. They can be changed.
         remove.IsEnabled = bots.Count > 1 && d.Kind.Length == 0;
         remove.ToolTip = d.Kind.Length > 0 ? Lang.T("This bot comes with BasaltTray and stays. It can be changed.") : Lang.T("Removes the selected bot. Its memory bank stays on the server.");
+        // The Terminal bot has memory and web search like the others, but no job that it does at once, so that tick is not to pick.
+        // Its shell is, and the row for that keeps its room while another bot is shown, so that the window does not jump.
+        bool term = d.Kind == Settings.Terminal;
+        atOnce.IsEnabled = !term;
+        atOnce.ToolTip = term ? Lang.T("The Terminal bot has no job that it does at once: it waits for your question.") : null;
+        shellLabel.Visibility = shell.Visibility = term ? Visibility.Visible : Visibility.Hidden;
         filling = true;
         name.Text = d.Name; hotkey.Text = d.Hotkey; told.Text = d.Instructions; remember.IsChecked = d.Remember; atOnce.IsChecked = d.AtOnce; web.IsChecked = d.Web;
         // The banks that the server has, and those that the bots name: they stay to pick also while it does not answer.
@@ -180,6 +189,7 @@ sealed partial class BotsWindow : Ui.Pane
         }
         settings.Bots = bots.Select(d => new Settings.Bot { Kind = d.Kind, Name = d.Name.Trim(), Hotkey = d.Hotkey, Instructions = d.Instructions.Replace("\r\n", "\n").Trim(), Bank = d.Bank,
             Also = d.Also.Where(b => b != d.Bank).ToArray(), Remember = d.Remember, AtOnce = d.AtOnce, Web = d.Web }).ToList();
+        settings.TermShell = Settings.Shells[Math.Max(0, shell.SelectedIndex)];
         Saved = settings.Save();
         if (Saved) Close();
     }

@@ -126,7 +126,7 @@ Select a text in any program and press **Ctrl+Alt+Q**. A small window opens with
 - When the model is not loaded, the first answer waits until it is, and the window says how far it is.
 - The text is fetched by copying it. The clipboard then gets back what it had: text, files or a picture. When it holds only something else, nothing is copied, so paste the text into the window instead.
 
-**Bots…** opens the list of bots. Two are there at first: *Assistant*, and *Translator*, which only translates. These two can be changed but not removed. Add as many as you like. Each has:
+**Bots…** opens the list of bots. Three are there at first: *Assistant*, *Translator*, which only translates, and *Terminal*, which only helps with commands for a terminal. These three can be changed but not removed. Add as many as you like. Each has:
 
 - a **name** and a **shortcut** of its own. Click the box and press the keys;
 - **instructions**: what it is and does, in your words;
@@ -134,6 +134,8 @@ Select a text in any program and press **Ctrl+Alt+Q**. A small window opens with
 - a **memory bank** and, if you like, other banks that it **also reads** and never writes to;
 - whether it **remembers** its conversations. That is the same as the tick at **Hindsight Memory** in the window, which stays as you leave it, for each bot;
 - whether it **may search the web**. **Search the web** in the window decides it for one conversation.
+
+*Terminal* has memory and web search like the others, but no job that it does at once: that tick is greyed for it. It also has a **Shell**, Windows PowerShell or Command Prompt.
 
 Memory needs a [Hindsight](https://github.com/vectorize-io/hindsight) server: give its address and, if it has one, its key under **Servers…**, on the page **Memory**, and press **Connect**. Without a port it is 8888. Quick ask works without it too, and then remembers nothing.
 
@@ -343,6 +345,10 @@ In Program Files, `settings.json`, `basalt-args.txt`, `api-key.txt` and the tray
   "ask": {
     "width": 680,
     "answerHeight": 300,
+    "terminal": {
+      "width": 660,
+      "shell": "powershell"
+    },
     "memory": {
       "address": "",
       "key": ""
@@ -388,9 +394,10 @@ In Program Files, `settings.json`, `basalt-args.txt`, `api-key.txt` and the tray
 - `servers.list`: the Basalt servers on other PCs, each with a `name`, an `address` as `http://host:port`, and a `key`. The servers window writes the key, protected by Windows for your account. A key typed into the file by hand is taken, and the tray writes it back protected the next time it reads the file. A key that was protected for another Windows account or PC cannot be read here: it is left in the file as it is, and the server has no key until you give one with **Edit…**.
 - `servers.use`: the address of the one that the tray follows, as it is on the list. Empty means this PC's own Basalt. An address that is not on the list is not followed, and the tray says so. Naming another PC here by hand stops the Basalt that the tray started on this PC without the question that the servers window asks.
 - `ask.width`, `ask.answerHeight`: the size that Quick ask's window was dragged to, at 100% scale. The rest of its height follows from what is in it.
+- `ask.terminal`: for the *Terminal* bot. `width` is the width of its terminal, at 100% scale, 420 to 3000. `shell` is `powershell` for Windows PowerShell or `cmd` for Command Prompt. It is one of these two names, never a path: anything else is `powershell`.
 - `ask.memory`: the Hindsight server's `address` as `http://host:port`, and its `key`. An empty address means no memory. The key is kept like a server's.
 - `ask.search`: the SearXNG server's `address`, as `http://host:port`. Empty means no web search.
-- `ask.bots`: the bots of Quick ask. `hotkey` is empty or like `Ctrl+Alt+Q`, `also` lists the banks that are only read, and an empty `bank` means no memory. An empty list gives the first two again. `kind` is `assistant` or `translator` for the two that BasaltTray comes with, which cannot be removed in the window, and empty for your own. `web` lets the bot search the web; without it that is `true`, except for a bot with `atOnce`.
+- `ask.bots`: the bots of Quick ask. `hotkey` is empty or like `Ctrl+Alt+Q`, `also` lists the banks that are only read, and an empty `bank` means no memory. An empty list gives the first three again. `kind` is `assistant`, `translator` or `terminal` for the three that BasaltTray comes with, which cannot be removed in the window, and empty for your own. `web` lets the bot search the web; without it that is `true`, except for a bot with `atOnce`. The `terminal` bot has its `bank`, `also`, `remember` and `web` like any bot, but no job that it does at once: whatever the file says, its `atOnce` is `false`. A list without it gets it back as the last bot, with a bank of its own, `remember` and `web`, unless the list has 50 bots already. A bot named `Terminal` with an empty `kind` is taken for it as it is, since a BasaltTray from before this bot writes the kind back empty.
 - `overlay.show`: the overlay is shown.
 - `overlay.position`: `top-left`, `top-middle`, `top-right`, `bottom-left`, `bottom-middle`, `bottom-right`, `dragged`, `bar-top` or `bar-bottom`.
 - `overlay.lines`: `1` or `2`, for the bar. The expert map needs two.
