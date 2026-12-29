@@ -89,6 +89,7 @@ static partial class Lang
         { "This folder is not set up yet. Check the settings, or copy them from a folder where Basalt already runs. Nothing is downloaded before you say yes.",
           "Αυτός ο φάκελος δεν έχει ρυθμιστεί ακόμα. Ελέγξτε τις ρυθμίσεις ή αντιγράψτε τις από φάκελο όπου το Basalt τρέχει ήδη. Τίποτα δεν κατεβαίνει πριν πείτε ναι." },
         { "Model", "Μοντέλο" },
+        { "User", "Χρήστης" },
         { "File", "Αρχείο" },
         { "Folder", "Φάκελος" },
         { "Browse…", "Εύρεση…" },

@@ -107,8 +107,9 @@ static class WindowChecks
     {
         foreach (DependencyObject c in LogicalTreeHelper.GetChildren(of).OfType<DependencyObject>()) { if (c is X x) yield return x; foreach (X y in Inside<X>(c)) yield return y; }
     }
-    // The cards of the conversation, and what is in one.
-    static List<Border> Cards(AskWindow w) { return Part<RichTextBox>(w, "answer").Document.Blocks.OfType<BlockUIContainer>().Select(b => (Border)b.Child).ToList(); }
+    // The parts of the conversation's messages, one after the other, the cards among them, and what is in one.
+    static IEnumerable<Block> Said(AskWindow w) { return Part<RichTextBox>(w, "answer").Document.Blocks.OfType<Section>().SelectMany(m => m.Blocks); }
+    static List<Border> Cards(AskWindow w) { return Said(w).OfType<BlockUIContainer>().Select(b => (Border)b.Child).ToList(); }
     static List<Button> Links(DependencyObject card, string words) { return Inside<Button>(card).Where(b => (string)b.Content == Lang.T(words)).ToList(); }
     static string Lines(DependencyObject card) { return string.Join("|", Inside<TextBlock>(card).Select(t => t.Text)); }
     static bool Click(Button b) { if (b == null || !b.IsEnabled || b.Visibility != Visibility.Visible) return false; b.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent)); return true; }
@@ -233,7 +234,7 @@ static class WindowChecks
         // An edge is dragged: the terminal alone gets wider, and its width is kept apart from the window's own.
         {
             double before = w.ActualWidth, box = side.ActualWidth, col = column.ActualWidth; int asked = s.AskWidth; long typed = Written(w); TermScreen x = Screen(w); Waits(w);
-            int columns = x.Columns; bool resized = false; for (int i = 0; i < 3 && !resized; i++) { Size(w, 39, 37, 37, 37, 37, 37); resized = T.Until(1500, () => x.Columns == Box(w).Columns && x.Columns < columns); } Rest(300);       // by the mouse pointer, which another program can move away
+            int columns = x.Columns; bool resized = false; for (int i = 0; i < 4 && !resized; i++) { if (w.ActualWidth > before - 5) Size(w, 39, 37, 37, 37, 37, 37); resized = T.Until(1500, () => x.Columns == Box(w).Columns && x.Columns < columns); } Rest(300);       // by the mouse pointer, which another program can move away
             double more = w.ActualWidth - before; var disk = new Settings(home);
             T.Check("an edge dragged to the side changes the width of the terminal, and of nothing else", more < -5 && Math.Abs(side.ActualWidth - box - more) < 1 && Math.Abs(column.ActualWidth - col) < 1 && resized, more + " " + (side.ActualWidth - box) + " " + (column.ActualWidth - col) + " " + columns + ">" + x.Columns);
             T.Check("        that width is kept for the terminal, and the width of the window for the other bots is left alone", s.AskWidth == asked && disk.AskWidth == asked && Math.Abs(disk.TermWidth - side.ActualWidth) < 1 && s.TermWidth == disk.TermWidth, disk.AskWidth + " " + disk.TermWidth + " of " + side.ActualWidth);
@@ -274,6 +275,18 @@ static class WindowChecks
             T.Check("        of several commands each has its line and its own Put, and Copy takes them all", Lines(cards[1]) == "echo one|echo two" && Links(cards[1], "Put in terminal").Count == 2 && Links(cards[1], "Copy").Count == 1
                 && Click(Links(cards[1], "Copy")[0]) && copied.LastOrDefault() == "echo one\r\n  echo two" && Status(w) == t("Copied."), Lines(cards[1]) + " " + T.Show(copied.LastOrDefault() ?? ""));
             T.Check("        one that can delete says so first, and the others do not", Lines(cards[2]).StartsWith(t("Read this first: it can delete, overwrite or change this PC.") + "|rd /s /q") && !Lines(cards[0]).Contains(t("Read this first: it can delete, overwrite or change this PC.")), Lines(cards[2]));
+        }
+        {
+            Func<FrameworkElement, double> top = e => e.TranslatePoint(new Point(), w).Y; var question = Part<TextBox>(w, "input"); var names = Part<Ui.Speakers>(w, "speakers").Children.OfType<TextBlock>().ToList();
+            T.Check("the question is asked below the conversation, and the terminal begins at the height of that", top(question) > top(answer) + answer.ActualHeight && Math.Abs(top((FrameworkElement)Box(w).Parent) - top(answer)) < 1, top(answer) + "+" + answer.ActualHeight + " " + top(question) + " " + top((FrameworkElement)Box(w).Parent));
+            T.Check("        beside each message stands who says it, also once an answer has its cards", string.Join("|", names.Select(n => n.Text)) == t("User") + "|stand-in" && names[1].IsVisible && answer.Document.Blocks.Count == 2, string.Join("|", names.Select(n => n.Text)) + " " + answer.Document.Blocks.Count);
+            Func<double> under = () => answer.ExtentHeight - answer.VerticalOffset - answer.ViewportHeight; answer.ScrollToEnd(); Rest(100); double had = answer.ActualHeight, end0 = under(); question.Text = string.Join("\n", Enumerable.Range(1, 9)); Rest(300); double less1 = had - answer.ActualHeight, end1 = under();
+            answer.ScrollToVerticalOffset(5); question.Text = ""; Rest(200); answer.ScrollToVerticalOffset(5); Rest(100); question.Text = string.Join("\n", Enumerable.Range(1, 9)); Rest(300); double read = answer.VerticalOffset; question.Text = ""; answer.ScrollToEnd(); Rest(200);
+            T.Check("        its end stays in sight while the question grows, and who scrolled back is left there", less1 > 80 && end0 < 1 && end1 < 1 && Math.Abs(read - 5) < 1, less1 + " " + end0 + " " + end1 + " " + read);
+            var words = new TextBlock { Text = new string('m', 40), TextWrapping = TextWrapping.Wrap }; var link = new Border { Width = 60, Height = 20 }; var both = new Ui.Beside(); both.Children.Add(words); both.Children.Add(link);
+            Func<double, string> laid = room => { both.Measure(new Size(room, double.PositiveInfinity)); both.Arrange(new Rect(0, 0, room, both.DesiredSize.Height)); Point at = link.TranslatePoint(new Point(), both); return (at.Y > 0 ? at.Y >= words.ActualHeight ? "below" : "over it" : "beside") + (Math.Abs(at.X + 60 - room) < 1 ? "" : " at " + at.X) + (words.ActualHeight > 25 ? ", wrapped" : "") + (both.DesiredSize.Width <= room ? "" : ", too wide"); };
+            laid(4000); double one = words.DesiredSize.Width; string wide1 = laid(one + 62), less = laid(one + 58), least = laid(one / 2);
+            T.Check("        the links of a long command stand below it, so that it has the whole width", wide1 == "beside" && less == "below" && least == "below, wrapped", wide1 + " / " + less + " / " + least);
         }
         var silent = Inside<Button>((DependencyObject)w.Content).Where(b => !(b.ToolTip is string tip && tip.Length > 10)).Select(b => b.Name + " " + b.Content).ToList();
         T.Check("        every button and link of the window, the cards' too, says what it does", silent.Count == 0 && Inside<Button>((DependencyObject)w.Content).Count(b => (string)b.Content == t("Put in terminal")) == 4, string.Join(", ", silent));
@@ -408,7 +421,7 @@ static class WindowChecks
         w = Open(tb); Prompt(w); who = Part<ComboBox>(w, "who"); input = Part<TextBox>(w, "input"); id = Pid(w);
         Do(w, "echo before-the-ping-19"); Say("Stop it:\n```\necho not now\n```"); Ask(w, "How?"); Answered(w); cards = Cards(w); bool offered = cards.Count == 1 && Seen(Links(cards[0], "Put in terminal")[0]);
         Type(w, "ping -n 60 127.0.0.1\r"); bool runs = T.Until(10000, () => Screen(w).Running && Text(w).Contains("127.0.0.1:")); wrote = Written(w); Rest(300);
-        T.Check("while a program runs, no card offers Put, and nothing can be put", offered && runs && !Waits(w) && !Seen(Links(cards[0], "Put in terminal")[0]) && Seen(Links(cards[0], "Copy")[0]) && !Box(w).Put("echo not now") && Written(w) == wrote,
+        T.Check("while a program runs, no card offers Put, and nothing can be put", offered && runs && !Waits(w) && Links(cards[0], "Put in terminal")[0].Visibility == Visibility.Hidden && Seen(Links(cards[0], "Copy")[0]) && !Box(w).Put("echo not now") && Written(w) == wrote,
             offered + " " + runs + " " + State(w));
         TermBlock goes = Screen(w).Going(); gives = State(w); tell = Part<Button>(w, "tell");
         T.Check("        the line beside the button names the command that runs, and how much it has shown so far", goes != null && gives == Lang.T("Gives: {0} · still running · {1}", "ping -n 60 127.0.0.1", Lang.T("{0} lines", goes.Lines)) && tell.IsEnabled, gives);
@@ -709,8 +722,9 @@ static class WindowChecks
         T.Check("what stood between the commands of a card is read below it", Lines(Cards(w).Last()).Contains("dir /b") && !Lines(Cards(w).Last()).Contains("ENOSPC") && below.TrimEnd().EndsWith("Error: ENOSPC\nIt is full."), Lines(Cards(w).Last()) + " / " + T.Show(below.Substring(Math.Max(0, below.Length - 120))));
         T.Check("a command that is put from an older answer is remembered with that one", said[said.Count - 3].EndsWith("\n(The user put this into the terminal: dir /b)") && said[said.Count - 1] == "The word dir comes from directory.", T.Show(string.Join(" / ", said.Skip(said.Count - 3))));
 
-        Say("The folder `temp2` goes with `rd`:\n```\nC:\\>rd temp2\nIt says `gone`.\n```\nThen look with `dir`."); Ask(w, "Gone?"); Answered(w); below = Shown(w); string inCode = string.Join("|", answer.Document.Blocks.OfType<System.Windows.Documents.Paragraph>().Reverse().Take(3).Reverse().SelectMany(p => p.Inlines).OfType<System.Windows.Documents.Run>().Where(x => x.FontFamily.Source.StartsWith("Cascadia Mono") && x.Text.Length > 0).Select(x => x.Text));
+        Say("The folder `temp2` goes with `rd`:\n```\nC:\\>rd temp2\nIt says `gone`.\n```\nThen look with `dir`."); Ask(w, "Gone?"); Answered(w); below = Shown(w); string inCode = string.Join("|", Said(w).OfType<System.Windows.Documents.Paragraph>().Reverse().Take(3).Reverse().SelectMany(p => p.Inlines).OfType<System.Windows.Documents.Run>().Where(x => x.FontFamily.Source.StartsWith("Cascadia Mono") && x.Text.Length > 0).Select(x => x.Text));
         T.Check("the words around a card are shown without their ` marks, and what a command showed with them", below.Contains("The folder temp2 goes with rd:\n") && below.TrimEnd().EndsWith("It says `gone`.\nThen look with dir.") && inCode == "temp2|rd|dir", inCode + " / " + T.Show(below.Substring(Math.Max(0, below.Length - 120))));
+        { var names = Part<Ui.Speakers>(w, "speakers").Children.OfType<TextBlock>().ToList(); Say("```\nrd temp2\n```\nIt asks first."); Ask(w, "Card first"); Answered(w); Rest(200); Border lead = Cards(w).Last(); names = Part<Ui.Speakers>(w, "speakers").Children.OfType<TextBlock>().ToList(); Point at = names.Last().TranslatePoint(new Point(), lead); T.Check("an answer that begins with a card has its name beside the card's first line", names.Last().IsVisible && at.X + names.Last().ActualWidth < -8 && at.Y > 6 && at.Y < 14, at.ToString()); }
         Say("See `a`:\n```\n```\nThen `b` and `c`.\n```\ndir\n```\nDone with `d`."); Ask(w, "Again?"); Answered(w); below = Shown(w); T.Check("        in their order", below.TrimEnd().EndsWith("See a:\n```\n```\nThen b and c.\n \nDone with d."), T.Show(below.Substring(Math.Max(0, below.Length - 120))));
         Say("The folder `temp2` goes with:\n```\nrd temp2\n```\nThen `dir`."); Ask(w, "In Markdown please"); Answered(w); below = Shown(w); T.Check("        and with them for one who asks for Markdown", below.Contains("The folder `temp2` goes with:\n") && below.TrimEnd().EndsWith("Then `dir`.") && Lines(Cards(w).Last()).Contains("rd temp2"), T.Show(below.Substring(Math.Max(0, below.Length - 120))));
 

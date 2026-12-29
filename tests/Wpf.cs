@@ -103,4 +103,11 @@ static class Wpf
         var s = PresentationSource.FromVisual(top) as System.Windows.Interop.HwndSource; return s == null ? Rectangle.Empty : Native.Area(s.Handle);
     }
     public static void Save(Ui.Pane w, string file) { using (Bitmap b = Picture(w)) b.Save(file, ImageFormat.Png); }
+    [DllImport("user32.dll")] static extern bool GetClientRect(IntPtr w, out Edges r);
+    // The same without the unseen border at its sides and below it, by which a window is resized.
+    public static void Frameless(Ui.Pane w, string file)
+    {
+        Edges inner; GetClientRect(w.Handle, out inner);
+        using (Bitmap b = Picture(w)) { int e = (b.Width - inner.R) / 2; using (Bitmap c = b.Clone(new Rectangle(e, 0, b.Width - 2 * e, b.Height - e), b.PixelFormat)) c.Save(file, ImageFormat.Png); }
+    }
 }

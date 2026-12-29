@@ -16,6 +16,8 @@ namespace Ui
 
         // Where the mouse is: windows open on its screen.
         internal static Func<System.Drawing.Point> Mouse = () => System.Windows.Forms.Cursor.Position;
+        // What the taskbar leaves of a window's screen, in pixels.
+        internal static Func<IntPtr, System.Drawing.Rectangle> Area = window => System.Windows.Forms.Screen.FromHandle(window).WorkingArea;
 
         // Another program closed the window, as taskkill does, and not the user.
         public event Action Killed;
@@ -141,7 +143,7 @@ namespace Ui
         {
             Rect r;
             if (!placed || leaving || WindowState == WindowState.Minimized || !GetWindowRect(Handle, out r)) return;
-            System.Drawing.Rectangle a = System.Windows.Forms.Screen.FromHandle(Handle).WorkingArea;
+            System.Drawing.Rectangle a = Area(Handle);
             int x = Math.Max(a.Left, a.Right - (int)Math.Ceiling(width * System.Windows.Media.VisualTreeHelper.GetDpi(this).DpiScaleX));
             if (x < r.Left) Put(x, r.Top);
         }
@@ -151,7 +153,7 @@ namespace Ui
         {
             Rect r;
             if (!placed || leaving || WindowState == WindowState.Minimized || !GetWindowRect(Handle, out r)) return;
-            System.Drawing.Rectangle a = System.Windows.Forms.Screen.FromHandle(Handle).WorkingArea;
+            System.Drawing.Rectangle a = Area(Handle);
             int x = Math.Max(a.Left, Math.Min(r.Left, a.Right - (r.Right - r.Left))), y = Math.Max(a.Top, Math.Min(r.Top, a.Bottom - (r.Bottom - r.Top)));
             if (x != r.Left || y != r.Top) Put(x, y);
         }

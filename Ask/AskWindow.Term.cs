@@ -84,6 +84,8 @@ partial class AskWindow
         again.Click += (s, e) => { Begin(term.Columns, term.Rows); term.Focus(); };
         tell.Click += (s, e) => Pass();
         DataObject.AddCopyingHandler(answer, Copied);
+        // As plain text alone: a program such as Word would take the room for the names and the grounds along, and leave the line breaks out.
+        DataObject.AddSettingDataHandler(answer, (s, e) => { if (e.Format != DataFormats.UnicodeText && e.Format != DataFormats.Text) e.CancelCommand(); });
         due.Tick += (s, e) => Due();
         watch.Tick += (s, e) => Glance();
     }
@@ -386,7 +388,7 @@ partial class AskWindow
         far.Visibility = Seen(at != null);
         if (at != null) far.Text = Lang.T("What you give goes to Basalt on {0}", at.Name);
         bool may = Waits();
-        foreach (Button b in puts) b.Visibility = Seen(may);
+        foreach (Button b in puts) b.Visibility = Ready(may);
         Gift g = Offer();
         if (state.Text != g.Says) state.Text = g.Says;
         tell.Content = picked.Length > 0 ? Lang.T("Ask about the selection") : Lang.T("Ask about the output");
@@ -490,19 +492,19 @@ partial class AskWindow
             var run = new Run();
             var p = new Paragraph(run);
             p.SetResourceReference(StyleProperty, "Answered");
-            answer.Document.Blocks.InsertBefore(old, p);
+            old.SiblingBlocks.InsertBefore(old, p);
             Print(run, t, new Marks(r.Marks.Exact || !own).Read(t, false));
         };
         foreach (Commands.Card c in cards)
         {
             words(said + got.Substring(at, c.At - at), true);
             said = "";
-            answer.Document.Blocks.InsertBefore(old, new BlockUIContainer(Card(c, from)) { Margin = new Thickness(0, 2, 0, 8), Tag = c.Text });
+            old.SiblingBlocks.InsertBefore(old, new BlockUIContainer(Card(c, from)) { Margin = new Thickness(0, 4, 0, 8), Tag = c.Text });
             words(c.Came, false);
             at = c.End;
         }
         words(got.Substring(at), true);
-        answer.Document.Blocks.Remove(old);
+        old.SiblingBlocks.Remove(old);
         r.Shown = null;
         if (end) answer.ScrollToEnd();
     }
@@ -512,7 +514,7 @@ partial class AskWindow
     void Copied(object from, DataObjectCopyingEventArgs e)
     {
         TextPointer a = answer.Selection.Start, z = answer.Selection.End;
-        List<Block> some = answer.Document.Blocks.Where(b => b.ContentEnd.CompareTo(a) > 0 && b.ContentStart.CompareTo(z) < 0).ToList();
+        List<Block> some = answer.Document.Blocks.OfType<Section>().SelectMany(m => m.Blocks).Where(b => b.ContentEnd.CompareTo(a) > 0 && b.ContentStart.CompareTo(z) < 0).ToList();
         if (e.IsDragDrop || !some.Any(b => b is BlockUIContainer)) return;
         e.CancelCommand();
         string all = string.Join("\r\n", some.Select(b => b is BlockUIContainer ? (string)b.Tag
@@ -534,7 +536,7 @@ partial class AskWindow
             try { Keep(c.Text); Say(Lang.T("Copied.")); }
             catch (ExternalException) { Say(Lang.T("Another program holds the clipboard.")); }
         });
-        if (c.Lines.Length == 1) rows.Children.Add(Row(c.Lines[0], copy, Putter(c.Lines[0], from)));
+        if (c.Lines.Length == 1) rows.Children.Add(Row(c.Lines[0], Putter(c.Lines[0], from), copy));
         else
         {
             foreach (string line in c.Lines) rows.Children.Add(Row(line, Putter(line, from)));
@@ -553,17 +555,22 @@ partial class AskWindow
     {
         Button b = Link(Lang.T("Put in terminal"), Lang.T("Types this line at the terminal's prompt, without Enter: you read it there and press Enter yourself. "
             + "Ctrl+Enter does it for the first command of the newest answer, and F6 goes back to the question."), () => Hand(line, from));
-        b.Visibility = Seen(Waits());
+        b.Visibility = Ready(Waits());
         puts.Add(b);
         return b;
     }
 
-    // A line of a card with its links at the right, the first one outermost.
+    // Where it does not show, its room stays: with each command that runs, the lines of the conversation would move.
+    static Visibility Ready(bool may) { return may ? Visibility.Visible : Visibility.Hidden; }
+
+    // A line of a card with its links at the right.
     static FrameworkElement Row(string line, params Button[] links)
     {
-        var row = new DockPanel { Margin = new Thickness(0, 2, 0, 2) };
-        foreach (Button b in links) { DockPanel.SetDock(b, Dock.Right); row.Children.Add(b); }
+        var all = new StackPanel { Orientation = Orientation.Horizontal };
+        foreach (Button b in links) all.Children.Add(b);
+        var row = new Ui.Beside { Margin = new Thickness(0, 2, 0, 2) };
         row.Children.Add(Mono(line));
+        row.Children.Add(all);
         return row;
     }
 

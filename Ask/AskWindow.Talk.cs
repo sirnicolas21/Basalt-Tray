@@ -39,6 +39,7 @@ partial class AskWindow
         public List<Picture> Pictures;  // these too
         public Gift Beside;             // what the terminal showed, when that was given with it
         public string Place;            // the shell and the folder that the memory had been told before it
+        public volatile string Model = "";      // the one that answers, by the name that Basalt gives it
         public bool Told;               // that it writes stands in the window
         public Marks Marks = new Marks(false);      // how the text is shown, and up to where it is
         public int Seen;                // how long the text was when the window looked last
@@ -103,6 +104,7 @@ partial class AskWindow
         pictures.Clear();
         Fit();
         answer.Visibility = Visibility.Visible;
+        Speaks(null);
         if (shown.Length > 0) Part("Asked", shown);
         if (r.Pictures.Count > 0) Give(r.Pictures);
         if (beside != null) Give(Noted(beside.Text));
@@ -140,7 +142,7 @@ partial class AskWindow
                     if (memory != null) found = memory.Recall(question, quick ? 2000 : 8000);
                     r.Stop.Token.ThrowIfCancellationRequested();
                     if (found != null) ui.Post(x => { if (now == r) { used = found.Facts; Ready(); Say(found.Trouble ?? Lang.T("Asking Basalt")); } }, null);
-                    string model = Probe.Word(look.Health, "model");
+                    string model = r.Model = Probe.Word(look.Health, "model");
                     for (int round = 0; ; round++)
                     {
                         var calls = new List<Call>();

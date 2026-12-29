@@ -182,21 +182,27 @@
         </Setter>
     </Style>
 
-    <!-- The parts of Quick ask's conversation. -->
+    <!-- The messages of Quick ask's conversation. Each has room at its left for the name of who says it, see Speakers, and the user's have a ground of their own. -->
+    <Style x:Key="Answer" TargetType="Section">
+        <Setter Property="Padding" Value="112,8,14,8" />
+    </Style>
+    <Style x:Key="Question" TargetType="Section" BasedOn="{StaticResource Answer}">
+        <Setter Property="Background" Value="{DynamicResource SubtleFillColorSecondaryBrush}" />
+    </Style>
+    <!-- And their parts. -->
     <Style x:Key="Asked" TargetType="Paragraph">
-        <Setter Property="FontWeight" Value="SemiBold" />
-        <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}" />
-        <Setter Property="Margin" Value="0,8,0,4" />
+        <Setter Property="LineHeight" Value="20" />
+        <Setter Property="Margin" Value="0" />
     </Style>
     <Style x:Key="Given" TargetType="Paragraph">
         <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}" />
         <Setter Property="BorderBrush" Value="{DynamicResource AccentTextFillColorPrimaryBrush}" />
         <Setter Property="BorderThickness" Value="2,0,0,0" />
         <Setter Property="Padding" Value="10,0,0,0" />
-        <Setter Property="Margin" Value="0,2,0,6" />
+        <Setter Property="Margin" Value="0,4,0,4" />
     </Style>
     <Style x:Key="Answered" TargetType="Paragraph">
         <Setter Property="LineHeight" Value="20" />
-        <Setter Property="Margin" Value="0,2,0,8" />
+        <Setter Property="Margin" Value="0" />
     </Style>
 </ResourceDictionary>

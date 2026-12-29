@@ -22,7 +22,7 @@ static class P
     static object Call(object o, string m, params object[] a) { return o.GetType().GetMethod(m, F).Invoke(o, a); }
     static void Pump(int ms) { var c = Stopwatch.StartNew(); while (c.ElapsedMilliseconds < ms) { Application.DoEvents(); System.Threading.Thread.Sleep(15); } }
     static bool Wait(Func<bool> done, int ms) { var c = Stopwatch.StartNew(); while (c.ElapsedMilliseconds < ms) { Application.DoEvents(); if (done()) return true; System.Threading.Thread.Sleep(15); } return done(); }
-    static string outDir; static Form back; static Screen small;
+    static string outDir; static Form back; static Screen small; static int bad;
     static void Snap(Rectangle r, string name)
     {
         using (var b = new Bitmap(r.Width, r.Height))
@@ -147,29 +147,42 @@ static class P
             list.ScrollIntoView(row); Pump(200);
             Shot(mw, lang == "en" ? "models.png" : "models-greek.png"); mw.Close();
         }
-        // The README shows a picture from real use in place of this one, taken on 2026-12-29.
         // Quick ask with the Terminal bot. Its conversation is written here as an answer would write it, since no model answers
-        // in this run. The shell is the real Command Prompt, without what the registry has it run first, in the folder of Windows.
+        // in this run. The shell is a real PowerShell, which reads no profile and keeps nothing of what is typed, in a folder
+        // that is made for it and removed again, without anyone's name in its path.
+        string place = Path.Combine(Environment.GetEnvironmentVariable("PUBLIC"), "demo");
+        if (Directory.Exists(place)) { bad = 1; Console.WriteLine("There is a folder " + place + " already, perhaps of a run that was cut off. So the picture of the Terminal bot was not taken."); }
+        else
         {
-            Lang.Use("en");
+            Lang.Use("en"); Directory.CreateDirectory(place);
             Func<string, string, string> line = TermSession.Line; string last = TermSession.Last; double widest = AskWindow.Widest;
-            TermSession.Line = (shell, nonce) => TermSession.Command(shell, nonce).Replace("\" /k ", "\" /d /k "); TermSession.Last = Environment.GetFolderPath(Environment.SpecialFolder.Windows); AskWindow.Widest = 1150;
+            TermSession.Line = (shell, nonce) => TermSession.Command(shell, nonce).Replace("\" -NoLogo ", "\" -NoLogo -NoProfile ").Replace(" -Command \"", " -Command \"Set-PSReadLineOption -HistorySaveStyle SaveNothing -HistorySavePath 'C:\\nope-nope\\history.txt'; "); TermSession.Last = place; AskWindow.Widest = 1232;
             // With a memory and a search server, so that their ticks show. Nobody listens there, and nothing is asked of them.
-            var ts = new Settings(ov) { TermShell = "cmd", Memory = new Settings.Remote("Hindsight", "http://127.0.0.1:9", ""), Search = "http://127.0.0.1:9" }; var tserver = new Server(ov, ts, new Fake(ov)); var aw = new AskWindow(ts, tserver, ts.Bots.First(b => b.Kind == Settings.Terminal), "", IntPtr.Zero);
+            var ts = new Settings(ov) { TermWidth = 540, TermHeight = 352, Memory = new Settings.Remote("Hindsight", "http://127.0.0.1:9", ""), Search = "http://127.0.0.1:9" }; var tserver = new Server(ov, ts, new Fake(ov)); var aw = new AskWindow(ts, tserver, ts.Bots.First(b => b.Kind == Settings.Terminal), "", IntPtr.Zero);
             try
             {
                 aw.Show(); Func<TermScreen> screen = () => Get<TermScreen>(aw, "screen");
                 Console.WriteLine("terminal: " + Wait(() => Get<bool>(aw, "live") && screen() != null && screen().AtPrompt && screen().Empty, 20000));
-                string said = "This lists them, the newest first:\n```\ndir /b /ad /o-d Sys*\n```\n/ad keeps the folders only, and /o-d sorts by date, the newest first.";
-                Type round = typeof(AskWindow).GetNestedType("Round", BindingFlags.NonPublic), turn = typeof(AskWindow).GetNestedType("Turn", BindingFlags.NonPublic); object r = Activator.CreateInstance(round), from = Activator.CreateInstance(turn);
-                turn.GetField("Role").SetValue(from, "assistant"); turn.GetField("Sent").SetValue(from, said); turn.GetField("Kept").SetValue(from, said); Get<System.Collections.IList>(aw, "turns").Add(from);
-                Call(aw, "Part", "Asked", "Which folders here begin with Sys?"); round.GetField("Shown").SetValue(r, Call(aw, "Part", "Answered", said)); Set(aw, "last", said); Call(aw, "Cards", r, said); Call(aw, "Ready");
-                // The command of the card, put in the terminal as its link does, and the Enter that the user presses after reading it.
-                Wait(() => (bool)Call(aw, "Waits"), 5000); Call(aw, "Hand", "dir /b /ad /o-d Sys*", from); Wait(() => !screen().Empty, 5000); Call(aw, "Write", "\r");
-                Console.WriteLine("command: " + Wait(() => screen().Block() != null && screen().AtPrompt && screen().Empty, 10000)); Pump(600);
-                Shot(aw, "terminal-bot.png");
+                Type round = typeof(AskWindow).GetNestedType("Round", BindingFlags.NonPublic), turn = typeof(AskWindow).GetNestedType("Turn", BindingFlags.NonPublic);
+                // A question, its answer, and a command of that: put in the terminal as the card's link does, and run by the Enter that the user presses after reading it.
+                Action<string, string, string> talk = (asked, said, runs) =>
+                {
+                    object r = Activator.CreateInstance(round), from = Activator.CreateInstance(turn);
+                    turn.GetField("Role").SetValue(from, "assistant"); turn.GetField("Sent").SetValue(from, said); turn.GetField("Kept").SetValue(from, said); Get<System.Collections.IList>(aw, "turns").Add(from);
+                    Call(aw, "Speaks", (object)null); Call(aw, "Part", "Asked", asked); Call(aw, "Speaks", "qwen4:35b-a3b"); round.GetField("Shown").SetValue(r, Call(aw, "Part", "Answered", said)); Set(aw, "last", said); Call(aw, "Cards", r, said); Call(aw, "Say", ""); Call(aw, "Ready");
+                    long before = screen().Prompts; Wait(() => (bool)Call(aw, "Waits"), 5000); Call(aw, "Hand", runs, from); Wait(() => !screen().Empty, 5000); Call(aw, "Write", "\r");
+                    Console.WriteLine("command: " + Wait(() => screen().Prompts > before && screen().Block() != null && screen().AtPrompt && screen().Empty, 10000)); Pump(600);
+                };
+                talk("create 5 empty text files in a new folder temp2", "```\n1..5 | ForEach-Object { New-Item temp2\\test$_.txt -Force }\n```\n`-Force` creates the folder as well.", "1..5 | ForEach-Object { New-Item temp2\\test$_.txt -Force }");
+                talk("delete those files and the folder we created", "```\nRemove-Item -Path temp2 -Recurse\n```\nThis deletes the `temp2` folder and all five files inside it. It will not ask for confirmation. To see what would be deleted first, run:\n```\nGet-ChildItem -Path temp2 -Recurse\n```", "Get-ChildItem -Path temp2 -Recurse");
+                // Taken where the most pixels are, as the README shows so wide a window smaller than it is.
+                Rectangle wide = Screen.AllScreens.OrderBy(x => Native.Scale(x.Bounds)).Last().WorkingArea, now = Wpf.Bounds(aw); Wpf.Move(aw, wide.X + (wide.Width - now.Width) / 2, wide.Y + 200); Pump(1500); Wpf.Frameless(aw, Path.Combine(outDir, "terminal-bot.png"));
             }
-            finally { aw.Close(); Pump(300); TermSession.Line = line; TermSession.Last = last; AskWindow.Widest = widest; }
+            finally
+            {
+                aw.Close(); Pump(300); TermSession.Line = line; TermSession.Last = last; AskWindow.Widest = widest;
+                if (!Wait(() => { try { Directory.Delete(place, true); } catch (IOException) { } catch (UnauthorizedAccessException) { } return !Directory.Exists(place); }, 5000)) { bad = 1; Console.WriteLine("The folder " + place + " could not be removed."); }
+            }
         }
         }
         Lang.Use("en");
@@ -190,6 +203,6 @@ static class P
         item.Perform(); bool first = Wait(() => open() == 1, 2000); Pump(400); item.Perform(); Pump(400);
         Console.WriteLine("opens: " + first + ", windows after a second click: " + open());
         back.Close(); Call(tray, "Quit"); Pump(600); Console.WriteLine("windows after Exit: " + open());
-        return 0;
+        return bad;
     }
 }

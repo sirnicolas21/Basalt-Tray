@@ -120,7 +120,8 @@ The **Overlay** submenu of the tray menu sets it up:
 
 Select a text in any program and press **Ctrl+Alt+Q**. A small window opens with that text, and asks the Basalt that the tray follows, this PC's or another's.
 
-- Type a question and press Enter, or use **Translate**, **Fix spelling**, **Summarize** or **Explain**. They work on the selected text, or on what you typed. The text stands above the answer; of a long one the first lines, and **Show all** opens the rest. Shift+Enter starts a new line. A further question goes on with the same conversation. Esc closes the window.
+- Type a question and press Enter, or use **Translate**, **Fix spelling**, **Summarize** or **Explain**. They work on the selected text, or on what you typed, and put it into the conversation above the answer: of a long one the first lines, and **Show all** opens the rest. Shift+Enter starts a new line. A further question goes on with the same conversation. Esc closes the window.
+- The name beside each message says who wrote it: **User**, or the model that answered, as Basalt names it. While you scroll through a long answer its name stays in sight. What you select and copy there is the text without the names.
 - Drag the window's edges to resize it. The answer gets the extra height, and the window opens in that size the next time.
 - For a picture, paste it with Ctrl+V, drop its file on the window, or pick it with **Picture…**. A screenshot works too: press Win+Shift+S, then Ctrl+V in the window. **Extract text** then writes out the text in it, and the other buttons and your questions work on the picture as well. Up to 8 pictures go with one question. The model must be able to read pictures, and Basalt's `--vision` must not be off.
 - **Copy** copies the newest answer. **Replace** puts it where the text was selected.
@@ -467,6 +468,8 @@ A value that is missing or makes no sense has its default, and a number outside 
 | `Ui/Fewer.cs` | A row that leaves out what has no room. |
 | `Ui/TermView.cs` | The terminal's box: it draws the shell's screen, and makes of the keys what a shell reads. |
 | `Ui/Flat.cs` | A part that is as high as what stands beside it, and never makes it higher. |
+| `Ui/Speakers.cs` | The column beside Quick ask's conversation that says who talks. |
+| `Ui/Beside.cs` | A command on a card with its links beside it, or below it when it is long. |
 | `Ui/Cells.cs` | Draws the cells of a honeycomb. |
 | `Ui/MapView.cs` | The expert map, for any window. |
 | `Ui/CombBar.cs` | The honeycomb as a progress bar, for any window. |

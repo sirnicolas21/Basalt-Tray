@@ -62,12 +62,19 @@ sealed partial class AskWindow : Ui.Pane
         for (int i = 0; i < jobs.Length; i++)
         {
             int n = i;
-            jobs[i] = new Button { Content = names[i], ToolTip = does[i] + (i == Extract ? "" : on), Padding = new Thickness(4, 5, 4, 6), Margin = new Thickness(4, 0, 4, 0), HorizontalAlignment = HorizontalAlignment.Stretch };
+            jobs[i] = new Button { Content = names[i], ToolTip = does[i] + (i == Extract ? "" : on), Padding = new Thickness(4, 5, 4, 6), Margin = new Thickness(4, 0, 4, 0), HorizontalAlignment = HorizontalAlignment.Stretch, TabIndex = 5 };
             jobs[i].Click += (s, e) => Job(n);
             jobRow.Children.Insert(i == Extract ? 0 : i, jobs[i]);
         }
+        speakers.Over(answer);
+        // When it gets less high, as with a longer question beside the terminal, its end stays in sight if it was.
+        answer.AddHandler(ScrollViewer.ScrollChangedEvent, new ScrollChangedEventHandler((s, e) =>
+        {
+            if (((FrameworkElement)e.OriginalSource).TemplatedParent == answer && e.ViewportHeightChange < 0 && answer.Selection.IsEmpty
+                && e.VerticalOffset - e.VerticalChange + e.ViewportHeight - e.ViewportHeightChange >= e.ExtentHeight - e.ExtentHeightChange - 1) answer.ScrollToEnd();
+        }));
         strip.ItemsSource = pictures;
-        pictures.CollectionChanged += (s, e) => Lay();
+        pictures.CollectionChanged += (s, e) => { Lay(); if (e.NewItems != null) shelf.ScrollToEnd(); };
         Lay();
         pick.Click += (s, e) => Pick();
         // A picture on the clipboard is pasted wherever the keyboard is in this window. A text goes its usual way.
@@ -140,8 +147,11 @@ sealed partial class AskWindow : Ui.Pane
         };
         // It stepped down for the window with the terminal, when that one was brought to the front: see Tray.Room.
         Activated += (s, e) => { if (!Terminal) Topmost = true; };
-        // Not at once: moved in the middle of its growing, the window is left without its new part drawn.
-        SizeChanged += (s, e) => Dispatcher.BeginInvoke(new Action(() => { if (sizing || gone || WindowState == WindowState.Minimized) return; Fit(); Inside(); }));
+        // Not at once: moved in the middle of its growing, the window is left without its new part drawn. The part with the question
+        // counts too: once the window is as high as Windows lets it be, only that one still changes.
+        SizeChangedEventHandler settle = (s, e) => Dispatcher.BeginInvoke(new Action(() => { if (sizing || gone || WindowState == WindowState.Minimized) return; Fit(); Inside(); }));
+        SizeChanged += settle;
+        talk.SizeChanged += settle;
         Closed += (s, e) => { Finish(); gone = true; Leave(); };
     }
 
@@ -173,6 +183,7 @@ sealed partial class AskWindow : Ui.Pane
     // an edge that is dragged left or right changes the terminal alone. Both are kept apart then, and those of the other bots stay.
     const int Sizing = 0x0214, SizeDone = 0x0232;
     double Lowest { get { return Terminal ? 260 : 120; } }
+    const double Least = 40, Longest = 160;     // the answer on a screen without room for more, and the question at most
     double tall;            // the answer's height that the user chose
     bool sizing;            // an edge is being dragged
     bool widened;           // and it changed the terminal's width
@@ -184,13 +195,14 @@ sealed partial class AskWindow : Ui.Pane
         HwndSource.FromHwnd(Handle).AddHook(Drag);
     }
 
-    // The height of all but the answer.
+    // The height of all but the answer, by what the parts of the window ask for. What it asks for itself ends where Windows lets it grow no more.
     double Rest
     {
         get
         {
             var all = (FrameworkElement)Content;
-            return ActualHeight - System.Windows.Controls.Primitives.LayoutInformation.GetLayoutSlot(all).Height + all.DesiredSize.Height - (Terminal ? talk.ActualHeight - Asking : answer.IsVisible ? answer.ActualHeight : 0);
+            double needs = all.Margin.Top + all.Margin.Bottom + column.Children.Cast<UIElement>().Sum(c => c.DesiredSize.Height);
+            return ActualHeight - System.Windows.Controls.Primitives.LayoutInformation.GetLayoutSlot(all).Height + needs - (Terminal ? talk.ActualHeight - Asking : answer.IsVisible ? answer.ActualHeight : 0);
         }
     }
 
@@ -200,14 +212,22 @@ sealed partial class AskWindow : Ui.Pane
         get { return Terminal ? talk.Height - Asking : answer.Height; }
         set { talk.Height = Terminal ? value + Asking : double.NaN; answer.Height = Terminal ? double.NaN : value; }
     }
-    double Asking { get { return askRow.Margin.Top + input.MinHeight + answer.Margin.Top; } }      // what a short question takes, with the room around it
+    // What a short question takes and the line above it, with the room around them.
+    double Asking { get { return askRow.Margin.Top + input.MinHeight + statusRow.Margin.Top + statusRow.MinHeight + answer.Margin.Top; } }
 
-    // As high as the user chose, or as its screen has room for.
+    // As high as the user chose, or as its screen has room for. The question stands below the answer and must not leave the screen:
+    // on a low one the answer gives way first, then the question has fewer lines, and the pictures take a quarter of it at most.
     void Fit()
     {
-        System.Drawing.Rectangle room = System.Windows.Forms.Screen.FromHandle(Handle).WorkingArea;
-        High = Math.Max(Lowest, Math.Min(tall, Math.Floor(room.Height / VisualTreeHelper.GetDpi(this).DpiScaleY - Rest)));
+        double room = Area(Handle).Height / VisualTreeHelper.GetDpi(this).DpiScaleY, free = Math.Floor(room - Rest);
+        shelf.MaxHeight = Math.Max(90, Math.Floor(room / 4));
+        input.MaxHeight = Near(input.MaxHeight, Terminal ? Longest : Math.Max(input.MinHeight, Math.Min(Longest, free + input.ActualHeight - Least)), Longest);
+        High = Near(High, Math.Max(Terminal ? Lowest : Least, Math.Min(tall, free)), tall);
     }
+
+    // What is near enough stays, unless it can have its full size. Each part is as high as a whole number of pixels, so at a scale such as
+    // 125 % what is left for the answer can be a pixel more after one layout and one less after the next, without an end.
+    static double Near(double now, double next, double full) { return next != full && Math.Abs(next - now) < 3 ? now : next; }
 
     IntPtr Drag(IntPtr window, int message, IntPtr w, IntPtr l, ref bool handled)
     {
@@ -227,8 +247,9 @@ sealed partial class AskWindow : Ui.Pane
             if (edge >= 3 && edge <= 5) r.Top = r.Bottom - high; else r.Bottom = r.Top + high;
             Marshal.StructureToPtr(r, l, false);
         }
-        // Also comes after the window was moved, or an edge was only clicked.
-        if (message == SizeDone && (sizing || SizeToContent != SizeToContent.Height))
+        // Also comes after the window was moved, perhaps to a screen with more room or less, or an edge was only clicked.
+        if (message == SizeDone && !sizing && SizeToContent == SizeToContent.Height) Fit();
+        else if (message == SizeDone)
         {
             sizing = false;
             // Windows gives the window its old size when the drag is called off, as with Esc.
@@ -289,7 +310,7 @@ sealed partial class AskWindow : Ui.Pane
         Ready();
     }
 
-    void Clear() { answer.Document.Blocks.Clear(); folds.Clear(); puts.Clear(); first = null; toCopy = quoted = marked = false; }
+    void Clear() { answer.Document.Blocks.Clear(); speakers.Clear(); message = null; folds.Clear(); puts.Clear(); first = null; toCopy = quoted = marked = false; }
 
     void Tick(bool on) { setting = true; remember.IsChecked = on; setting = false; }
 
@@ -476,8 +497,20 @@ sealed partial class AskWindow : Ui.Pane
         if (!r.Told && all.Length > r.Seen) { r.Told = true; wait.Stop(); Say(Lang.T("Writing")); }
         r.Seen = all.Length;
         List<Marks.Part> parts = r.Marks.Read(all, more);
+        // The line ends before the first word are no part of what is kept, see Done, and the name would stand beside an empty line.
+        // Code that begins the answer keeps the spaces of its first line.
+        while (r.Shown == null && parts.Count > 0)
+        {
+            Marks.Part p = parts[0];
+            while (p.From < p.To && char.IsWhiteSpace(all[p.From])) p.From++;
+            if (p.From == p.To) { parts.RemoveAt(0); continue; }
+            while (p.Code && p.From > 0 && (all[p.From - 1] == ' ' || all[p.From - 1] == '\t')) p.From--;
+            parts[0] = p;
+            break;
+        }
         if (parts.Count == 0) return;
         bool end = r.Shown == null ? answer.Selection.IsEmpty : AtEnd;
+        if (r.Shown == null) Speaks(r.Model.Length > 0 ? r.Model : Lang.T("Model"));
         r.Shown = Print(r.Shown ?? Part("Answered", ""), all, parts);
         if (end) answer.ScrollToEnd();
     }
@@ -502,14 +535,32 @@ sealed partial class AskWindow : Ui.Pane
     // Who scrolled back to read, or selects something, is left there.
     bool AtEnd { get { return answer.Selection.IsEmpty && answer.VerticalOffset + answer.ViewportHeight >= answer.ExtentHeight - 30; } }
 
-    // A new paragraph of the conversation, in one of the theme's styles.
+    Section message;                // what one of the two says, as it stands in the conversation. Null: the next part begins it
+    string whose;                   // the one that says it: the model's name, or null for the user
+
+    // The next parts are a message of their own.
+    void Speaks(string model) { message = null; whose = model; }
+
+    void Append(Paragraph p)
+    {
+        if (message == null)
+        {
+            message = new Section();
+            message.SetResourceReference(StyleProperty, whose == null ? "Question" : "Answer");
+            answer.Document.Blocks.Add(message);
+            speakers.Add(message, whose ?? Lang.T("User"), whose == null);
+        }
+        message.Blocks.Add(p);
+        if (answer.Selection.IsEmpty) answer.ScrollToEnd();
+    }
+
+    // A new paragraph of the message, in one of the theme's styles.
     Run Part(string style, string t)
     {
         var run = new Run(t);
         var p = new Paragraph(run);
         p.SetResourceReference(StyleProperty, style);
-        answer.Document.Blocks.Add(p);
-        if (answer.Selection.IsEmpty) answer.ScrollToEnd();
+        Append(p);
         return run;
     }
 
@@ -536,8 +587,7 @@ sealed partial class AskWindow : Ui.Pane
         p.SetResourceReference(StyleProperty, "Given");
         foreach (Picture x in seen)
             p.Inlines.Add(new InlineUIContainer(new Image { Source = x.Small, Height = 72, MaxWidth = 300, Margin = new Thickness(0, 2, 8, 2), ToolTip = x.Name.Length > 0 ? x.Name : null }));
-        answer.Document.Blocks.Add(p);
-        if (answer.Selection.IsEmpty) answer.ScrollToEnd();
+        Append(p);
     }
 
     void Halt() { if (now != null) now.Stop.Cancel(); }

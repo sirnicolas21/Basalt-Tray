@@ -1,11 +1,11 @@
 # Stand-ins for Quick ask. python fakeask.py <port> : a Basalt that streams (key "basalt-key") a Hindsight (key "mind-key") and a SearXNG, all on this port of 127.0.0.1.
 # &stock=1 puts facts and what was concluded from them into BasaltTray, &nocut=1 is a Hindsight that cannot take one out, &dead=1 is one whose database is gone, and a SearXNG with an error.
 # /set?mode=ok|err500|blind|breakoff|errline|length|slow|think|hang|search|searchon|searchodd|searchstill  &searx=ok|nojson|slow|empty|limit|engines|once  &paused= &loading= &loaded= &late=<seconds for a recall> &refusekeep=1   /seen   /reset
-# &say=<text> is what Basalt answers from then on, in pieces of a few letters, in place of its usual words.
+# &say=<text> is what Basalt answers from then on, in pieces of a few letters, in place of its usual words. &model=<name> is the model that it has.
 import sys, json, time, threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs, unquote
-st = {"mode": "ok", "paused": 0, "loading": 0, "loaded": 1, "late": 0, "refusekeep": 0, "searx": "ok", "stock": 0, "nocut": 0, "dead": 0, "say": ""}
+st = {"mode": "ok", "paused": 0, "loading": 0, "loaded": 1, "late": 0, "refusekeep": 0, "searx": "ok", "stock": 0, "nocut": 0, "dead": 0, "say": "", "model": "stand-in"}
 fresh = lambda: {"chats": [], "recalls": [], "puts": [], "keeps": [], "gone": 0, "searches": [], "cuts": [], "backs": [], "alive": 0, "empties": 0}
 seen = fresh(); lock = threading.Lock()
 banks = {"second-bank": ["The user prefers short replies.", "The user's\ncat is called Pixel."], "slow::one": ["x"]}
@@ -25,14 +25,14 @@ class H(BaseHTTPRequestHandler):
     def do_GET(self):
         u = urlparse(self.path); q = parse_qs(u.query)
         if u.path == "/set":
-            for k, v in q.items(): st[k] = type(st[k])(v[0])
+            for k, v in parse_qs(u.query, True).items(): st[k] = type(st[k])(v[0])
             if "stock" in q: mem[:] = stock() if st["stock"] else []; banks.setdefault("BasaltTray", [])
             return self.out(200, st)
         if u.path == "/seen": return self.out(200, seen)
         if u.path == "/reset":
-            seen.update(fresh()); banks.pop("BasaltTray", None); st.update(mode="ok", paused=0, loading=0, loaded=1, late=0, refusekeep=0, searx="ok", stock=0, nocut=0, dead=0, say=""); mem.clear(); return self.out(200, st)
+            seen.update(fresh()); banks.pop("BasaltTray", None); st.update(mode="ok", paused=0, loading=0, loaded=1, late=0, refusekeep=0, searx="ok", stock=0, nocut=0, dead=0, say="", model="stand-in"); mem.clear(); return self.out(200, st)
         if u.path == "/health" and st["dead"]: return self.out(503, {"status": "unhealthy"})
-        if u.path == "/health": return self.out(200, {"status": "ok", "model": "stand-in", "service": "basalt", "api_key": True, "loaded": bool(st["loaded"]), "loading": bool(st["loading"]), "percent": 40, "paused": bool(st["paused"])})
+        if u.path == "/health": return self.out(200, {"status": "ok", "model": st["model"], "service": "basalt", "api_key": True, "loaded": bool(st["loaded"]), "loading": bool(st["loading"]), "percent": 40, "paused": bool(st["paused"])})
         if u.path == "/version" and not st["dead"]: return self.out(200, {"api_version": "1.4.1", "features": {}})
         if u.path == "/healthz": seen["alive"] += 1; return self.out(200, "OK") if not st["dead"] else self.out(502, {})
         if u.path == "/config" and not st["dead"]: return self.out(200, {"version": "2026.12.26+34c1", "engines": [{"name": n, "enabled": e, "categories": c} for n, e, c in (("google", True, ["general", "web"]), ("brave", True, ["general"]), ("off", False, ["general"]), ("maps", True, ["map"]))]})

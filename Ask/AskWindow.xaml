@@ -7,7 +7,7 @@
          Title="{l:T 'Quick ask'}" Width="680" MinWidth="680" SizeToContent="Height" ShowInTaskbar="False" Topmost="True">
     <Grid Margin="16,10,16,16">
         <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
-        <StackPanel>
+        <StackPanel x:Name="column">
             <DockPanel>
                 <Button x:Name="setup" DockPanel.Dock="Right" Content="{l:T 'Bots…'}" MinWidth="90" Margin="8,0,0,0"
                         ToolTip="{l:T 'Add and change the bots: what each is told, its shortcut and its memory.'}" />
@@ -15,42 +15,51 @@
                         ToolTip="{l:T 'Adds pictures to your question. You can also paste one with Ctrl+V, or drop it on this window.'}" />
                 <ComboBox x:Name="who" Width="230" HorizontalAlignment="Left" />
             </DockPanel>
-            <TextBlock x:Name="quote" Style="{DynamicResource Dim}" MaxHeight="36" TextTrimming="CharacterEllipsis" Margin="2,10,2,0" />
-            <ItemsControl x:Name="strip" Margin="0,10,0,0" Visibility="Collapsed" Focusable="False">
-                <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
-                <ItemsControl.ItemTemplate>
-                    <DataTemplate>
-                        <Grid Margin="0,0,8,4" ToolTip="{Binding Name}">
-                            <Border BorderThickness="1" BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}">
-                                <Image Source="{Binding Small}" Height="72" MinWidth="32" MaxWidth="300" />
-                            </Border>
-                            <Button Click="Without" Content="✕" Width="22" Height="22" MinWidth="0" MinHeight="0" Padding="0" FontSize="10" Margin="3"
-                                    HorizontalAlignment="Right" VerticalAlignment="Top" Background="{DynamicResource SolidBackgroundFillColorBaseBrush}"
-                                    ToolTip="{l:T 'Takes this picture out.'}" AutomationProperties.Name="{l:T 'Takes this picture out.'}" />
-                        </Grid>
-                    </DataTemplate>
-                </ItemsControl.ItemTemplate>
-            </ItemsControl>
-            <!-- Beside the terminal this part keeps its height: what a longer question takes, the answer gives. Else each further line
-                 of the question would be a new size for the terminal. -->
-            <DockPanel x:Name="talk">
-                <DockPanel x:Name="askRow" DockPanel.Dock="Top" Margin="0,10,0,0">
-                    <Button x:Name="go" DockPanel.Dock="Right" Style="{DynamicResource AccentButtonStyle}" MinWidth="90" Margin="8,0,0,0" VerticalAlignment="Stretch"
+            <!-- The conversation, and under it the question, as in any chat. From the lowest up: the question, the jobs, what they are
+                 about, and what the window has to say of the answer above.
+                 Beside the terminal this part keeps its height: what a longer question takes, or a selected text, the answer gives.
+                 Else each further line of the question would be a new size for the terminal.
+                 The numbers are for the Tab key, which goes from the top down. -->
+            <DockPanel x:Name="talk" KeyboardNavigation.TabNavigation="Local">
+                <DockPanel x:Name="askRow" DockPanel.Dock="Bottom" Margin="0,8,0,0">
+                    <Button x:Name="go" TabIndex="7" DockPanel.Dock="Right" Style="{DynamicResource AccentButtonStyle}" MinWidth="90" Margin="8,0,0,0" VerticalAlignment="Stretch"
                             ToolTip="{l:T 'Enter does the same. Shift+Enter starts a new line.'}" />
-                    <TextBox x:Name="input" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="54" MaxHeight="160" VerticalScrollBarVisibility="Auto" VerticalContentAlignment="Top" />
+                    <TextBox x:Name="input" TabIndex="6" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="54" MaxHeight="160" VerticalScrollBarVisibility="Auto" VerticalContentAlignment="Top" />
                 </DockPanel>
-                <UniformGrid x:Name="jobRow" DockPanel.Dock="Top" Rows="1" Margin="-4,8,-4,0" />
-                <RichTextBox x:Name="answer" Visibility="Collapsed" Margin="0,10,0,0" Padding="10,8" IsReadOnly="True" IsDocumentEnabled="True"
-                             IsInactiveSelectionHighlightEnabled="True" VerticalScrollBarVisibility="Auto" />
-            </DockPanel>
-            <DockPanel Margin="2,10,2,0" MinHeight="20">
-                <Button x:Name="facts" DockPanel.Dock="Right" Style="{DynamicResource LinkButton}" Margin="14,0,0,0" Visibility="Collapsed"
-                        ToolTip="{l:T 'Shows which memories this answer was given, and all others of this bot. You can delete them there.'}" />
-                <Button x:Name="sites" DockPanel.Dock="Right" Style="{DynamicResource LinkButton}" Margin="14,0,0,0" Visibility="Collapsed"
-                        ToolTip="{l:T 'Shows the pages that the search found, to open in your browser.'}">
-                    <Button.ContextMenu><ContextMenu x:Name="pages" /></Button.ContextMenu>
-                </Button>
-                <TextBlock x:Name="status" Style="{DynamicResource Dim}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" />
+                <UniformGrid x:Name="jobRow" DockPanel.Dock="Bottom" Rows="1" Margin="-4,8,-4,0" />
+                <ScrollViewer x:Name="shelf" DockPanel.Dock="Bottom" VerticalScrollBarVisibility="Auto" Focusable="False">
+                    <ItemsControl x:Name="strip" Margin="0,8,0,0" Visibility="Collapsed" Focusable="False">
+                        <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Grid Margin="0,0,8,4" ToolTip="{Binding Name}">
+                                    <Border BorderThickness="1" BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}">
+                                        <Image Source="{Binding Small}" Height="72" MinWidth="32" MaxWidth="300" />
+                                    </Border>
+                                    <Button TabIndex="4" Click="Without" Content="✕" Width="22" Height="22" MinWidth="0" MinHeight="0" Padding="0" FontSize="10" Margin="3"
+                                            HorizontalAlignment="Right" VerticalAlignment="Top" Background="{DynamicResource SolidBackgroundFillColorBaseBrush}"
+                                            ToolTip="{l:T 'Takes this picture out.'}" AutomationProperties.Name="{l:T 'Takes this picture out.'}" />
+                                </Grid>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </ScrollViewer>
+                <!-- Two lines at most. With the font's own height for them, the second one would not show at some scales. -->
+                <TextBlock x:Name="quote" DockPanel.Dock="Bottom" Style="{DynamicResource Dim}" LineHeight="18" MaxHeight="36" TextTrimming="CharacterEllipsis" Margin="2,8,2,0" />
+                <DockPanel x:Name="statusRow" DockPanel.Dock="Bottom" Margin="2,8,2,0" MinHeight="18">
+                    <Button x:Name="facts" TabIndex="3" DockPanel.Dock="Right" Style="{DynamicResource LinkButton}" Margin="14,0,0,0" Visibility="Collapsed"
+                            ToolTip="{l:T 'Shows which memories this answer was given, and all others of this bot. You can delete them there.'}" />
+                    <Button x:Name="sites" TabIndex="2" DockPanel.Dock="Right" Style="{DynamicResource LinkButton}" Margin="14,0,0,0" Visibility="Collapsed"
+                            ToolTip="{l:T 'Shows the pages that the search found, to open in your browser.'}">
+                        <Button.ContextMenu><ContextMenu x:Name="pages" /></Button.ContextMenu>
+                    </Button>
+                    <TextBlock x:Name="status" Style="{DynamicResource Dim}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" />
+                </DockPanel>
+                <Grid>
+                    <RichTextBox x:Name="answer" TabIndex="1" Visibility="Collapsed" Margin="0,10,0,0" Padding="0" IsReadOnly="True" IsDocumentEnabled="True"
+                                 IsInactiveSelectionHighlightEnabled="True" VerticalScrollBarVisibility="Auto" />
+                    <ui:Speakers x:Name="speakers" />
+                </Grid>
             </DockPanel>
             <DockPanel Margin="0,10,0,0">
                 <Button x:Name="replace" DockPanel.Dock="Right" Content="{l:T 'Replace'}" MinWidth="104" Margin="8,0,0,0"
@@ -68,10 +77,11 @@
         <!-- The terminal of the Terminal bot. It is as high as what stands left of it, and never makes the window higher. -->
         <ui:Flat Grid.Column="1">
             <DockPanel x:Name="side" Margin="12,0,0,0" Visibility="Collapsed">
-                <DockPanel DockPanel.Dock="Top" Margin="2,6,2,8">
+                <!-- As high as the row with the bots, so that the terminal begins where the conversation does. -->
+                <DockPanel DockPanel.Dock="Top" Height="32" Margin="2,0,2,10">
                     <Button x:Name="again" DockPanel.Dock="Right" Style="{DynamicResource LinkButton}" Content="{l:T 'New shell'}" Margin="14,0,0,0"
                             ToolTip="{l:T 'Ends this shell and what runs in it, and starts a new one in the same folder.'}" />
-                    <TextBlock x:Name="where" Style="{DynamicResource Dim}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" ToolTip="{l:T 'The bot is told this folder.'}" />
+                    <TextBlock x:Name="where" Style="{DynamicResource Dim}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" ToolTip="{l:T 'The bot is told this folder.'}" />
                 </DockPanel>
                 <DockPanel DockPanel.Dock="Bottom" Margin="0,10,0,0">
                     <Button x:Name="tell" DockPanel.Dock="Left" MinWidth="104" Margin="0,0,12,0"
