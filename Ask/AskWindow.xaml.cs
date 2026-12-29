@@ -38,6 +38,7 @@ sealed partial class AskWindow : Ui.Pane
 
     public Action Setup = () => { };
     public Action<string> Failed = t => { };        // tells the user after the window is gone
+    public Func<Settings.Bot, bool> May = b => true;        // whether the window may go on to that bot
 
     public AskWindow(Settings settings, Server server, Settings.Bot bot, string text, IntPtr from)
     {
@@ -72,19 +73,20 @@ sealed partial class AskWindow : Ui.Pane
         // A picture on the clipboard is pasted wherever the keyboard is in this window. A text goes its usual way.
         // The binding is for the keys, when the keyboard is on a button. What it does is up to the two handlers, which come before a box's own.
         CommandBindings.Add(new CommandBinding(ApplicationCommands.Paste));
-        CommandManager.AddPreviewCanExecuteHandler(this, (s, e) => { if (e.Command == ApplicationCommands.Paste && Held() != null) e.CanExecute = e.Handled = true; });
+        // The Terminal bot takes no pictures: there a paste is the terminal's, or the question's.
+        CommandManager.AddPreviewCanExecuteHandler(this, (s, e) => { if (e.Command == ApplicationCommands.Paste && !Terminal && Held() != null) e.CanExecute = e.Handled = true; });
         CommandManager.AddPreviewExecutedHandler(this, (s, e) =>
         {
-            IDataObject d = e.Command == ApplicationCommands.Paste ? Held() : null;
+            IDataObject d = e.Command == ApplicationCommands.Paste && !Terminal ? Held() : null;
             if (d == null) return;
             e.Handled = true;
             Add(() => Picture.From(d));
         });
         AllowDrop = true;
-        DragEventHandler over = (s, e) => { if (Picture.In(e.Data)) { e.Effects = DragDropEffects.Copy; e.Handled = true; } };
+        DragEventHandler over = (s, e) => { if (!Terminal && Picture.In(e.Data)) { e.Effects = DragDropEffects.Copy; e.Handled = true; } };
         PreviewDragEnter += over;
         PreviewDragOver += over;
-        PreviewDrop += (s, e) => { if (!Picture.In(e.Data)) return; e.Handled = true; Add(() => Picture.From(e.Data)); Activate(); };
+        PreviewDrop += (s, e) => { if (Terminal || !Picture.In(e.Data)) return; e.Handled = true; Add(() => Picture.From(e.Data)); Activate(); };
         go.Click += (s, e) => { if (now != null) Halt(); else Typed(); };
         setup.Click += (s, e) => Setup();
         copy.Click += (s, e) => { try { Clipboard.SetText(last); Say(Lang.T("Copied.")); } catch (ExternalException) { Say(Lang.T("Another program holds the clipboard.")); } };
@@ -95,42 +97,71 @@ sealed partial class AskWindow : Ui.Pane
         sites.Click += (s, e) => { pages.PlacementTarget = sites; pages.IsOpen = true; };
         input.PreviewKeyDown += (s, e) =>
         {
-            if (e.Key != Key.Enter || (Keyboard.Modifiers & ModifierKeys.Shift) != 0) return;
+            if (e.Key != Key.Enter) return;
+            bool shift = (Keyboard.Modifiers & ModifierKeys.Shift) != 0;
+            // With the terminal beside it, Ctrl+Enter puts the first command of the newest answer there. What it does with Shift as
+            // well is the same in the whole window: see OnPreviewKeyDown.
+            if (Terminal && (Keyboard.Modifiers & ModifierKeys.Control) != 0)
+            {
+                e.Handled = true;
+                if (e.IsRepeat || shift) return;
+                // The newest answer is the one that is being written, and its commands are not known before it has ended.
+                if (now != null) Say(Lang.T("The answer is still being written.")); else Hand(first);
+                return;
+            }
+            if (shift) return;
             e.Handled = true;
             if (now == null) Typed();
         };
         flow.Tick += (s, e) => Pour();
         wait.Tick += (s, e) => LookAfter();
+        Wire();
 
         List<Settings.Bot> mine = settings.Bots;        // the list that the box was filled from
         foreach (Settings.Bot b in mine) who.Items.Add(b.Name);
         this.bot = mine.Contains(bot) ? bot : mine[0];
         who.SelectedIndex = mine.IndexOf(this.bot);
-        who.SelectionChanged += (s, e) => { if (who.SelectedIndex >= 0 && mine[who.SelectedIndex] != this.bot) { Finish(); this.bot = mine[who.SelectedIndex]; Anew(); } };
+        who.SelectionChanged += (s, e) =>
+        {
+            if (who.SelectedIndex < 0 || mine[who.SelectedIndex] == this.bot) return;
+            // Another bot has no terminal: a command that runs there would end with the pick. And the terminal can be open in
+            // another window already.
+            if (!MayClose() || !May(mine[who.SelectedIndex])) { who.SelectedIndex = mine.IndexOf(this.bot); return; }
+            Finish();
+            this.bot = mine[who.SelectedIndex];
+            Anew();
+        };
         Blank();
         Loaded += (s, e) =>
         {
-            Native.SetForegroundWindow(Handle);
+            if (ShowActivated) Native.SetForegroundWindow(Handle);
             input.Focus();
             if (this.bot.AtOnce && this.text.Length > 0) Send("", "", true);
         };
-        tall = settings.AskHeight;
-        System.Drawing.Rectangle screen = System.Windows.Forms.Screen.FromPoint(System.Windows.Forms.Cursor.Position).Bounds;
-        Width = Math.Max(MinWidth, Math.Min(settings.AskWidth, screen.Width / Native.Scale(screen) - 60));
+        // It stepped down for the window with the terminal, when that one was brought to the front: see Tray.Room.
+        Activated += (s, e) => { if (!Terminal) Topmost = true; };
         // Not at once: moved in the middle of its growing, the window is left without its new part drawn.
-        SizeChanged += (s, e) => Dispatcher.BeginInvoke(new Action(() => { if (sizing || gone) return; Fit(); Inside(); }));
-        Closed += (s, e) => { Finish(); gone = true; };
+        SizeChanged += (s, e) => Dispatcher.BeginInvoke(new Action(() => { if (sizing || gone || WindowState == WindowState.Minimized) return; Fit(); Inside(); }));
+        Closed += (s, e) => { Finish(); gone = true; Leave(); };
     }
 
     public Settings.Bot Bot { get { return bot; } }
 
     static Visibility Seen(bool yes) { return yes ? Visibility.Visible : Visibility.Collapsed; }
 
-    // By the mouse: that is where the text was selected.
+    // By the mouse: that is where the text was selected. All of it on the mouse's screen, in the size that it will have there: with
+    // most of it on the screen beside that one, it would be given to that.
     protected override void Place(System.Drawing.Rectangle screen, int width, int height)
     {
-        System.Drawing.Point mouse = System.Windows.Forms.Cursor.Position;
-        Put(mouse.X - width / 3, mouse.Y + 16);
+        System.Drawing.Point mouse = Mouse();
+        System.Windows.Forms.Screen on = System.Windows.Forms.Screen.FromPoint(mouse);
+        double by = Native.Scale(on.Bounds) / VisualTreeHelper.GetDpi(this).DpiScaleX;
+        width = (int)Math.Ceiling(width * by);
+        height = (int)Math.Ceiling(height * by);
+        System.Drawing.Rectangle a = on.WorkingArea;
+        // With the terminal beside it, by the left part: that is where the question is typed.
+        int x = mouse.X - (int)(Terminal ? width * leftWide / Width : width) / 3, y = mouse.Y + 16;
+        Put(Math.Max(a.Left, Math.Min(x, a.Right - width)), Math.Max(a.Top, Math.Min(y, a.Bottom - height)));
         Inside();
     }
 
@@ -138,15 +169,18 @@ sealed partial class AskWindow : Ui.Pane
 
     // The window is as high as what is in it, and the answer's part of that is up to the user: an edge that is dragged up or
     // down changes the answer alone. Before there is one, only the width can be changed. Both are kept for the next time.
-    const int Sizing = 0x0214, SizeDone = 0x0232, Lowest = 120;
+    // With the terminal beside it, the answer is there from the start and higher at least, so that the terminal has its rows, and
+    // an edge that is dragged left or right changes the terminal alone. Both are kept apart then, and those of the other bots stay.
+    const int Sizing = 0x0214, SizeDone = 0x0232;
+    double Lowest { get { return Terminal ? 260 : 120; } }
     double tall;            // the answer's height that the user chose
     bool sizing;            // an edge is being dragged
+    bool widened;           // and it changed the terminal's width
 
     protected override void OnSourceInitialized(EventArgs e)
     {
         base.OnSourceInitialized(e);
-        // Without a taskbar button it could not be found again once it is minimized, and an answer needs no whole screen.
-        Native.OnlyClose(Handle);
+        Stand();
         HwndSource.FromHwnd(Handle).AddHook(Drag);
     }
 
@@ -156,15 +190,23 @@ sealed partial class AskWindow : Ui.Pane
         get
         {
             var all = (FrameworkElement)Content;
-            return ActualHeight - System.Windows.Controls.Primitives.LayoutInformation.GetLayoutSlot(all).Height + all.DesiredSize.Height - (answer.IsVisible ? answer.ActualHeight : 0);
+            return ActualHeight - System.Windows.Controls.Primitives.LayoutInformation.GetLayoutSlot(all).Height + all.DesiredSize.Height - (Terminal ? talk.ActualHeight - Asking : answer.IsVisible ? answer.ActualHeight : 0);
         }
     }
+
+    // The answer's height. Beside the terminal, the one that it has under a short question.
+    double High
+    {
+        get { return Terminal ? talk.Height - Asking : answer.Height; }
+        set { talk.Height = Terminal ? value + Asking : double.NaN; answer.Height = Terminal ? double.NaN : value; }
+    }
+    double Asking { get { return askRow.Margin.Top + input.MinHeight + answer.Margin.Top; } }      // what a short question takes, with the room around it
 
     // As high as the user chose, or as its screen has room for.
     void Fit()
     {
         System.Drawing.Rectangle room = System.Windows.Forms.Screen.FromHandle(Handle).WorkingArea;
-        answer.Height = Math.Max(Lowest, Math.Min(tall, Math.Floor(room.Height / VisualTreeHelper.GetDpi(this).DpiScaleY - Rest)));
+        High = Math.Max(Lowest, Math.Min(tall, Math.Floor(room.Height / VisualTreeHelper.GetDpi(this).DpiScaleY - Rest)));
     }
 
     IntPtr Drag(IntPtr window, int message, IntPtr w, IntPtr l, ref bool handled)
@@ -175,10 +217,11 @@ sealed partial class AskWindow : Ui.Pane
             int edge = (int)w;          // 1 left, 2 right, 3 to 5 the upper ones, 6 to 8 the lower ones
             var r = Marshal.PtrToStructure<Edges>(l);
             double scale = VisualTreeHelper.GetDpi(this).DpiScaleY, rest = Rest;
+            if (Terminal && edge != 3 && edge != 6) { widened = true; side.Width = Math.Max(LeastBox, (r.Right - r.Left) / scale - leftWide - Gap); }
             if (answer.IsVisible)
             {
-                if (edge > 2) answer.Height = tall = Math.Max(Lowest, (r.Bottom - r.Top) / scale - rest);
-                rest += answer.Height;
+                if (edge > 2) High = tall = Math.Max(Lowest, (r.Bottom - r.Top) / scale - rest);
+                rest += High;
             }
             int high = (int)Math.Round(rest * scale);
             if (edge >= 3 && edge <= 5) r.Top = r.Bottom - high; else r.Bottom = r.Top + high;
@@ -188,10 +231,17 @@ sealed partial class AskWindow : Ui.Pane
         if (message == SizeDone && (sizing || SizeToContent != SizeToContent.Height))
         {
             sizing = false;
+            // Windows gives the window its old size when the drag is called off, as with Esc.
+            if (Terminal && widened) side.Width = Math.Max(LeastBox, ActualWidth - leftWide - Gap);
             SizeToContent = SizeToContent.Height;
             Fit();
-            int wide = (int)Math.Round(ActualWidth), high = (int)Math.Round(tall);
-            if (wide != settings.AskWidth || high != settings.AskHeight) { settings.AskWidth = wide; settings.AskHeight = high; settings.Save(true); }
+            int wide = (int)Math.Round(Terminal ? side.Width : ActualWidth), high = (int)Math.Round(tall);
+            if (Terminal)
+            {
+                if (widened && wide != settings.TermWidth || high != settings.TermHeight) { if (widened) settings.TermWidth = wide; settings.TermHeight = high; settings.Save(true); }
+            }
+            else if (wide != settings.AskWidth || high != settings.AskHeight) { settings.AskWidth = wide; settings.AskHeight = high; settings.Save(true); }
+            widened = false;
             Dispatcher.BeginInvoke(new Action(Inside));
         }
         return IntPtr.Zero;
@@ -215,6 +265,7 @@ sealed partial class AskWindow : Ui.Pane
     {
         turns = new List<Turn>();
         id = "quick-ask-" + Guid.NewGuid().ToString("N");
+        placeKept = null;
         last = "";
         used = new List<Memory.Fact>();
         read = new List<WebSearch.Page>();
@@ -222,14 +273,23 @@ sealed partial class AskWindow : Ui.Pane
         remember.IsEnabled = Minds;
         web.Visibility = Seen(settings.Search.Length > 0);
         web.IsChecked = settings.Search.Length > 0 && bot.Web;
-        jobRow.Visibility = Seen(!bot.AtOnce);
+        pick.Visibility = replace.Visibility = Seen(!Terminal);
+        jobRow.Visibility = Seen(!bot.AtOnce && !Terminal);
+        // Those that were added for the bot before.
+        if (Terminal) pictures.Clear();
+        tall = Terminal ? settings.TermHeight : settings.AskHeight;
         Clear();
-        answer.Visibility = Visibility.Collapsed;
+        // Beside the terminal the conversation has its place from the start: the terminal is as high as the window.
+        answer.Visibility = Seen(Terminal);
+        High = Math.Max(Lowest, tall);
+        Shape();
+        Stand();
+        Beside();
         Say(settings.Memory == null ? Lang.T("No memory yet: set up Hindsight under Servers…") : bot.AtOnce ? Lang.T("Text for {0}", bot.Name) : text.Length > 0 ? Lang.T("Ask about the selected text, or anything else") : Lang.T("Ask anything"));
         Ready();
     }
 
-    void Clear() { answer.Document.Blocks.Clear(); folds.Clear(); quoted = false; }
+    void Clear() { answer.Document.Blocks.Clear(); folds.Clear(); puts.Clear(); first = null; toCopy = quoted = false; }
 
     void Tick(bool on) { setting = true; remember.IsChecked = on; setting = false; }
 
@@ -264,6 +324,7 @@ sealed partial class AskWindow : Ui.Pane
         foreach (Button b in jobs) b.IsEnabled = now == null && coming == 0;
         copy.IsEnabled = now == null && last.Length > 0;
         replace.IsEnabled = copy.IsEnabled && text.Length > 0 && from != IntPtr.Zero;
+        Glance();
         facts.Visibility = Seen(used.Count > 0);
         facts.Content = used.Count == 1 ? Lang.T("1 memory used") : Lang.T("{0} memories used", used.Count);
         sites.Visibility = Seen(read.Count > 0);
@@ -345,6 +406,8 @@ sealed partial class AskWindow : Ui.Pane
     {
         if (gone) return;
         coming--;
+        // Another bot was picked meanwhile, and this one takes none.
+        if (Terminal) { Ready(); return; }
         int room = Math.Max(0, Picture.Most - pictures.Count);
         if (made.Count > room) wrong = Lang.T("At most {0} pictures go with one question.", Picture.Most);
         foreach (Picture p in made.Take(room)) pictures.Add(p);
@@ -473,19 +536,23 @@ sealed partial class AskWindow : Ui.Pane
             // Nothing came: the question is taken back, and can be sent again.
             turns.RemoveAt(turns.Count - 1);
             if (input.Text.Length == 0) input.Text = r.Typed;
+            placeKept = r.Place;
             for (int i = 0; i < r.Pictures.Count; i++) pictures.Insert(i, r.Pictures[i]);
             if (turns.Count == 0) Clear();
             read = new List<WebSearch.Page>();
-            Say(wrong ?? Lang.T("Basalt gave no answer."));
+            // What the terminal showed is not sent again without a word: that takes the button once more.
+            Say((wrong ?? Lang.T("Basalt gave no answer.")) + (r.Beside != null && r.Typed.Trim().Length > 0 ? " " + Lang.T("The output goes along only with its button.") : ""));
         }
         else
         {
             turns.Add(new Turn { Role = "assistant", Sent = got, Kept = Cut(got, 8000), Found = r.Found.Count > 0 ? r.Found : null });
             last = got;
+            if (Terminal) Cards(r, got);
             Say(wrong ?? trouble ?? "");
         }
         Ready();
-        if (IsActive) input.Focus();
+        // Who is typing in the terminal goes on there.
+        if (IsActive && !term.IsKeyboardFocusWithin) input.Focus();
     }
 
     async void Replace()

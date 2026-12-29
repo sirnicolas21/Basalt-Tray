@@ -38,6 +38,9 @@ static class Pty
     [DllImport("kernel32.dll", SetLastError = true)] public static extern bool InitializeProcThreadAttributeList(IntPtr list, int count, int flags, ref IntPtr size);
     [DllImport("kernel32.dll", SetLastError = true)] public static extern bool UpdateProcThreadAttribute(IntPtr list, uint flags, IntPtr which, IntPtr value, IntPtr size, IntPtr before, IntPtr returned);
     [DllImport("kernel32.dll")] public static extern void DeleteProcThreadAttributeList(IntPtr list);
+    // The variables that a program of this user gets that is started now, as Windows has them, and not as this program got them.
+    [DllImport("userenv.dll", SetLastError = true)] public static extern bool CreateEnvironmentBlock(out IntPtr block, IntPtr token, bool inherit);
+    [DllImport("userenv.dll")] public static extern bool DestroyEnvironmentBlock(IntPtr block);
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
     public static extern bool CreateProcessW(string program, StringBuilder line, IntPtr processSecurity, IntPtr threadSecurity, bool inherit, uint flags, IntPtr environment, string folder, ref StartInfo info, out Made made);
 }

@@ -1,8 +1,8 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Globalization;
 using System.Runtime.InteropServices;
-using System.Text;
 using System.Threading;
 using System.Windows;
 using System.Windows.Input;
@@ -51,11 +51,15 @@ namespace Ui
 
         public Action<string> Typed = s => { };                 // for the shell. The only way out of the box
         public Action<int, int> Sized = (c, r) => { };          // the columns and rows that fit, 80 ms after the size changed last
-        public Action<string, int> Several = (t, n) => { };     // a paste of so many lines. It was not sent: Paste does that, after a yes
+        public Action<string, int, bool> Several = (t, n, some) => { };     // a paste of so many lines. It was not sent: Paste does that, after a yes. some: as Cleaned
+        public Action Cleaned = () => { };                      // something that cannot be seen was taken out of what was pasted
         public Action Refused = () => { };                      // a paste was too long, and was not sent
         public Action Chosen = () => { };                       // the selection came, went, or is another one
+        // Whether the shell waits at its prompt with nothing typed there. The screen says so by the marks around the prompt. The
+        // window can know it where the screen cannot, as after a new size: it sets this then, and Put asks it in the screen's place.
+        public Func<bool> Waits;
 
-        readonly DispatcherTimer frames = new DispatcherTimer(DispatcherPriority.Render) { Interval = TimeSpan.FromMilliseconds(33) };
+        readonly DispatcherTimer frames = new DispatcherTimer(DispatcherPriority.Input) { Interval = TimeSpan.FromMilliseconds(Pace) };
         readonly DispatcherTimer settle = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(80) };
         readonly VisualCollection lines;        // a picture for each row, so that a row is drawn anew alone
         readonly GlyphTypeface[] face = new GlyphTypeface[2];       // the font, and its bold
@@ -63,6 +67,7 @@ namespace Ui
         readonly Dictionary<int, SolidColorBrush> brushes = new Dictionary<int, SolidColorBrush>();
         readonly List<ushort> run = new List<ushort>();
         Typeface other;                         // for what the font does not have: Windows finds another one
+        readonly Dictionary<int, GlyphRun> others = new Dictionary<int, GlyphRun>();        // what it found, or null where that is no single picture
         double dots, wide, high, foot, edge;    // pixels to a unit; a cell's size, from its top to where the letters stand, and the room around
         int[] table;
 
@@ -108,7 +113,9 @@ namespace Ui
             frames.Tick += (s, e) => Frame();
             settle.Tick += (s, e) => { settle.Stop(); Tell(); };
             IsVisibleChanged += (s, e) => { stale = true; Wake(); };
-            Unloaded += (s, e) => { frames.Stop(); settle.Stop(); };
+            // Not only at the end: when Windows changes its theme, WPF takes every window's content out and puts it back in.
+            Unloaded += (s, e) => { frames.Stop(); settle.Stop(); Interlocked.Exchange(ref awake, 0); };
+            Loaded += (s, e) => { stale = true; Wake(); settle.Start(); };
         }
 
         // What is shown. Another one begins at its end, with nothing selected.
@@ -144,19 +151,20 @@ namespace Ui
         public void Wake()
         {
             if (Interlocked.Exchange(ref awake, 1) != 0) return;
-            Dispatcher.BeginInvoke(DispatcherPriority.Render, new Action(() => { frames.Start(); Frame(); }));
+            Dispatcher.BeginInvoke(DispatcherPriority.Input, new Action(() => { frames.Start(); Frame(); }));
         }
 
         // Types a line at the prompt, without Enter, and takes the keyboard. Only while the shell waits at its prompt with nothing
-        // typed there: at any other time the line would go to a program, or into the middle of another line, and so nothing is
-        // typed, and this says false. What Commands.Clean removes is not typed: no line end and no other control character.
+        // typed there, as Waits or else the screen says: at any other time the line would go to a program, or into the middle of
+        // another line, and so nothing is typed, and this says false. What Commands.Clean removes is not typed: no line end and
+        // no other control character.
         // After it Enter does not count until it was let go and half a second has passed. The Enter that was held when the line
         // was put, or that comes right after, was not meant for a command that the user has not read yet.
         public bool Put(string line)
         {
             bool some;
             line = Commands.Clean(line, out some);
-            if (screen == null || !screen.Empty || line.Trim().Length == 0) return false;
+            if (screen == null || !(Waits != null ? Waits() : screen.Empty) || line.Trim().Length == 0) return false;
             Send(line);
             Focus();
             shut = true;
@@ -169,7 +177,8 @@ namespace Ui
         // once the user said yes to it.
         public void Paste(string text)
         {
-            text = Plain(text);
+            bool some;
+            text = Plain(text, out some);
             if (text.Length > MostPaste) Refused();
             else if (text.Length > 0) Send(screen != null && screen.Bracketed ? "\e[200~" + text + "\e[201~" : text);
         }
@@ -208,12 +217,14 @@ namespace Ui
             Key key = e.Key == Key.System ? e.SystemKey : e.Key;
             ModifierKeys held = Keyboard.Modifiers;
             bool shift = (held & ModifierKeys.Shift) != 0, alt = (held & ModifierKeys.Alt) != 0, ctrl = (held & ModifierKeys.Control) != 0;
-            // F6 and Alt+F4 are the window's. Ctrl and Alt together are the key AltGr: its character comes as text.
-            if (key == Key.F6 || ctrl && alt || alt && key == Key.F4) return;
+            // F6, Ctrl+Shift+Enter and Alt+F4 are the window's. Ctrl and Alt together are the key AltGr: its character comes as text.
+            if (key == Key.F6 || ctrl && shift && key == Key.Enter || ctrl && alt || alt && key == Key.F4) return;
             e.Handled = true;
             if (shift && !ctrl && !alt && (key == Key.PageUp || key == Key.PageDown)) Roll(key == Key.PageUp ? rows - 1 : 1 - rows);
             else if (ctrl && key == Key.V || shift && !ctrl && !alt && key == Key.Insert) Pasted();
             else if (ctrl && key == Key.C && chosen) Copy();
+            // The tray's own way to take what is selected in the program in front, too. The shell is never given it.
+            else if (ctrl && !shift && !alt && key == Key.Insert) { if (chosen) Copy(); }
             else
             {
                 string s = Keys(key, held, screen != null && screen.AppKeys);
@@ -256,21 +267,22 @@ namespace Ui
         void Send(string s)
         {
             if (s.Length == 0) return;
-            Choose(0, 0, 0, 0);
+            Unchoose();
             if (back != 0) { back = 0; stale = true; Frame(); }
             Typed(s);
         }
 
         // ---- clipboard ----
 
-        // A text as it may be pasted: each line ends with one CR, and no other control character is left but the tab. So nothing
-        // in it is a key that the user did not see, and nothing in it ends the brackets around a paste.
-        static string Plain(string text)
+        // A text as it may be pasted: each line ends with one CR, and is cleaned like a line that is put. So nothing in it is a key
+        // that the user did not see, and what runs is what the box shows. A tab is a space: for the shell it would be the key that
+        // completes a name, and the line that runs another one. removed: something that cannot be seen was in it.
+        static string Plain(string text, out bool removed)
         {
-            var b = new StringBuilder();
-            foreach (char c in (text ?? "").Replace("\r\n", "\r").Replace('\n', '\r'))
-                if (c == '\t' || c == '\r' || !char.IsControl(c)) b.Append(c);
-            return b.ToString();
+            string[] all = (text ?? "").Replace("\r\n", "\r").Replace('\n', '\r').Split('\r');
+            removed = false;
+            for (int i = 0; i < all.Length; i++) { bool some; all[i] = Commands.Clean(all[i], out some); removed |= some; }
+            return string.Join("\r", all);
         }
 
         // The clipboard's text goes to the shell as if it were typed, when it is one line: without the line's end, so it is not
@@ -278,19 +290,24 @@ namespace Ui
         void Pasted()
         {
             string text;
-            try { text = Plain(Board()); }
+            bool some;
+            try { text = Board() ?? ""; }
             catch (ExternalException) { return; }       // another program holds the clipboard
+            if (text.Replace("\r\n", "\n").Length > MostPaste) { Refused(); return; }
+            text = Plain(text, out some);
+            // Blanks alone behind the last line's end are no line. They are the indent of the next one, which was selected with it.
+            if (text.TrimEnd(' ').EndsWith('\r')) text = text.TrimEnd(' ');
             string one = text.TrimEnd('\r');
             int n = one.Split('\r').Length;
-            if (text.Length > MostPaste) Refused();
-            else if (n > 1) Several(text, n);
-            else Paste(one);
+            if (n > 1) { Several(text, n, some); return; }
+            Paste(one);
+            if (some) Cleaned();
         }
 
         void Copy()
         {
             string text = Selection;
-            Choose(0, 0, 0, 0);
+            Unchoose();
             try { if (text.Length > 0) Keep(text); }
             catch (ExternalException) { }       // another program holds the clipboard
         }
@@ -315,6 +332,13 @@ namespace Ui
             stale = true;
             Frame();
             Chosen();
+        }
+
+        // Nothing is selected any more, also when the mouse still drags: its next move would begin at the first line that is kept.
+        void Unchoose()
+        {
+            ReleaseMouseCapture();
+            Choose(0, 0, 0, 0);
         }
 
         bool Selected(long line, int place)
@@ -352,12 +376,15 @@ namespace Ui
             if (e.ChangedButton == MouseButton.Left) ReleaseMouseCapture();
         }
 
-        // Three lines for each notch of the wheel.
+        // Three lines for each notch of the wheel. A touchpad sends small parts of one.
         protected override void OnMouseWheel(MouseWheelEventArgs e)
         {
-            Roll(e.Delta / 40);
+            turned += e.Delta;
+            Roll(turned / 40);
+            turned %= 40;
             e.Handled = true;
         }
+        int turned;
 
         // Shows what is so many lines further up, or down for a number below 0. The other screen has no lines above it.
         void Roll(int by)
@@ -379,6 +406,7 @@ namespace Ui
             high = Math.Ceiling(face[0].Height * Em * dots) / dots;
             foot = Math.Round((face[0].Baseline * Em + (high - face[0].Height * Em) / 2) * dots) / dots;
             edge = Math.Round(Edge * dots) / dots;
+            others.Clear();
         }
 
         protected override Size ArrangeOverride(Size size)
@@ -435,8 +463,20 @@ namespace Ui
             if (IsVisible && screen != null && screen.Dirty) Wake();
         }
 
-        // Copies the rows that changed, under the screen's lock, and draws them after it.
+        // The picture of what came. One that takes long is followed by a pause as long as that, for the keys, the mouse and the rest
+        // of the tray, which have the same thread.
         void Frame()
+        {
+            long from = Stopwatch.GetTimestamp();
+            Picture();
+            double took = Stopwatch.GetElapsedTime(from).TotalMilliseconds;
+            TimeSpan next = TimeSpan.FromMilliseconds(Math.Max(Pace, Math.Min(1000, 2 * took)));
+            if (frames.Interval != next) frames.Interval = next;
+        }
+        const int Pace = 33;        // ms from one to the next
+
+        // Copies the rows that changed, under the screen's lock, and draws them after it.
+        void Picture()
         {
             TermScreen s = screen;
             if (s == null || !IsVisible) { Rest(); return; }
@@ -521,8 +561,13 @@ namespace Ui
                     if ((k.Look & TermScreen.Wide) != 0 || !Glyph(bold, k.Rune, out glyph))
                     {
                         // What the font does not have, and what takes two cells, is written alone, in a font that Windows finds for it.
-                        var t = new FormattedText(char.ConvertFromUtf32(k.Rune), CultureInfo.InvariantCulture, FlowDirection.LeftToRight, other, Em, Brush(fore[i]), dots);
-                        g.DrawText(t, new Point(i * wide, foot - t.Baseline));
+                        GlyphRun its = Other(k.Rune);
+                        if (its != null) g.DrawGlyphRun(Brush(fore[i]), new GlyphRun(its.GlyphTypeface, its.BidiLevel, false, its.FontRenderingEmSize, (float)dots, its.GlyphIndices, new Point(i * wide + its.BaselineOrigin.X, foot), its.AdvanceWidths, its.GlyphOffsets, null, null, null, null, null));
+                        else
+                        {
+                            FormattedText t = Alone(k.Rune, Brush(fore[i]));
+                            g.DrawText(t, new Point(i * wide, foot - t.Baseline));
+                        }
                         i++;
                         continue;
                     }
@@ -584,6 +629,23 @@ namespace Ui
             b = new SolidColorBrush(Color.FromRgb((byte)(rgb >> 16), (byte)(rgb >> 8), (byte)rgb));
             b.Freeze();
             return brushes[rgb] = b;
+        }
+
+        FormattedText Alone(int rune, Brush ink) { return new FormattedText(char.ConvertFromUtf32(rune), CultureInfo.InvariantCulture, FlowDirection.LeftToRight, other, Em, ink, dots); }
+
+        // The picture that Windows finds for a character in another font. To look for it can take a fifth of a millisecond, and a
+        // screen full of Chinese has thousands of them: so it is done once for each. Null when it is not one picture alone.
+        GlyphRun Other(int rune)
+        {
+            GlyphRun its;
+            if (others.TryGetValue(rune, out its)) return its;
+            if (others.Count > 30000) others.Clear();
+            var all = new DrawingGroup();
+            using (DrawingContext g = all.Open()) g.DrawText(Alone(rune, Brushes.Black), new Point(0, 0));
+            Drawing one = all;
+            while (one is DrawingGroup x && x.Children.Count == 1 && x.Transform == null && x.ClipGeometry == null) one = x.Children[0];
+            its = one is GlyphRunDrawing found ? found.GlyphRun : null;
+            return others[rune] = its;
         }
 
         // The font's picture for a character. False when it has none.

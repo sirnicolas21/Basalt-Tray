@@ -22,10 +22,11 @@ static class Faults
     }
 
     // One in the drawing comes again with every frame, so each is written once, and the user hears of the first.
-    static void Note(Exception fault)
+    // Also for a mistake that was caught elsewhere, such as on a thread of its own: it is told here on the thread with the windows.
+    public static void Note(Exception fault)
     {
         string what = fault.ToString();
-        if (seen.Count >= 100 || !seen.Add(what)) return;
+        if (file == null || seen.Count >= 100 || !seen.Add(what)) return;
         try
         {
             var old = new FileInfo(file);

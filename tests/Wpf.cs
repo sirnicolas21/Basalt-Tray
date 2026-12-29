@@ -4,6 +4,9 @@ using System.Windows; using System.Windows.Controls; using System.Windows.Contro
 // For the tests of WPF windows.
 static class Wpf
 {
+    // The monitors are asleep, as run.py has found: only the processor draws then.
+    [System.Runtime.CompilerServices.ModuleInitializer] internal static void Asleep() { if (Environment.GetEnvironmentVariable("BASALT_TEST_ASLEEP") == "1") RenderOptions.ProcessRenderMode = System.Windows.Interop.RenderMode.SoftwareOnly; }
+
     // The names that Windows Forms has for the same.
     extension(UIElement c) { public bool Visible => c.IsVisible; public bool Enabled => c.IsEnabled; }
     extension(CheckBox c) { public bool On { get => c.IsChecked == true; set => c.IsChecked = value; } }

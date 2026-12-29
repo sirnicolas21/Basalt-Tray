@@ -32,6 +32,8 @@ static class Native
     [DllImport("kernel32.dll")] public static extern bool TerminateJobObject(IntPtr job, uint code);
     [DllImport("kernel32.dll")] public static extern bool CloseHandle(IntPtr handle);
     [DllImport("user32.dll")] public static extern bool DestroyIcon(IntPtr icon);
+    [DllImport("user32.dll")] static extern int GetKeyboardLayoutList(int most, IntPtr[] layouts);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern short VkKeyScanExW(char c, IntPtr layout);
     [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr window);
     [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr window, IntPtr after, int x, int y, int w, int h, uint flags);
     [DllImport("user32.dll")] static extern IntPtr MonitorFromRect(ref Rect area, uint flags);
@@ -51,6 +53,15 @@ static class Native
     static readonly object console = new object();
     static readonly ManualResetEvent caught = new ManualResetEvent(false);
     static readonly CtrlHandler shield = what => { caught.Set(); return true; };      // kept here, so that it lives as long as Windows may call it
+
+    // Whether one of the user's keyboard layouts has no Latin letters, as the Greek one.
+    public static bool ForeignKeys()
+    {
+        var all = new IntPtr[64];
+        int n = GetKeyboardLayoutList(all.Length, all);
+        for (int i = 0; i < n; i++) if (VkKeyScanExW('c', all[i]) == -1) return true;
+        return false;
+    }
 
     // A program that is started takes over whether its parent ignores Ctrl+C. Said before a start: it is not ignored.
     public static void HeedCtrlC() { SetConsoleCtrlHandler(null, false); }
@@ -153,8 +164,8 @@ static class Native
     public static void Put(IntPtr window, Rectangle a) { SetWindowPos(window, IntPtr.Zero, a.X, a.Y, a.Width, a.Height, 0x14); }
     public static void Show(IntPtr window, bool on) { ShowWindow(window, on ? 8 : 0); }     // 8: without taking the keyboard
 
-    // Takes the minimize and maximize buttons off a window that can be resized.
-    public static void OnlyClose(IntPtr window) { SetWindowLongW(window, -16, GetWindowLongW(window, -16) & ~0x30000); }
+    // Takes the maximize button off a window that can be resized, and the minimize button too, or puts that one back.
+    public static void OnlyClose(IntPtr window, bool minimize = false) { SetWindowLongW(window, -16, GetWindowLongW(window, -16) & ~0x30000 | (minimize ? 0x20000 : 0)); }
 
     // Whether the mouse goes through to what is under this window.
     public static void LetThrough(IntPtr window, bool on)
@@ -259,13 +270,14 @@ static class Native
 
     // A job that ends all that is in it when this program ends. A program that is started with the job is in it from its first moment.
     // error: 0, or Windows' error number when that is not so. The job may be there all the same, and has to be closed.
-    public static IntPtr KillOnCloseJob(out int error)
+    // alone: only the program itself is in it, and what it starts is not.
+    public static IntPtr KillOnCloseJob(out int error, bool alone = false)
     {
         error = 0;
         IntPtr job = CreateJobObjectW(IntPtr.Zero, null);
         if (job == IntPtr.Zero) { error = Marshal.GetLastWin32Error(); return job; }
         var info = new ExtendedLimits();
-        info.Basic.LimitFlags = 0x2000;     // JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+        info.Basic.LimitFlags = alone ? 0x3000u : 0x2000;       // JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE, and JOB_OBJECT_LIMIT_SILENT_BREAKAWAY_OK
         if (!SetInformationJobObject(job, 9, ref info, Marshal.SizeOf(typeof(ExtendedLimits)))) error = Marshal.GetLastWin32Error();
         return job;
     }

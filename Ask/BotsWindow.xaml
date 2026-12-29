@@ -81,16 +81,17 @@
                     ToolTip="{l:T 'Banks of your other programs, to read from only. Large ones can take several seconds on a small server.'}" Background="{DynamicResource ControlFillColorDefaultBrush}">
                 <ScrollViewer VerticalScrollBarVisibility="Auto"><StackPanel x:Name="also" Margin="8,2" /></ScrollViewer>
             </Border>
-            <StackPanel Grid.Row="6" Grid.Column="1" Margin="0,8,0,0">
-                <CheckBox x:Name="atOnce" Content="{l:T 'Does its one job at once on the selected text'}" ToolTipService.ShowOnDisabled="True" />
+            <!-- The Terminal bot has no job that it does at once. Its shell stands in the place of that tick, so that the window is as high for every bot. -->
+            <CheckBox x:Name="atOnce" Grid.Row="6" Grid.Column="1" Margin="0,8,0,0" Content="{l:T 'Does its one job at once on the selected text'}" />
+            <TextBlock x:Name="shellLabel" Grid.Row="6" Text="{l:T 'Shell'}" Style="{StaticResource Caption}" Margin="0,16,12,0" />
+            <ComboBox x:Name="shell" Grid.Row="6" Grid.Column="1" Margin="0,8,0,0" HorizontalAlignment="Stretch"
+                      ToolTip="{l:T 'The shell that the terminal beside this bot starts.'}" />
+            <StackPanel Grid.Row="7" Grid.Column="1">
                 <CheckBox x:Name="remember" Content="{l:T 'Remember its conversations'}"
                           ToolTip="{l:T 'The same as the tick at Hindsight Memory in the window of Quick ask.'}" />
                 <CheckBox x:Name="web" Content="{l:T 'May search the web'}"
                           ToolTip="{l:T 'The model searches when a question needs it. The jobs on a text never do. This needs a SearXNG server.'}" />
             </StackPanel>
-            <TextBlock x:Name="shellLabel" Grid.Row="7" Text="{l:T 'Shell'}" Style="{StaticResource Caption}" Margin="0,16,12,0" />
-            <ComboBox x:Name="shell" Grid.Row="7" Grid.Column="1" Margin="0,8,0,0" HorizontalAlignment="Stretch"
-                      ToolTip="{l:T 'The shell that the terminal beside this bot starts.'}" />
         </Grid>
 
         <DockPanel Grid.Row="2" Grid.ColumnSpan="2" Margin="0,18,0,0">

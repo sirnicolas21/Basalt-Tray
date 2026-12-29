@@ -5,58 +5,99 @@
          xmlns:l="clr-namespace:Words"
          x:ClassModifier="internal"
          Title="{l:T 'Quick ask'}" Width="680" MinWidth="680" SizeToContent="Height" ShowInTaskbar="False" Topmost="True">
-    <StackPanel Margin="16,10,16,16">
-        <DockPanel>
-            <Button x:Name="setup" DockPanel.Dock="Right" Content="{l:T 'Bots…'}" MinWidth="90" Margin="8,0,0,0"
-                    ToolTip="{l:T 'Add and change the bots: what each is told, its shortcut and its memory.'}" />
-            <Button x:Name="pick" DockPanel.Dock="Right" Content="{l:T 'Picture…'}" MinWidth="90"
-                    ToolTip="{l:T 'Adds pictures to your question. You can also paste one with Ctrl+V, or drop it on this window.'}" />
-            <ComboBox x:Name="who" Width="230" HorizontalAlignment="Left" />
-        </DockPanel>
-        <TextBlock x:Name="quote" Style="{DynamicResource Dim}" MaxHeight="36" TextTrimming="CharacterEllipsis" Margin="2,10,2,0" />
-        <ItemsControl x:Name="strip" Margin="0,10,0,0" Visibility="Collapsed" Focusable="False">
-            <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
-            <ItemsControl.ItemTemplate>
-                <DataTemplate>
-                    <Grid Margin="0,0,8,4" ToolTip="{Binding Name}">
-                        <Border BorderThickness="1" BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}">
-                            <Image Source="{Binding Small}" Height="72" MinWidth="32" MaxWidth="300" />
-                        </Border>
-                        <Button Click="Without" Content="✕" Width="22" Height="22" MinWidth="0" MinHeight="0" Padding="0" FontSize="10" Margin="3"
-                                HorizontalAlignment="Right" VerticalAlignment="Top" Background="{DynamicResource SolidBackgroundFillColorBaseBrush}"
-                                ToolTip="{l:T 'Takes this picture out.'}" AutomationProperties.Name="{l:T 'Takes this picture out.'}" />
-                    </Grid>
-                </DataTemplate>
-            </ItemsControl.ItemTemplate>
-        </ItemsControl>
-        <DockPanel Margin="0,10,0,0">
-            <Button x:Name="go" DockPanel.Dock="Right" Style="{DynamicResource AccentButtonStyle}" MinWidth="90" Margin="8,0,0,0" VerticalAlignment="Stretch"
-                    ToolTip="{l:T 'Enter does the same. Shift+Enter starts a new line.'}" />
-            <TextBox x:Name="input" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="54" MaxHeight="160" VerticalScrollBarVisibility="Auto" VerticalContentAlignment="Top" />
-        </DockPanel>
-        <UniformGrid x:Name="jobRow" Rows="1" Margin="-4,8,-4,0" />
-        <RichTextBox x:Name="answer" Visibility="Collapsed" Margin="0,10,0,0" Padding="10,8" IsReadOnly="True" IsDocumentEnabled="True"
-                     IsInactiveSelectionHighlightEnabled="True" VerticalScrollBarVisibility="Auto" />
-        <DockPanel Margin="2,10,2,0" MinHeight="20">
-            <Button x:Name="facts" DockPanel.Dock="Right" Style="{DynamicResource LinkButton}" Margin="14,0,0,0" Visibility="Collapsed"
-                    ToolTip="{l:T 'Shows which memories this answer was given, and all others of this bot. You can delete them there.'}" />
-            <Button x:Name="sites" DockPanel.Dock="Right" Style="{DynamicResource LinkButton}" Margin="14,0,0,0" Visibility="Collapsed"
-                    ToolTip="{l:T 'Shows the pages that the search found, to open in your browser.'}">
-                <Button.ContextMenu><ContextMenu x:Name="pages" /></Button.ContextMenu>
-            </Button>
-            <TextBlock x:Name="status" Style="{DynamicResource Dim}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" />
-        </DockPanel>
-        <DockPanel Margin="0,10,0,0">
-            <Button x:Name="replace" DockPanel.Dock="Right" Content="{l:T 'Replace'}" MinWidth="104" Margin="8,0,0,0"
-                    ToolTip="{l:T 'Puts the newest answer where the text was selected.'}" />
-            <Button x:Name="copy" DockPanel.Dock="Right" Content="{l:T 'Copy'}" MinWidth="104"
-                    ToolTip="{l:T 'Copies the newest answer.'}" />
-            <StackPanel Orientation="Horizontal">
-                <CheckBox x:Name="remember" Content="{l:T 'Hindsight Memory'}" Margin="0,0,20,0" ToolTipService.ShowOnDisabled="True"
-                          ToolTip="{l:T 'When this window closes, the conversation goes to the bot\'s memory on your Hindsight server. The tick stays as you leave it, for each bot.'}" />
-                <CheckBox x:Name="web" Content="{l:T 'Search the web'}"
-                          ToolTip="{l:T 'The model may search the web through your SearXNG server when the question needs it.'}" />
-            </StackPanel>
-        </DockPanel>
-    </StackPanel>
+    <Grid Margin="16,10,16,16">
+        <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+        <StackPanel>
+            <DockPanel>
+                <Button x:Name="setup" DockPanel.Dock="Right" Content="{l:T 'Bots…'}" MinWidth="90" Margin="8,0,0,0"
+                        ToolTip="{l:T 'Add and change the bots: what each is told, its shortcut and its memory.'}" />
+                <Button x:Name="pick" DockPanel.Dock="Right" Content="{l:T 'Picture…'}" MinWidth="90"
+                        ToolTip="{l:T 'Adds pictures to your question. You can also paste one with Ctrl+V, or drop it on this window.'}" />
+                <ComboBox x:Name="who" Width="230" HorizontalAlignment="Left" />
+            </DockPanel>
+            <TextBlock x:Name="quote" Style="{DynamicResource Dim}" MaxHeight="36" TextTrimming="CharacterEllipsis" Margin="2,10,2,0" />
+            <ItemsControl x:Name="strip" Margin="0,10,0,0" Visibility="Collapsed" Focusable="False">
+                <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                        <Grid Margin="0,0,8,4" ToolTip="{Binding Name}">
+                            <Border BorderThickness="1" BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}">
+                                <Image Source="{Binding Small}" Height="72" MinWidth="32" MaxWidth="300" />
+                            </Border>
+                            <Button Click="Without" Content="✕" Width="22" Height="22" MinWidth="0" MinHeight="0" Padding="0" FontSize="10" Margin="3"
+                                    HorizontalAlignment="Right" VerticalAlignment="Top" Background="{DynamicResource SolidBackgroundFillColorBaseBrush}"
+                                    ToolTip="{l:T 'Takes this picture out.'}" AutomationProperties.Name="{l:T 'Takes this picture out.'}" />
+                        </Grid>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+            <!-- Beside the terminal this part keeps its height: what a longer question takes, the answer gives. Else each further line
+                 of the question would be a new size for the terminal. -->
+            <DockPanel x:Name="talk">
+                <DockPanel x:Name="askRow" DockPanel.Dock="Top" Margin="0,10,0,0">
+                    <Button x:Name="go" DockPanel.Dock="Right" Style="{DynamicResource AccentButtonStyle}" MinWidth="90" Margin="8,0,0,0" VerticalAlignment="Stretch"
+                            ToolTip="{l:T 'Enter does the same. Shift+Enter starts a new line.'}" />
+                    <TextBox x:Name="input" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="54" MaxHeight="160" VerticalScrollBarVisibility="Auto" VerticalContentAlignment="Top" />
+                </DockPanel>
+                <UniformGrid x:Name="jobRow" DockPanel.Dock="Top" Rows="1" Margin="-4,8,-4,0" />
+                <RichTextBox x:Name="answer" Visibility="Collapsed" Margin="0,10,0,0" Padding="10,8" IsReadOnly="True" IsDocumentEnabled="True"
+                             IsInactiveSelectionHighlightEnabled="True" VerticalScrollBarVisibility="Auto" />
+            </DockPanel>
+            <DockPanel Margin="2,10,2,0" MinHeight="20">
+                <Button x:Name="facts" DockPanel.Dock="Right" Style="{DynamicResource LinkButton}" Margin="14,0,0,0" Visibility="Collapsed"
+                        ToolTip="{l:T 'Shows which memories this answer was given, and all others of this bot. You can delete them there.'}" />
+                <Button x:Name="sites" DockPanel.Dock="Right" Style="{DynamicResource LinkButton}" Margin="14,0,0,0" Visibility="Collapsed"
+                        ToolTip="{l:T 'Shows the pages that the search found, to open in your browser.'}">
+                    <Button.ContextMenu><ContextMenu x:Name="pages" /></Button.ContextMenu>
+                </Button>
+                <TextBlock x:Name="status" Style="{DynamicResource Dim}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" />
+            </DockPanel>
+            <DockPanel Margin="0,10,0,0">
+                <Button x:Name="replace" DockPanel.Dock="Right" Content="{l:T 'Replace'}" MinWidth="104" Margin="8,0,0,0"
+                        ToolTip="{l:T 'Puts the newest answer where the text was selected.'}" />
+                <Button x:Name="copy" DockPanel.Dock="Right" Content="{l:T 'Copy'}" MinWidth="104"
+                        ToolTip="{l:T 'Copies the newest answer.'}" />
+                <StackPanel Orientation="Horizontal">
+                    <CheckBox x:Name="remember" Content="{l:T 'Hindsight Memory'}" Margin="0,0,20,0" ToolTipService.ShowOnDisabled="True"
+                              ToolTip="{l:T 'When this window closes, the conversation goes to the bot\'s memory on your Hindsight server. The tick stays as you leave it, for each bot.'}" />
+                    <CheckBox x:Name="web" Content="{l:T 'Search the web'}"
+                              ToolTip="{l:T 'The model may search the web through your SearXNG server when the question needs it.'}" />
+                </StackPanel>
+            </DockPanel>
+        </StackPanel>
+        <!-- The terminal of the Terminal bot. It is as high as what stands left of it, and never makes the window higher. -->
+        <ui:Flat Grid.Column="1">
+            <DockPanel x:Name="side" Margin="12,0,0,0" Visibility="Collapsed">
+                <DockPanel DockPanel.Dock="Top" Margin="2,6,2,8">
+                    <Button x:Name="again" DockPanel.Dock="Right" Style="{DynamicResource LinkButton}" Content="{l:T 'New shell'}" Margin="14,0,0,0"
+                            ToolTip="{l:T 'Ends this shell and what runs in it, and starts a new one in the same folder.'}" />
+                    <TextBlock x:Name="where" Style="{DynamicResource Dim}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" ToolTip="{l:T 'The bot is told this folder.'}" />
+                </DockPanel>
+                <DockPanel DockPanel.Dock="Bottom" Margin="0,10,0,0">
+                    <Button x:Name="tell" DockPanel.Dock="Left" MinWidth="104" Margin="0,0,12,0"
+                            ToolTip="{l:T 'Asks your question with what the line beside this button names. Only then does the bot see anything that the terminal shows. Ctrl+Shift+Enter does the same.'}" />
+                    <TextBlock x:Name="state" Style="{DynamicResource Dim}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                </DockPanel>
+                <TextBlock x:Name="far" DockPanel.Dock="Bottom" Style="{DynamicResource Dim}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" Margin="2,8,2,0" Visibility="Collapsed" />
+                <Grid>
+                    <Border BorderThickness="1" BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}">
+                        <ui:TermView x:Name="term" />
+                    </Border>
+                    <!-- What the terminal has to say lies over its first rows, or over the last ones: see Note. With room of its own it
+                         would give the terminal a new size each time it comes and goes, and with a new size the screen no longer
+                         knows where the prompt is. -->
+                    <Border x:Name="noteRow" VerticalAlignment="Top" Margin="1" Padding="10,7,10,8" Visibility="Collapsed" Background="{DynamicResource SolidBackgroundFillColorBaseBrush}"
+                            BorderThickness="0,0,0,1" BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}">
+                        <DockPanel>
+                            <Button x:Name="drop" DockPanel.Dock="Right" Style="{DynamicResource LinkButton}" Content="{l:T 'Cancel'}" Margin="14,0,0,0"
+                                    ToolTip="{l:T 'Nothing is pasted into the terminal.'}" />
+                            <Button x:Name="paste" DockPanel.Dock="Right" Style="{DynamicResource LinkButton}" Content="{l:T 'Paste'}" Margin="14,0,0,0"
+                                    ToolTip="{l:T 'Types these lines into the terminal.'}" />
+                            <TextBlock x:Name="note" TextWrapping="Wrap" Foreground="{DynamicResource SystemFillColorCautionBrush}" />
+                        </DockPanel>
+                    </Border>
+                </Grid>
+            </DockPanel>
+        </ui:Flat>
+    </Grid>
 </ui:Pane>

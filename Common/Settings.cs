@@ -21,7 +21,7 @@ class Settings
     public string SkippedTray;                      // the release of BasaltTray that did not start here. Empty: none
     public int Place, Opacity, DragX, DragY;        // the drag position is in 1/10000 of the free space
     public int AskWidth = 680, AskHeight = 300;     // of Quick ask's window, and of the answer in it
-    public int TermWidth = 660;                     // of the terminal beside it, which the Terminal bot has
+    public int TermWidth = 660, TermHeight = 300;   // of the terminal beside it, which the Terminal bot has, and of the answer with it
     public string TermShell;                        // the shell in that terminal: one of these names, never a path
     public static readonly string[] Shells = { "powershell", "cmd" };
     public string Monitor;                          // empty: the main one
@@ -129,7 +129,7 @@ class Settings
             new Bot { Kind = Terminal, Name = "Terminal", Bank = BankFor("Terminal"), Remember = true, Web = true,
                 Instructions = "You only help with commands for the terminal beside you. Give the command that does what the user asks, and say in a sentence or two what it does. "
                     + "Prefer one command to a script, and a command that only shows something over one that changes something. "
-                    + "Before a command that deletes, overwrites, stops or installs something, say so plainly, and show how to look first when there is a way, such as -WhatIf. "
+                    + "Before a command that deletes, overwrites, stops or installs something, say so plainly, and show how to look first when there is a way, such as -WhatIf in PowerShell, or dir with the same pattern in Command Prompt. "
                     + "Do not ask the user to run something as administrator or to turn off a protection unless nothing else works, and then say why. "
                     + "When you are given what the terminal showed, say what it means and give the corrected or next command. "
                     + "If a question is not about the terminal, say in one sentence that this bot is only for that." } };
@@ -197,7 +197,7 @@ class Settings
     {
         UpdateOnStart = s.UpdateOnStart; TrayUpdates = s.TrayUpdates; Show = s.Show; TwoLines = s.TwoLines; Locked = s.Locked;
         Place = s.Place; Opacity = s.Opacity; DragX = s.DragX; DragY = s.DragY; Monitor = s.Monitor;
-        AskWidth = s.AskWidth; AskHeight = s.AskHeight; TermWidth = s.TermWidth; TermShell = s.TermShell;
+        AskWidth = s.AskWidth; AskHeight = s.AskHeight; TermWidth = s.TermWidth; TermHeight = s.TermHeight; TermShell = s.TermShell;
         if (Servers.Count == 0 && s.Servers.Count > 0) Servers = s.Servers;
         if (Memory == null) { Memory = s.Memory; Bots = s.Bots; }
         if (Search.Length == 0) Search = s.Search;
@@ -257,6 +257,7 @@ class Settings
         var beside = quick.TryGetValue("terminal", out o) ? o as Dictionary<string, object> : null;
         beside = beside ?? new Dictionary<string, object>();
         TermWidth = Between(Get(beside, "width", 660), 420, 3000);
+        TermHeight = Between(Get(beside, "answerHeight", 300), 260, 5000);
         TermShell = Get(beside, "shell", Shells[0]);
         if (Array.IndexOf(Shells, TermShell) < 0) TermShell = Shells[0];
         var mind = quick.TryGetValue("memory", out o) ? o as Dictionary<string, object> : null;
@@ -405,6 +406,7 @@ class Settings
             "    \"answerHeight\": " + AskHeight + ",",
             "    \"terminal\": {",
             "      \"width\": " + TermWidth + ",",
+            "      \"answerHeight\": " + TermHeight + ",",
             "      \"shell\": " + Quote(TermShell),
             "    },",
             "    \"memory\": {",

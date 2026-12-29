@@ -23,6 +23,7 @@ BasaltTray is one file, `BasaltTray.exe`. The folder it is in is its *Basalt fol
 - **Models window:** every file of every model that Basalt can run, in one list, with its size on Hugging Face and whether it is in the folder. Download, stop and continue, with speed and time left. Switch Basalt to another file, delete one, or list the files of any other Hugging Face repository.
 - **Servers window:** follow the Basalt of another PC in place of this one's. Every server on the list is shown live with its state, model and speed, the selected one also with its GPU memory, temperature and expert map. The tray menu and the overlay work on the one that is followed.
 - **Quick ask:** a shortcut opens a small window over any program and asks Basalt about the selected text, a picture, or anything else, and extracts the text from a picture. It can have several bots, such as one that only translates, each with its own instructions, shortcut and [Hindsight](https://github.com/vectorize-io/hindsight) memory bank. With a [SearXNG](https://github.com/searxng/searxng) server the model can search the web for its answer.
+- **Terminal bot:** one of Quick ask's bots has a real terminal beside it, with Windows PowerShell or Command Prompt. It writes the commands, a click puts one at the prompt, and you run it with Enter. Of what the terminal shows, it sees only what you give it. See [Terminal bot](#terminal-bot).
 - **Tray menu:** start, stop, restart, free the GPU, pause, open the web page, show the log, copy the API key, start with Windows.
 - **Overlay:** a small panel, or a bar docked to the top or bottom of a monitor like the taskbar. It shows the state, tokens per second, requests, memory and, on the two-line bar, the expert map.
 - **About:** who made it, the versions, and links to the projects.
@@ -135,7 +136,7 @@ Select a text in any program and press **Ctrl+Alt+Q**. A small window opens with
 - whether it **remembers** its conversations. That is the same as the tick at **Hindsight Memory** in the window, which stays as you leave it, for each bot;
 - whether it **may search the web**. **Search the web** in the window decides it for one conversation.
 
-*Terminal* has memory and web search like the others, but no job that it does at once: that tick is greyed for it. It also has a **Shell**, Windows PowerShell or Command Prompt.
+*Terminal* has memory and web search like the others, but no job that it does at once. In the place of that tick it has a **Shell**: Windows PowerShell or Command Prompt.
 
 Memory needs a [Hindsight](https://github.com/vectorize-io/hindsight) server: give its address and, if it has one, its key under **Servers…**, on the page **Memory**, and press **Connect**. Without a port it is 8888. Quick ask works without it too, and then remembers nothing.
 
@@ -144,7 +145,7 @@ Memory needs a [Hindsight](https://github.com/vectorize-io/hindsight) server: gi
 - When the window closes, or you pick another bot in it, the conversation goes to the bot's bank if **Hindsight Memory** is ticked. That includes what the buttons did, such as a translation. Of a picture only the text of the conversation is kept. Hindsight takes the facts out of it with its own language model.
 - A bank that is not there yet is made with the first conversation. Each bot starts with a bank of its own, named after it like `BasaltTray::Translator`, so none knows what another was told. Giving a bot another bank name points it to another bank: what the old one holds stays there.
 - Of the banks that a bot also reads, only the *observations* are searched, which are what Hindsight sums up from single facts. Searching a large bank whole can take many seconds on a server without a GPU.
-- Conversations and selected texts go to the Hindsight server only when they are remembered. The question, with the start of the selected text, goes there for every search. Over plain `http` that travels unprotected.
+- Conversations and selected texts go to the Hindsight server only when they are remembered. The question, with the start of the selected text, goes there for every search. The *Terminal* bot adds some of the output that you gave, the command and the end of it, or all of it up to 500 characters, only while **Hindsight Memory** is ticked. Over plain `http` that travels unprotected.
 
 Web search needs a [SearXNG](https://github.com/searxng/searxng) server of your own: give its address on the same page and press **Test**, which searches for nothing. Without a port it is 8888. SearXNG gives its results to programs only when its `settings.yml` allows JSON, which it does not at first:
 
@@ -159,6 +160,28 @@ search:
 - It reads the titles and extracts that the search engines show, not the pages themselves.
 - The search words go through your SearXNG to public search engines. The model is told to put nothing private in them, but nothing enforces that. For a private text or question, untick **Search the web**.
 - The buttons for a text, such as **Translate**, never search.
+
+### Terminal bot
+
+![Quick ask with the Terminal bot](pics/terminal-bot.png)
+
+Pick *Terminal* in Quick ask, or give it a shortcut under **Bots…**. Beside the conversation the window then has a terminal with a real shell: Windows PowerShell or Command Prompt, as **Shell** under **Bots…** says. It is your shell, with your rights and your PowerShell profile, and it starts where the last one was, or in your user folder. Type in it as in any terminal. The bot never types there and never runs anything. It writes commands, and what happens to them is up to you:
+
+1. Ask what you want to do. With the question the bot is told which shell it is and which folder the terminal is in. Of what the terminal shows it is told nothing.
+2. The commands of the answer stand on cards, up to 20 of them, when the model sets them apart as blocks, as it is told to. **Put in terminal** types a command at the prompt and does not run it: read it there, change it if you like, and press Enter yourself. Ctrl+Enter beside the question does the same with the first command of the newest answer. **Copy** copies the commands of the card.
+3. To ask about what came of it, press **Ask about the output**, or Ctrl+Shift+Enter. That asks your question together with what the line beside the button names: the last command with all that it showed, also while it still runs, or what you selected in the terminal. While no command is known, as before the first one or after Ctrl+L in PowerShell, it is the last lines since the screen was cleared, up to 60. Without a question it asks what went wrong, or what the output means.
+
+- **What the bot sees of the terminal** is what that button gave, and nothing else. It stands in the conversation above the answer, so nothing that was given is hidden, and goes along with your next questions too: the last four that you gave do. Nothing is taken out of it either: a password that stands in the output goes along. Of a long output the first 1,500 and the last 4,500 characters go. When the tray follows the Basalt of another PC, a line under the terminal names it.
+- **Put in terminal** is there only while the shell waits at an empty prompt. While a program runs, or with something typed at the prompt, a card has **Copy** alone. After a command was put, Enter counts only when it was let go half a second before, so the Enter of Ctrl+Enter cannot run what you have not read yet.
+- A line above a command warns of what is well known to do harm, such as a delete of a whole folder or with a `*`, `format` or `shutdown`. The list is short: many commands that can delete, overwrite or change something have no such line, so read what you run. Characters that cannot be seen are removed from a command, and the card says so. A block of more than 20 lines or 2,000 characters is only to copy, and so is one command over several lines, such as a loop: paste that with Ctrl+V.
+- **Memory and web search** work as for the other bots. What is remembered is the conversation as the window shows it: the questions, the answers and the output that you gave. The shell, its folder and the commands that you put in the terminal are told with it. The words of a web search can come from the output that you gave: the model is told to search for the general words of an error and for no name, path or key in it, but nothing enforces that. When it matters, untick **Search the web**.
+- Ctrl+V pastes into the terminal. Several lines are asked about first, since each runs as it arrives. Only a last one without a line end waits for your Enter. Tabs in it become spaces, and characters that cannot be seen are taken out. Ctrl+C copies what is selected there, and stops a command when nothing is selected. F6 goes from the question to the terminal and back. Esc in the terminal is the shell's key.
+- **The window stays** while you work in others: they may lie over it, it can be minimized, and it has a button in the taskbar. You can ask another bot meanwhile, in a window of its own. The shortcut of *Terminal*, or a pick of it there, brings the window back; the shortcut also takes along what is selected in the program in front, into your question. In front, the shortcut closes it.
+- **Closing ends the shell** and what runs in it: when the window closes, when you pick another bot in it, and with **New shell**. A program with a window of its own that you started there, such as an editor or a browser, stays open. What `start /b` and `Start-Job` started has none, and ends too. While a command still runs, Esc, a shortcut and the pick of another bot only say so the first time, and count when you repeat them within five seconds, not at once: a key that is still held does not count. The window's X closes at once.
+- Drag the left or the right edge for a wider terminal, the lower or the upper one for a higher one. That size is kept apart from the one that the window has with the other bots. The terminal keeps the last 5,000 lines, to scroll back to with the wheel or Shift+Page Up.
+- When BasaltTray itself runs as administrator, the terminal stays off: every command put there would have those rights.
+
+It is a small terminal for commands and what they show, and some things are not promised. `ssh` was not tried. It starts Windows PowerShell 5.1, not PowerShell 7. Lines do not wrap anew when the width changes, programs do not get the mouse, links cannot be clicked, and not every wide character has its exact width. After a program gave its console another size, as `mode con cols=100` does, lines can end in the wrong place until the window gets another size. Command Prompt does not say whether a command failed, so the bot is not told. On a Windows whose console does not pass on the marks that BasaltTray puts around the prompt, the cards have **Copy** alone, and the button gives the last 60 lines. After you gave the shell another prompt, as with `prompt $G`, the cards have **Copy** alone too, and all that follows counts as the output of that command, until **New shell**.
 
 ### Settings
 
@@ -185,6 +208,7 @@ Soon after its start and then once a day the tray asks GitHub for the [releases 
 
 - **Update now** downloads the new `BasaltTray.exe` and checks it against the SHA-256 that GitHub publishes, and that it is the version that its release says. Then the tray closes as with Exit, the new file takes the place of the old one, and the new tray starts. That takes a few seconds. Basalt restarts with it, unless it runs as a Windows service.
 - **On start:** with **Update BasaltTray on start** ticked, this happens without a question when the tray starts, and Basalt starts after it. While the tray runs, it only tells you.
+- **A command in the terminal** of Quick ask would end with the old BasaltTray. The question before the update says so when one is running. When you started one while the new version was being downloaded, the update waits for your click on the notification.
 - **When the new version does not start,** the old file goes back and starts again. The tray says so, and does not try that release again by itself. `logs\update.log` has the reason.
 - **In Program Files** Windows asks for permission, also with the tick. The Basalt service is not interrupted: it uses the new file from its next start. Until the PC restarts, the old file can stay there as `BasaltTray.removed.exe`.
 
@@ -194,7 +218,7 @@ There is no second program for this: Windows lets a program that runs be renamed
 
 ![The models window in Greek](pics/models-greek.png)
 
-English and Greek, light and dark. Both follow Windows unless one is chosen in the settings window, and a change shows without a restart. A Models or Servers window that is open shows it when it is opened again.
+English and Greek, light and dark. Both follow Windows unless one is chosen in the settings window, and a change shows without a restart. A Models, Servers or Quick ask window that is open shows all of it when it is opened again.
 
 ### Basalt as a Windows service
 
@@ -295,7 +319,7 @@ The tray of everyone who has BasaltTray finds a release on GitHub by itself when
 python tests/run.py
 ```
 
-That runs all of them, in about five minutes. `python tests/run.py Core Models` runs only those two, and `--help` lists the rest. Windows, a tray icon and an overlay bar come and go on the screen meanwhile. Stand-ins on this PC take the place of Basalt, GitHub, Hugging Face, Hindsight and SearXNG, so no Basalt and no model is downloaded, and a Basalt that runs on the PC is left alone. Only `Core` also asks the real GitHub and Hugging Face, for their lists. `Install` also uses the PC's own `uv`, when there is one.
+That runs all of them, in about a quarter of an hour. `python tests/run.py Core Models` runs only those two, and `--help` lists the rest. Windows, a tray icon and an overlay bar come and go on the screen meanwhile. Stand-ins on this PC take the place of Basalt, GitHub, Hugging Face, Hindsight and SearXNG, so no Basalt and no model is downloaded, and a Basalt that runs on the PC is left alone. Only `Core` also asks the real GitHub and Hugging Face, for their lists. `Install` also uses the PC's own `uv`, when there is one. `Terminal` starts the PC's own Command Prompt and Windows PowerShell, without your profile and without keeping what is typed among your own commands. They run in a folder of the run, and some start in your user folder or in one of Windows', where they change nothing. For what must never reach a shell it starts `ttyprobe` in a shell's place, a stand-in that writes down every byte that it is given.
 
 `tests/texts.py` checks that every text of the program has its Greek one.
 
@@ -347,6 +371,7 @@ In Program Files, `settings.json`, `basalt-args.txt`, `api-key.txt` and the tray
     "answerHeight": 300,
     "terminal": {
       "width": 660,
+      "answerHeight": 300,
       "shell": "powershell"
     },
     "memory": {
@@ -393,8 +418,8 @@ In Program Files, `settings.json`, `basalt-args.txt`, `api-key.txt` and the tray
 - `network.share`: `true` starts the server for the whole network (`--host 0.0.0.0`) with the key in `api-key.txt`. `false` keeps it to this PC. The settings window makes the key; without `api-key.txt` the server stays on this PC.
 - `servers.list`: the Basalt servers on other PCs, each with a `name`, an `address` as `http://host:port`, and a `key`. The servers window writes the key, protected by Windows for your account. A key typed into the file by hand is taken, and the tray writes it back protected the next time it reads the file. A key that was protected for another Windows account or PC cannot be read here: it is left in the file as it is, and the server has no key until you give one with **Edit…**.
 - `servers.use`: the address of the one that the tray follows, as it is on the list. Empty means this PC's own Basalt. An address that is not on the list is not followed, and the tray says so. Naming another PC here by hand stops the Basalt that the tray started on this PC without the question that the servers window asks.
-- `ask.width`, `ask.answerHeight`: the size that Quick ask's window was dragged to, at 100% scale. The rest of its height follows from what is in it.
-- `ask.terminal`: for the *Terminal* bot. `width` is the width of its terminal, at 100% scale, 420 to 3000. `shell` is `powershell` for Windows PowerShell or `cmd` for Command Prompt. It is one of these two names, never a path: anything else is `powershell`.
+- `ask.width`, `ask.answerHeight`: the size that Quick ask's window was dragged to with any bot but *Terminal*, at 100% scale. The rest of its height follows from what is in it.
+- `ask.terminal`: for the *Terminal* bot. `width` is the width of its terminal, 420 to 3000, and `answerHeight` the height of the answer beside it, 260 to 5000, both at 100% scale. `shell` is `powershell` for Windows PowerShell or `cmd` for Command Prompt. It is one of these two names, never a path: anything else is `powershell`.
 - `ask.memory`: the Hindsight server's `address` as `http://host:port`, and its `key`. An empty address means no memory. The key is kept like a server's.
 - `ask.search`: the SearXNG server's `address`, as `http://host:port`. Empty means no web search.
 - `ask.bots`: the bots of Quick ask. `hotkey` is empty or like `Ctrl+Alt+Q`, `also` lists the banks that are only read, and an empty `bank` means no memory. An empty list gives the first three again. `kind` is `assistant`, `translator` or `terminal` for the three that BasaltTray comes with, which cannot be removed in the window, and empty for your own. `web` lets the bot search the web; without it that is `true`, except for a bot with `atOnce`. The `terminal` bot has its `bank`, `also`, `remember` and `web` like any bot, but no job that it does at once: whatever the file says, its `atOnce` is `false`. A list without it gets it back as the last bot, with a bank of its own, `remember` and `web`, unless the list has 50 bots already. A bot named `Terminal` with an empty `kind` is taken for it as it is, since a BasaltTray from before this bot writes the kind back empty.
@@ -439,17 +464,23 @@ A value that is missing or makes no sense has its default, and a number outside 
 | `Ui/Tone.cs` | A line that tells how something went, in the colour for it. |
 | `Ui/Dot.cs`, `Ui/Spark.cs` | The state light, and the small line of the last speeds. |
 | `Ui/Fewer.cs` | A row that leaves out what has no room. |
+| `Ui/TermView.cs` | The terminal's box: it draws the shell's screen, and makes of the keys what a shell reads. |
+| `Ui/Flat.cs` | A part that is as high as what stands beside it, and never makes it higher. |
 | `Ui/Cells.cs` | Draws the cells of a honeycomb. |
 | `Ui/MapView.cs` | The expert map, for any window. |
 | `Ui/CombBar.cs` | The honeycomb as a progress bar, for any window. |
 | `Ui/CombRain.cs` | The falling honeycomb of the About window. |
 | `Ask/AskWindow.xaml` | The Quick ask window. |
 | `Ask/AskWindow.Talk.cs` | Its conversation with Basalt, the searches and what is remembered. |
+| `Ask/AskWindow.Term.cs` | The terminal beside the Terminal bot: its shell, the cards with the commands of an answer, and what the bot is given of it. |
 | `Ask/Picture.cs` | A picture for a question: from a file, the clipboard or a drop. |
 | `Ask/BotsWindow.xaml` | The window for the bots and their memory banks. |
 | `Ask/MemoriesWindow.xaml` | The window with a bot's memories, to delete from. |
 | `Ask/Memory.cs` | Asking a Hindsight server, handing conversations to it, and deleting facts from it. |
 | `Ask/WebSearch.cs` | Searching the web through a SearXNG server. |
+| `Terminal/TermSession.cs` | A shell without a window of its own: starting it, typing to it, and ending it with what runs in it. |
+| `Terminal/TermScreen.cs` | What the shell shows: the screen, the lines above it, and where the prompt and the last command are. |
+| `Terminal/Commands.cs` | The commands in an answer, the ones to warn about, and what the model is given of the terminal. |
 | `Server/Server.cs` | Starting and stopping `basalt serve`, as a process or as the service, and asking it. |
 | `Server/Crew.cs`, `Server/Probe.cs` | Asking the other servers how they are, and what one answer says. |
 | `Server/Figure.cs` | Reading one of Basalt's figures. |
@@ -470,6 +501,7 @@ A value that is missing or makes no sense has its default, and a number outside 
 | `Drawing/AppIcon.cs`, `Drawing/BasaltTray.ico` | The program's icon. |
 | `Native/Hotkey.cs` | Shortcuts that work in every program, and fetching and replacing the selected text. |
 | `Native/Native.cs` | Windows functions: job objects, links, monitors, the bar's place on the desktop. |
+| `Native/Pty.cs` | Windows' console without a window, the pseudoconsole. |
 | `Common/Settings.cs` | `settings.json`. |
 | `Common/Json.cs` | Reading JSON. |
 | `Locale/Lang.cs` | Looking a text up in the language that is set. |

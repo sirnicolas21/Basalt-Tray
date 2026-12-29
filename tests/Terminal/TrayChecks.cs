@@ -1,0 +1,126 @@
+using System; using System.Collections.Generic; using System.Diagnostics; using System.IO; using System.Linq; using System.Threading.Tasks;
+using System.Runtime.InteropServices; using System.Windows; using System.Windows.Controls;
+// The tray's ways to Quick ask: one window for the bots, and one more with a terminal, which stays while another bot is asked something. These
+// windows take the keyboard, so the stand-in ttyprobe is the shell: what the PC's user types meanwhile is run by nothing.
+static class TrayChecks
+{
+    static Tray tray; static Settings s; static List<AskWindow> asks; static string probe, log, runs = ""; static int copies; static string selected = "";
+    static AskWindow Term { get { return asks.FirstOrDefault(w => w.Bot.Kind == Settings.Terminal); } }
+    static AskWindow Note { get { return asks.FirstOrDefault(w => w.Bot.Kind != Settings.Terminal); } }
+    static X Part<X>(AskWindow w, string name) { return T.Get<X>(w, name); }
+    static void Rest(int ms) { T.Until(ms, () => false); }
+    static int Pid(AskWindow w) { TermSession x = T.Get<TermSession>(w, "shell"); object run = x == null ? null : T.Get<object>(x, "now"); return run == null ? 0 : T.Get<int>(run, "Id"); }
+    static bool Alive(int pid) { try { using (Process p = Process.GetProcessById(pid)) return !p.HasExited; } catch (ArgumentException) { return false; } catch (InvalidOperationException) { return false; } }
+    static bool Up(AskWindow w) { return w != null && T.Until(10000, () => Pid(w) != 0 && T.Get<TermScreen>(w, "screen").Last(5).Contains("PS C:\\folder>")); }
+    static bool Runs(AskWindow w) { return T.Until(5000, () => T.Get<TermScreen>(w, "screen").Running); }
+    static bool Front(AskWindow w) { return w != null && T.Until(1500, () => w.IsActive && Native.GetForegroundWindow() == w.Handle); }
+    // Whether a part of a window can be seen, by what lies on top at nine places of it.
+    [StructLayout(LayoutKind.Sequential)] struct Dot { public int X, Y; }
+    [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(Dot at);
+    static bool Seen(AskWindow w, string part)
+    {
+        var e = Part<FrameworkElement>(w, part);
+        return Enumerable.Range(0, 9).All(i => { Point p = e.PointToScreen(new Point(e.ActualWidth * (1 + i % 3) / 4, e.ActualHeight * (1 + i / 3) / 4)); return WindowFromPoint(new Dot { X = (int)p.X, Y = (int)p.Y }) == w.Handle; });
+    }
+    // After a key or a click of the user's Windows lets a program bring its window to the front. Here nothing is pressed, and an input that
+    // moves nothing takes its place. Without it, it would depend on the program in front whether these windows get there.
+    [DllImport("user32.dll")] static extern uint SendInput(uint count, byte[] inputs, int size);
+    static void Hand() { SendInput(1, new byte[40], 40); }
+    // The tray menu's way, and a bot's shortcut.
+    static void Open(Settings.Bot b, string text = "") { Hand(); T.Call(tray, "OpenAsk", b, text, IntPtr.Zero); Rest(200); }
+    static void Shortcut(Settings.Bot b) { Hand(); T.Call(tray, "Pressed", s.Bots.IndexOf(b)); T.Until(5000, () => !T.Get<bool>(tray, "picking")); Rest(200); }
+
+    public static void Run()
+    {
+        string at = Environment.GetEnvironmentVariable("BASALT_TEST_ASK"), here = T.W + "tray\\";
+        if (string.IsNullOrEmpty(at)) { Console.WriteLine("skip  the tray's ways to Quick ask: BASALT_TEST_ASK names no stand-in for the model"); return; }
+        if (Directory.Exists(here)) Directory.Delete(here, true); Directory.CreateDirectory(here);
+        // The tray follows the stand-in, so that it asks for no Basalt of its own.
+        var first = new Settings(here) { UpdateOnStart = false, Show = false, TrayUpdates = Renewal.Off, TermShell = "cmd", Language = T.Language, Theme = T.Theme, Servers = new List<Settings.Remote> { new Settings.Remote("Stand-in", at, "") }, Following = at };
+        foreach (Settings.Bot b in first.Bots) b.Hotkey = ""; first.Save(); File.WriteAllText(here + "basalt-args.txt", "--port 18863");
+        Func<string, string, string> line = TermSession.Line; Func<bool> raised = TermSession.Raised; Func<Task<string>> copy = Tray.Selected; string releases = Updater.Releases;
+        probe = T.P(T.Files, "ttyprobe.exe"); log = here + "probe.log"; Updater.Releases = "http://127.0.0.1:9/"; Tray.Selected = () => { copies++; return Task.FromResult(selected); };
+        TermSession.Line = (shell, nonce) => "\"" + probe + "\" \"" + log + Guid.NewGuid().ToString("N") + "\" say=" + WindowChecks.Hex(WindowChecks.Marks(nonce)) + runs + " raw";
+        T.MayFront = true; tray = new Tray(here); s = T.Get<Settings>(tray, "settings"); asks = T.Get<List<AskWindow>>(tray, "asks");
+        try { Newer(); Checks(); }
+        finally { T.Call(tray, "Quit"); Rest(500); T.MayFront = false; TermSession.Line = line; TermSession.Raised = raised; Tray.Selected = copy; Updater.Releases = releases; Lang.Use(T.Language); Shell.Look(T.Theme); }
+        T.Check("Exit closes what is open, and the shell in it ends", !Shell.Open<AskWindow>().Any() && asks.Count == 0);
+    }
+
+    // The question whether to update the tray, answered with no.
+    static string Offered()
+    {
+        string text = ""; T.Set(tray, "newer", new Renewal.Found("v99.0.0", new Dictionary<string, object>())); var clock = Stopwatch.StartNew();
+        var look = new System.Windows.Forms.Timer { Interval = 100 }; look.Tick += (x, e) => { Question q = Shell.Open<Question>().FirstOrDefault(); if (q == null) return; text = string.Join(" ", Wpf.All<TextBlock>(q).Select(b => b.Text)); q.Close(); };
+        look.Start(); T.Call(tray, "Offer"); T.Until(3000, () => text != ""); look.Stop(); look.Dispose(); T.Set(tray, "newer", null); return text;
+    }
+
+    static void Checks()
+    {
+        runs = "";
+        Settings.Bot helper = s.Bots[0], other = s.Bots[1], term = s.Bots.First(b => b.Kind == Settings.Terminal); string still = Lang.T("A command is still running. Once more closes the terminal and ends it.");
+        Open(term); AskWindow t = Term; bool up = Up(t); int id = up ? Pid(t) : 0; Open(helper); AskWindow n = Note;
+        T.Check("another bot gets a window of its own beside the one with the terminal, whose shell goes on", up && asks.Count == 2 && n != null && t.IsVisible && n.IsVisible && Term == t && Pid(t) == id && Alive(id), up + " " + asks.Count);
+        Open(other); T.Check("        the next bot takes the place of that one, and not of the terminal", asks.Count == 2 && !n.IsVisible && Note.Bot == other && Term == t && Pid(t) == id && Alive(id), asks.Count);
+        Open(term, " an error from elsewhere\r\n"); bool front = Front(t);
+        T.Check("the Terminal bot opened once more is the same window with the same shell, in front, with the selected text in its question", asks.Count == 2 && Term == t && Pid(t) == id && Part<TextBox>(t, "input").Text == "an error from elsewhere", asks.Count + " " + T.Show(Part<TextBox>(t, "input").Text));
+        if (!front) { Console.WriteLine("skip  the tray's shortcuts: Windows did not let the window come to the front"); return; }
+
+        // ---- the shortcuts ----
+        Open(term, new string('x', 150000)); T.Check("        of a very long one as much as can be sent with some words on it", Part<TextBox>(t, "input").Text.StartsWith("an error from elsewhere\nxxx") && Math.Abs(Part<TextBox>(t, "input").Text.Length - 98000) < 100, Part<TextBox>(t, "input").Text.Length); Part<TextBox>(t, "input").Text = "";
+        selected = "from the terminal"; copies = 0; n = Note; Shortcut(helper);
+        T.Check("with the terminal in front, another bot's shortcut opens that bot with what is selected there, and leaves the terminal alone", asks.Count == 2 && copies == 1 && Note != n && Note.Bot == helper && T.Get<string>(Note, "text") == selected && Term == t && Pid(t) == id && Front(Note), asks.Count + " " + copies + " " + T.InFront());
+        Note.Left = t.Left; Note.Top = t.Top; Rest(100); bool over = Seen(Note, "who") && !Seen(t, "who") && !Seen(t, "input");
+        Part<TextBox>(t, "input").Text = "Why?"; selected = "from the note"; Shortcut(term);
+        T.Check("the Terminal bot's own shortcut brings its window back from behind another one, with what is selected there", copies == 2 && asks.Count == 2 && Term == t && Pid(t) == id && Front(t) && Part<TextBox>(t, "input").Text == "Why?\nfrom the note", T.Show(Part<TextBox>(t, "input").Text) + " " + T.InFront());
+        bool under = Seen(t, "who") && Seen(t, "input") && !Note.Topmost; var elsewhere = new Window { Left = 0, Top = 0, Width = 200, Height = 100, ShowInTaskbar = false }; elsewhere.Show(); elsewhere.Activate(); Rest(200); bool lifted = Note.Topmost && !t.Topmost; elsewhere.Close(); Open(term); under &= !Note.Topmost && Front(t); Note.Activate(); Rest(200);
+        T.Check("        which lay over it until then, and does again once the user goes on to another window", over && under && lifted && Note.Topmost && Seen(Note, "who"), over + " " + under + " " + lifted + " " + Note.Topmost);
+        selected = ""; t.WindowState = WindowState.Minimized; Rest(300); Shortcut(term);
+        T.Check("        also when it was minimized", asks.Count == 2 && Term == t && Pid(t) == id && t.WindowState == WindowState.Normal && Front(t), t.WindowState + " " + T.InFront());
+        copies = 0; Shortcut(term);
+        T.Check("        and in front it closes the window, and the shell ends", copies == 0 && asks.Count == 1 && Term == null && !t.IsVisible && T.Until(5000, () => !Alive(id)), asks.Count + " " + copies);
+        Hand(); Note.Activate(); Front(Note); Shortcut(helper); T.Check("        as every bot's does with its own", asks.Count == 0, asks.Count); Open(helper);
+
+        // ---- the pick in a window ----
+        Open(term); t = Term; up = Up(t); id = Pid(t); n = Note; Hand(); Part<ComboBox>(n, "who").SelectedIndex = s.Bots.IndexOf(term); Rest(300);
+        T.Check("the Terminal bot picked in another window, while it is open: that window stays as it was, and the terminal comes to the front", up && asks.Count == 2 && n.Bot == helper && Part<ComboBox>(n, "who").SelectedIndex == 0 && n.IsVisible && Term == t && Pid(t) == id && Front(t), asks.Count + " " + n.Bot.Name + " " + T.InFront());
+        Part<ComboBox>(t, "who").SelectedIndex = s.Bots.IndexOf(other); Rest(300);
+        T.Check("        another bot picked in the window with the terminal: that one goes on as this bot's, and takes the other one's place", asks.Count == 1 && asks[0] == t && t.Bot == other && !n.IsVisible && T.Until(5000, () => !Alive(id)), asks.Count + " " + t.Bot.Name);
+        Part<ComboBox>(t, "who").SelectedIndex = s.Bots.IndexOf(term); up = Up(t);
+        T.Check("        and the Terminal bot picked there again has a terminal again", up && asks.Count == 1 && Term == t);
+
+        // ---- while a command runs ----
+        t.Close(); runs = " wait=300 say=" + WindowChecks.Hex("dir\r\nworking"); Open(helper); Open(term); t = Term; up = Up(t) && Runs(t); id = Pid(t); Front(t); Shortcut(term);
+        T.Check("while a command runs there, the shortcut only says so the first time", up && Term == t && t.IsVisible && Pid(t) == id && Part<TextBlock>(t, "note").Text == still, up + " " + Part<TextBlock>(t, "note").Text);
+        Rest(1300); Shortcut(term); T.Check("        and closes the window the second time", Term == null && !t.IsVisible && T.Until(5000, () => !Alive(id)));
+        Open(term); t = Term; up = Up(t) && Runs(t); id = Pid(t); Note.Left = t.Left; Note.Top = t.Top; Note.Activate(); Rest(200); over = Seen(Note, "who") && !Seen(t, "who"); Hand(); T.Get<Ui.Entry>(tray, "botsItem").Perform(); Rest(300);
+        T.Check("so does the way to the bots, which closes both windows: first it says so, in front, and nothing is closed", up && over && Seen(t, "who") && Seen(t, "note") && asks.Count == 2 && Pid(t) == id && T.Get<object>(tray, "botsWindow") == null && Part<TextBlock>(t, "note").Text == still && Front(t), asks.Count + " " + T.InFront());
+        Rest(1300); Hand(); T.Get<Ui.Entry>(tray, "botsItem").Perform(); Rest(500); var bots = T.Get<BotsWindow>(tray, "botsWindow");
+        T.Check("        then it does", asks.Count == 0 && bots != null && bots.IsVisible && T.Until(5000, () => !Alive(id)), asks.Count);
+        Open(term); T.Check("        and while the bots are changed, none is asked", asks.Count == 0); if (bots != null) bots.Close();
+        runs = ""; Open(helper); Open(term); up = Up(Term);
+    }
+
+    // A new version of the tray, which comes while a command runs.
+    static void Newer()
+    {
+        Settings.Bot term = s.Bots.First(b => b.Kind == Settings.Terminal); runs = " wait=300 say=" + WindowChecks.Hex("dir\r\nworking");
+        Open(term); AskWindow t = Term; bool up = Up(t) && Runs(t); int id = Pid(t); Action<bool> ready = ends => { T.Call(tray, "Work", "x", (Func<Job, Outcome>)(j => new Outcome { Then = () => { }, Ends = ends }), false); T.Until(3000, () => !T.Get<bool>(tray, "busy")); Rest(200); };
+        T.Set(tray, "balloonDoes", null); ready(false);
+        T.Check("a new version that is ready while a command runs does not end that: the tray stays, and says how to update it later", up && !T.Get<bool>(tray, "quitting") && tray.Next == null && Term == t && Pid(t) == id && Alive(id) && T.Get<Action>(tray, "balloonDoes") != null, up + " " + T.Get<bool>(tray, "quitting"));
+        string asked = Offered(); T.Check("        and the question whether to update says that the command would be ended", asked.Contains(Lang.T("The command that is running in the terminal would be ended.")) && Pid(t) == id, T.Show(asked));
+        runs = ""; Rest(1300); Term.Close(); Open(term); up = Up(Term); asked = Offered();
+        T.Check("        which it does not while the shell waits", up && asked.Length > 0 && !asked.Contains(Lang.T("The command that is running in the terminal would be ended.")) && !Term.Working, T.Show(asked));
+        Term.Close();
+
+        // Under Program Files another process puts the new program in its place, and this tray can go on after that.
+        string programs = Place.Programs; Func<string, string[], Func<int, int>> begin = Place.Begin; var raised = new List<string>(); Place.Programs = T.W.TrimEnd('\\'); Place.Begin = (exe, words) => { raised.Add(words[0] + " " + words[1]); return ms => 0; };
+        try
+        {
+            Func<string, bool> take = tag => { var o = T.Call(tray, "Take", new Job(T.W + "tray\\take.log"), new Renewal.Found(tag, new Dictionary<string, object>())) as Outcome; return o != null && o.Then != null && o.Error == null; };
+            string asks1 = Offered(); bool first = take("v99.0.0"), second = take("v99.0.0"); string asks2 = Offered(); bool other = take("v99.0.1"); string ask = Lang.T("Windows asks for permission, because BasaltTray is in Program Files.");
+            T.Check("a new version that is in its place under Program Files already, and waited for a command, is ready the next time without Windows being asked again", first && second && other && string.Join("|", raised) == "--renew v99.0.0|--renew v99.0.1" && asks1.Contains(ask) && asks2.Length > 0 && !asks2.Contains(ask), string.Join("|", raised) + " " + first + second + other + " " + T.Show(asks2));
+        }
+        finally { Place.Programs = programs; Place.Begin = begin; T.Set(tray, "placed", null); }
+    }
+}

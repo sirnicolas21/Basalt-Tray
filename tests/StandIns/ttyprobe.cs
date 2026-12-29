@@ -4,6 +4,7 @@ using System; using System.IO; using System.Linq; using System.Runtime.InteropSe
 //   say=<hex>   shows these bytes               wait=<ms>
 //   key         reads one character, without Enter           line   reads a line, as a program that asks something does
 //   raw         reads until it is ended, key by key          echo   the same, and shows what it read
+//   deaf        from here on it does not end when its console is closed, until Windows ends it
 // It is built a second time as noconsole.exe, a program without a console, which can only wait. What a shell starts like that does not end with the console.
 static class P
 {
@@ -12,6 +13,10 @@ static class P
     [DllImport("kernel32.dll")] static extern bool SetConsoleMode(IntPtr h, uint mode);
     [DllImport("kernel32.dll")] static extern bool SetConsoleOutputCP(uint page);
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern bool ReadConsoleW(IntPtr h, [Out] char[] to, int most, out int read, IntPtr control);
+
+    delegate bool Told(int what);
+    [DllImport("kernel32.dll")] static extern bool SetConsoleCtrlHandler(Told told, bool add);
+    static readonly Told deaf = what => { Thread.Sleep(Timeout.Infinite); return true; };
 
     static int Main(string[] a)
     {
@@ -34,6 +39,7 @@ static class P
             {
                 if (step.StartsWith("say=")) { byte[] say = Enumerable.Range(0, (step.Length - 4) / 2).Select(i => Convert.ToByte(step.Substring(4 + 2 * i, 2), 16)).ToArray(); o.Write(say, 0, say.Length); o.Flush(); }
                 else if (step.StartsWith("wait=")) Thread.Sleep(int.Parse(step.Substring(5)));
+                else if (step == "deaf") SetConsoleCtrlHandler(deaf, true);
                 else if (step == "key") read(false, 1, false);
                 else if (step == "line") read(true, c.Length, false);
                 else if (step == "raw" || step == "echo") while (read(false, c.Length, step == "echo")) { }

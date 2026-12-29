@@ -1,4 +1,4 @@
-using System; using System.Diagnostics; using System.IO; using System.Linq; using System.Reflection; using System.Text; using System.Text.RegularExpressions; using System.Windows.Forms;
+using System; using System.Collections.Generic; using System.Diagnostics; using System.IO; using System.Linq; using System.Reflection; using System.Text; using System.Text.RegularExpressions; using System.Windows.Forms;
 // The terminal bot. test.exe <empty folder> <en|el> <dark|light> [how the names of the classes to run begin]
 // Every class here whose name ends in Checks has a static Run: they are run one after the other, in the order of their names. Each part of the
 // terminal has its checks in a file of its own. BASALT_TEST_FILES is the folder of the stand-ins, BASALT_TEST_STREAMS that of the recorded streams.
@@ -29,8 +29,42 @@ static class T
     public static object Call(object o, string m, params object[] a) { return o.GetType().GetMethod(m, F).Invoke(o, a); }
     public static int Bad; public static string W, Files, Streams, Language, Theme;
     public static string P(params string[] p) { return Path.Combine(p); }
-    public static void Check(string what, bool ok, object seen = null) { if (!ok) Bad++; Console.WriteLine((ok ? "ok    " : "FAIL  ") + what + (seen == null || "".Equals(seen) ? "" : "  [" + Show(seen.ToString()) + "]")); }
+    public static void Check(string what, bool ok, object seen = null) { at = what.Trim(); if (!ok) Bad++; Console.WriteLine((ok ? "ok    " : "FAIL  ") + what + (seen == null || "".Equals(seen) ? "" : "  [" + Show(seen.ToString()) + "]")); }
     public static bool Until(int ms, Func<bool> done) { for (var c = Stopwatch.StartNew(); c.ElapsedMilliseconds < ms; System.Threading.Thread.Sleep(10)) { Application.DoEvents(); if (done()) return true; } return done(); }
+    // The shells as the tests start them: without the user's profile, and without what the registry has cmd run first, so that every PC shows the
+    // same. PowerShell keeps each line that is typed, for good, among the user's own commands. Here it keeps none, and does not read theirs.
+    public const string Quiet = "Set-PSReadLineOption -HistorySaveStyle SaveNothing -HistorySavePath 'C:\\nope-nope\\history.txt'; ";
+    public static string Bare(string shell, string nonce)
+    {
+        string line = TermSession.Command(shell, nonce);
+        return line == null ? null : line.Replace("\" -NoLogo ", "\" -NoLogo -NoProfile ").Replace(" -Command \"", " -Command \"" + Quiet).Replace("\" /k ", "\" /d /k ");
+    }
+    [System.Runtime.InteropServices.DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+    [System.Runtime.InteropServices.DllImport("user32.dll")] static extern int GetWindowThreadProcessId(IntPtr h, out int process);
+    // A window of these checks never comes to the front, where it would get what the PC's user types meanwhile, but for the few checks
+    // that are about just that. Windows is told to refuse it, and whether that holds is watched.
+    delegate IntPtr HookProc(int code, IntPtr w, IntPtr l);
+    [System.Runtime.InteropServices.DllImport("user32.dll")] static extern IntPtr SetWindowsHookExW(int kind, HookProc proc, IntPtr module, int thread);
+    [System.Runtime.InteropServices.DllImport("user32.dll")] static extern IntPtr CallNextHookEx(IntPtr hook, int code, IntPtr w, IntPtr l);
+    [System.Runtime.InteropServices.DllImport("kernel32.dll")] static extern int GetCurrentThreadId();
+    static readonly HookProc refuse = (code, w, l) => code == 5 && !MayFront ? new IntPtr(1) : CallNextHookEx(IntPtr.Zero, code, w, l);      // 5: a window is about to become the active one
+    public static volatile bool MayFront; static volatile string at = "the start"; static readonly List<string> came = new List<string>();
+    static void Watch()
+    {
+        for (bool was = false; ; System.Threading.Thread.Sleep(4))
+        {
+            int p; IntPtr w = GetForegroundWindow(); GetWindowThreadProcessId(w, out p); bool now = p == Environment.ProcessId;
+            if (now && !was && !MayFront) { var b = new StringBuilder(200); GetWindowTextW(w, b, 200); lock (came) came.Add("\"" + b + "\" after \"" + at + "\""); }
+            was = now;
+        }
+    }
+    [System.Runtime.InteropServices.DllImport("user32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)] static extern int GetWindowTextW(IntPtr h, StringBuilder text, int size);
+    // The program whose window is in front, for a check that needs its own there.
+    public static string InFront()
+    {
+        int p; GetWindowThreadProcessId(GetForegroundWindow(), out p); if (p == 0 || p == Environment.ProcessId) return p == 0 ? "nothing in front" : "";
+        try { using (Process x = Process.GetProcessById(p)) return "in front: " + x.ProcessName + " " + x.MainWindowTitle + " of " + x.MainModule.FileName; } catch (Exception e) when (e is ArgumentException || e is System.ComponentModel.Win32Exception || e is InvalidOperationException) { return "in front: another program"; }
+    }
     // What a terminal was sent, readable in one line: \e for the escape character, and not more than 600 characters.
     public static string Show(string s)
     {
@@ -53,13 +87,14 @@ static class T
         new System.Threading.Thread(() => { System.Threading.Thread.Sleep(int.Parse(Environment.GetEnvironmentVariable("TKLIMIT") ?? "240000")); Console.WriteLine("STUCK"); Environment.Exit(3); }) { IsBackground = true, Name = "watchdog" }.Start();
         Application.SetHighDpiMode(HighDpiMode.PerMonitorV2); Application.EnableVisualStyles();
         Application.ThreadException += (s, e) => { Bad++; Console.WriteLine("FAIL  on the window's thread: " + e.Exception); };
-        Lang.Use(Language); Shell.Look(Theme);
+        Lang.Use(Language); Shell.Look(Theme); SetWindowsHookExW(5, refuse, IntPtr.Zero, GetCurrentThreadId()); new System.Threading.Thread(Watch) { IsBackground = true, Name = "front" }.Start();
         foreach (Type t in all.Where(t => a.Length < 4 || a.Skip(3).Any(n => t.Name.StartsWith(n, StringComparison.OrdinalIgnoreCase))))
         {
             Console.WriteLine("---- " + t.Name);
             try { t.GetMethod("Run", F).Invoke(null, null); }
             catch (TargetInvocationException e) { Bad++; Console.WriteLine("FAIL  " + t.Name + " did not get to its end  [" + Show(e.InnerException.ToString()) + "]"); }
         }
+        lock (came) Check("no window of these checks came to the front by itself", came.Count == 0, came.Count + ": " + string.Join(", ", came.Take(4)));
         Console.WriteLine(Bad + " failed"); return Bad == 0 ? 0 : 1;
     }
 }

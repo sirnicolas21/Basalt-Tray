@@ -147,6 +147,29 @@ static class P
             list.ScrollIntoView(row); Pump(200);
             Shot(mw, lang == "en" ? "models.png" : "models-greek.png"); mw.Close();
         }
+        // Quick ask with the Terminal bot. Its conversation is written here as an answer would write it, since no model answers
+        // in this run. The shell is the real Command Prompt, without what the registry has it run first, in the folder of Windows.
+        {
+            Lang.Use("en");
+            Func<string, string, string> line = TermSession.Line; string last = TermSession.Last; double widest = AskWindow.Widest;
+            TermSession.Line = (shell, nonce) => TermSession.Command(shell, nonce).Replace("\" /k ", "\" /d /k "); TermSession.Last = Environment.GetFolderPath(Environment.SpecialFolder.Windows); AskWindow.Widest = 1150;
+            // With a memory and a search server, so that their ticks show. Nobody listens there, and nothing is asked of them.
+            var ts = new Settings(ov) { TermShell = "cmd", Memory = new Settings.Remote("Hindsight", "http://127.0.0.1:9", ""), Search = "http://127.0.0.1:9" }; var tserver = new Server(ov, ts, new Fake(ov)); var aw = new AskWindow(ts, tserver, ts.Bots.First(b => b.Kind == Settings.Terminal), "", IntPtr.Zero);
+            try
+            {
+                aw.Show(); Func<TermScreen> screen = () => Get<TermScreen>(aw, "screen");
+                Console.WriteLine("terminal: " + Wait(() => Get<bool>(aw, "live") && screen() != null && screen().AtPrompt && screen().Empty, 20000));
+                string said = "This lists them, the newest first:\n```\ndir /b /ad /o-d Sys*\n```\n/ad keeps the folders only, and /o-d sorts by date, the newest first.";
+                Type round = typeof(AskWindow).GetNestedType("Round", BindingFlags.NonPublic), turn = typeof(AskWindow).GetNestedType("Turn", BindingFlags.NonPublic); object r = Activator.CreateInstance(round), from = Activator.CreateInstance(turn);
+                turn.GetField("Role").SetValue(from, "assistant"); turn.GetField("Sent").SetValue(from, said); turn.GetField("Kept").SetValue(from, said); Get<System.Collections.IList>(aw, "turns").Add(from);
+                Call(aw, "Part", "Asked", "Which folders here begin with Sys?"); round.GetField("Shown").SetValue(r, Call(aw, "Part", "Answered", said)); Set(aw, "last", said); Call(aw, "Cards", r, said); Call(aw, "Ready");
+                // The command of the card, put in the terminal as its link does, and the Enter that the user presses after reading it.
+                Wait(() => (bool)Call(aw, "Waits"), 5000); Call(aw, "Hand", "dir /b /ad /o-d Sys*", from); Wait(() => !screen().Empty, 5000); Call(aw, "Write", "\r");
+                Console.WriteLine("command: " + Wait(() => screen().Block() != null && screen().AtPrompt && screen().Empty, 10000)); Pump(600);
+                Shot(aw, "terminal-bot.png");
+            }
+            finally { aw.Close(); Pump(300); TermSession.Line = line; TermSession.Last = last; AskWindow.Widest = widest; }
+        }
         }
         Lang.Use("en");
 

@@ -43,7 +43,8 @@ static class ViewChecks
         view.RaiseEvent(e); return e.Handled;
     }
     static void Mouse_(MouseButton which) { view.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice, 0, which) { RoutedEvent = Mouse.MouseDownEvent }); }
-    static void Wheel(int notches) { view.RaiseEvent(new MouseWheelEventArgs(Mouse.PrimaryDevice, 0, notches * 120) { RoutedEvent = Mouse.MouseWheelEvent }); }
+    static void Wheel(int notches) { Turn(notches * 120); }
+    static void Turn(int by) { view.RaiseEvent(new MouseWheelEventArgs(Mouse.PrimaryDevice, 0, by) { RoutedEvent = Mouse.MouseWheelEvent }); }
     static void Choose(long line, int place, long toLine, int toPlace) { T.Call(view, "Choose", line, place, toLine, toPlace); }
     static string Spot(double x, double y) { var a = new object[] { new Point(x, y), 0L, 0 }; typeof(Ui.TermView).GetMethod("Spot", F).Invoke(view, a); return a[1] + "," + a[2]; }
     static int[] Colours(TermCell c, bool selected = false) { var a = new object[] { c, selected, 0, 0 }; typeof(Ui.TermView).GetMethod("Colours", F).Invoke(view, a); return new[] { (int)a[2], (int)a[3] }; }
@@ -68,6 +69,33 @@ static class ViewChecks
     static void Soft(Ui.Pane w) { if (shots) System.Windows.Interop.HwndSource.FromHwnd(w.Handle).CompositionTarget.RenderMode = System.Windows.Interop.RenderMode.SoftwareOnly; }
     static void Shot(Ui.Pane w, string name) { if (!shots) return; Rest(400); Directory.CreateDirectory(T.P(T.W, "pics")); Wpf.Save(w, T.P(T.W, "pics", name + ".png")); }
     static bool Idle() { return !T.Get<DispatcherTimer>(view, "frames").IsEnabled && T.Get<int>(view, "awake") == 0; }
+
+    static void Others(Window w, TermScreen screen, int columns, int rows)
+    {
+        // A screen full of characters that the font does not have.
+        var any = new Random(7); int turns = 0, range = 600; bool done = false; var clock = new System.Diagnostics.Stopwatch(); Func<string> chinese = () => "\e[H" + string.Join("\r\n", Enumerable.Range(0, rows).Select(i => string.Concat(Enumerable.Range(0, columns / 2).Select(k => (char)any.Next(0x4e00, 0x4e00 + range)))));
+        for (int i = 0; i < 3; i++) { Feed(screen, chinese()); Rest(150); } var spent = new List<double>(); long slowest = 0, held = 0;
+        for (int i = 0; i < 12; i++) { Feed(screen, chinese()); clock.Restart(); T.Call(view, "Picture"); spent.Add(clock.Elapsed.TotalMilliseconds); }
+        T.Check("a screen full of Chinese is drawn in no time when its characters were there before", spent.OrderBy(x => x).ElementAt(6) < 7, string.Join(" ", spent.Select(x => x.ToString("0.0"))) + " ms for " + rows + " x " + columns / 2);
+        // The same characters once as Windows draws a text, and once as the box does.
+        var kinds = new[] { new[] { 0x4e00, 0x9f00 }, new[] { 0x3041, 0x30ff }, new[] { 0xac00, 0xd7a0 }, new[] { 0x3001, 0x3020 }, new[] { 0xff01, 0xff60 }, new[] { 0x1f600, 0x1f640 }, new[] { 0x2190, 0x21ff }, new[] { 0x20000, 0x20100 } };
+        var runes = Enumerable.Range(0, 640).Select(i => kinds[i % kinds.Length]).Select(k => any.Next(k[0], k[1])).ToList(); double base0 = T.Get<double>(view, "foot"), dots0 = T.Get<double>(view, "dots"); int single = 0, w1 = (int)(768 * dots0), h1 = (int)(480 * dots0);
+        Func<bool, int[]> drawn = asText =>
+        {
+            var v = new DrawingVisual(); using (DrawingContext g = v.RenderOpen()) for (int i = 0; i < runes.Count; i++)
+            {
+                double x = i % 32 * 24, y = i / 32 * 24; object run = asText ? null : T.Call(view, "Other", runes[i]);
+                if (run is GlyphRun r) { single++; g.DrawGlyphRun(Brushes.Black, new GlyphRun(r.GlyphTypeface, r.BidiLevel, false, r.FontRenderingEmSize, r.PixelsPerDip, r.GlyphIndices, new Point(x + r.BaselineOrigin.X, y + base0), r.AdvanceWidths, r.GlyphOffsets, null, null, null, null, null)); }
+                else { var t = (FormattedText)T.Call(view, "Alone", runes[i], Brushes.Black); g.DrawText(t, new Point(x, y + base0 - t.Baseline)); }
+            }
+            var b = new System.Windows.Media.Imaging.RenderTargetBitmap(w1, h1, 96 * dots0, 96 * dots0, PixelFormats.Pbgra32); b.Render(v); var p = new int[w1 * h1]; b.CopyPixels(p, w1 * 4, 0); return p;
+        };
+        int[] asWindows = drawn(true), asBox = drawn(false); int unlike = Enumerable.Range(0, asBox.Length).Count(i => asBox[i] != asWindows[i]), inked = asBox.Count(p => p != 0);
+        T.Check("        and each character that the font does not have looks as Windows itself draws it", unlike == 0 && single > 500 && inked > 20000, unlike + " points differ, " + single + " of 640 are one picture, " + inked + " points");
+        range = 0x9f00 - 0x4e00; clock.Restart(); var feeder = new Thread(() => { while (clock.ElapsedMilliseconds < 1500) { var b = Encoding.UTF8.GetBytes(chinese()); screen.Feed(b, b.Length); view.Wake(); Thread.Sleep(1); } done = true; }) { IsBackground = true }; feeder.Start();
+        while (!done) { long asked0 = clock.ElapsedMilliseconds; bool came = false; w.Dispatcher.BeginInvoke(DispatcherPriority.Input, new Action(() => came = true)); T.Until(3000, () => came); long wait = clock.ElapsedMilliseconds - asked0; slowest = Math.Max(slowest, wait); if (wait >= 5) held += wait; turns++; } long all = clock.ElapsedMilliseconds;
+        T.Check("        and a flood of ever new ones leaves half of the time for keys, the mouse and the bar", held < all * .72, held + " ms of " + all + " were its own, " + slowest + " at most, " + turns + " turns"); Feed(screen, "\e[H\e[J"); Rest();
+    }
 
     public static void Run()
     {
@@ -102,9 +130,9 @@ static class ViewChecks
         T.Check("Alt is an escape character before the key, and a number in the sequence of an arrow", Ui.TermView.Keys(Key.Back, m, false) == "\e\x7f" && Ui.TermView.Keys(Key.Enter, m, false) == "\e\r" && Ui.TermView.Keys(Key.Up, m, false) == "\e[1;3A" && Ui.TermView.Keys(Key.Right, m | c, false) == "\e[1;7C");
 
         // ---- the box in a window ----
-        TermScreen screen = New(); var sizes = new List<string>(); int selections = 0, refused = 0; var asked = new List<KeyValuePair<string, int>>(); var chosen = new List<string>();
+        TermScreen screen = New(); var sizes = new List<string>(); int selections = 0, refused = 0, cleaned = 0, askedCleaned = 0; var asked = new List<KeyValuePair<string, int>>(); var chosen = new List<string>();
         view = new Ui.TermView { Width = 660, HorizontalAlignment = HorizontalAlignment.Left, Screen = screen };
-        view.Typed = x => sent.Add(x); view.Chosen = () => { selections++; chosen.Add(view.Selection); }; view.Refused = () => refused++; view.Several = (x, n) => asked.Add(new KeyValuePair<string, int>(x, n));
+        view.Typed = x => sent.Add(x); view.Chosen = () => { selections++; chosen.Add(view.Selection); }; view.Refused = () => refused++; view.Cleaned = () => cleaned++; view.Several = (x, n, some) => { asked.Add(new KeyValuePair<string, int>(x, n)); if (some) askedCleaned++; };
         view.Sized = (x, y) => { sizes.Add(x + "x" + y); view.Screen.Resize(x, y); view.Wake(); };
         var w = new Ui.Pane { Title = "Terminal", Width = 760, Height = 420, ShowActivated = false, ShowInTaskbar = false, Content = new Border { Padding = new Thickness(12), Child = view } };
         w.Show(); Soft(w); var clock = System.Diagnostics.Stopwatch.StartNew(); T.Until(3000, () => sizes.Count > 0); Rest(300);
@@ -129,6 +157,7 @@ static class ViewChecks
         T.Check("Tab and Esc go to the shell too: the keyboard stays in the box, and the window stays open", tab && esc && te == "\t\e" && w.IsVisible, T.Show(te));
         bool f6 = Press(Key.F6), f6s = Press(Key.F6, Shift), f4 = Press(Key.F4, Alt), gr = Press(Key.Q, Ctrl.Concat(Alt).ToArray()), letter = Press(Key.Q), bare = Press(Key.LeftShift, Shift);
         T.Check("F6 and Alt+F4 are left to the window, and so is a key that comes as text: the box takes none of them and sends nothing", !f6 && !f6s && !f4 && !gr && !letter && !bare && Sent() == "");
+        bool give = Press(Key.Enter, Ctrl.Concat(Shift).ToArray()), giveUp = Press(Key.Enter, Ctrl.Concat(Shift).ToArray(), repeat: true); T.Check("Ctrl+Shift+Enter is left to the window too, which asks the bot with it: the shell gets no Enter", !give && !giveUp && Sent() == ""); Press(Key.Enter, up: true);
         Press(Key.Back); Press(Key.D, Ctrl); Press(Key.Left, Ctrl); Press(Key.Left, Alt); Press(Key.Back, Alt); Press(Key.F10, system: true); Press(Key.Tab, Shift); Press(Key.Space, Ctrl); string keys = Sent();
         T.Check("Backspace is 7F, and the keys with Ctrl, Alt and Shift arrive as the table says", keys == "\x7f\x04\e[1;5D\e[1;3D\e\x7f\e[21~\e[Z\0", T.Show(keys));
         bool t1 = Text("a"), t2 = Text("λ"), t3 = Text("日本"); string typed = Sent();
@@ -165,10 +194,16 @@ static class ViewChecks
 
         // ---- paste ----
         view.Screen = screen = New(columns, rows); Feed(screen, Prompt());
-        board = "a\eb\ac\td\x7f\u009b"; bool v = Press(Key.V, Ctrl); string p1 = Sent(); Press(Key.Insert, Shift); string p2 = Sent(); Mouse_(MouseButton.Right); string p3 = Sent();
-        T.Check("Ctrl+V, Shift+Insert and the right mouse button paste, without the control characters but the tab", v && p1 == "abc\td" && p2 == p1 && p3 == p1, T.Show(p1 + " " + p2 + " " + p3));
+        board = "a\eb\ac\td\x7f\u009b"; cleaned = 0; bool v = Press(Key.V, Ctrl); string p1 = Sent(); Press(Key.Insert, Shift); string p2 = Sent(); Mouse_(MouseButton.Right); string p3 = Sent();
+        T.Check("Ctrl+V, Shift+Insert and the right mouse button paste, without the control characters, and the window is told that there were some", v && p1 == "abc d" && p2 == p1 && p3 == p1 && cleaned == 3, T.Show(p1 + " " + p2 + " " + p3) + " " + cleaned);
+        cleaned = 0; board = "del report\t\r\n"; Press(Key.V, Ctrl); string p4a = Sent(); board = "\techo\u00a0one\n\t\necho two"; Press(Key.V, Ctrl); view.Paste(asked.Last().Key); string p4b = Sent(); asked.Clear();
+        T.Check("        a tab is a space: as a key it would complete a name, and the line that runs would be another one", p4a == "del report " && p4b == " echo one\r \recho two" && cleaned == 0 && askedCleaned == 0, T.Show(p4a + "|" + p4b) + " " + cleaned);
+        board = "pay\u202exe.txt a\u200bb x\u0338y"; Press(Key.V, Ctrl); string p4c = Sent(); int told1 = cleaned; board = "one\ntw\u200bo"; Press(Key.V, Ctrl); string p4d = Sent(), both = asked.Last().Key; asked.Clear();
+        T.Check("        what the terminal does not show is taken out as well, and the window is told, also with several lines", p4c == "payxe.txt ab xy" && told1 == 1 && p4d == "" && both == "one\rtwo" && askedCleaned == 1, T.Show(p4c + " " + both) + " " + told1 + " " + askedCleaned);
         board = "dir /b\r\n"; Press(Key.V, Ctrl); string p4 = Sent();
         T.Check("one line is pasted without its end, so it is not run by that, and nothing is asked", p4 == "dir /b" && asked.Count == 0, T.Show(p4));
+        board = "dir /b\r\n  \t"; Press(Key.V, Ctrl); string p4e = Sent(); int asked1 = asked.Count; asked.Clear(); board = "one\r\ntwo \r\n    "; Press(Key.V, Ctrl); string toldEnd = asked.Count == 1 ? asked[0].Value + " " + asked[0].Key : ""; asked.Clear();
+        T.Check("        the blanks of the next line behind that end are no line, also not behind several: those are told with the end of the last one", p4e == "dir /b" && asked1 == 0 && Sent() == "" && toldEnd == "2 one\rtwo \r", T.Show(p4e + "|" + toldEnd) + " " + asked1);
         board = "one\r\ntwo\nthree\r"; Press(Key.V, Ctrl); string p5 = Sent(); bool once = asked.Count == 1 && asked[0].Key == "one\rtwo\rthree\r" && asked[0].Value == 3; Mouse_(MouseButton.Right); Press(Key.Insert, Shift); string p6 = Sent();
         T.Check("several lines are not sent: the window is told them and how many they are, to ask first", p5 == "" && p6 == "" && once && asked.Count == 3, T.Show(p5 + p6) + " " + asked.Count + (asked.Count > 0 ? " " + T.Show(asked[0].Key) + " " + asked[0].Value : ""));
         view.Paste(asked[0].Key); string p7 = Sent();
@@ -193,14 +228,19 @@ static class ViewChecks
         T.Check("the mouse selects from the gap between two cells that is nearest to it, and no further than the screen", at1 == "2,6" && at2 == "2,7" && at3 == "0,0" && at4 == (rows - 1) + "," + columns, at1 + " " + at2 + " " + at3 + " " + at4);
         Choose(0, 0, 0, 5); Sent(); bool cc = Press(Key.C, Ctrl); string c1 = Sent(), had = string.Join("|", copied), left = view.Selection; Press(Key.C, Ctrl); string c2 = Sent();
         T.Check("Ctrl+C copies a selection and sends nothing; without one it is the byte 03 for the shell", cc && c1 == "" && had == "first" && left == "" && c2 == "\x03" && copied.Count == 1, T.Show(c1 + " " + had + " " + c2));
+        copied.Clear(); bool none0 = Press(Key.Insert, Ctrl); string ci = Sent(); Choose(1, 0, 1, 6); bool ins = Press(Key.Insert, Ctrl); string ci2 = Sent(), had2 = string.Join("|", copied);
+        T.Check("        Ctrl+Insert copies a selection too, and never reaches the shell", none0 && ci == "" && ins && ci2 == "" && had2 == "second" && view.Selection == "", T.Show(ci + ci2) + " " + had2); copied.Clear(); copied.Add("first");
         Choose(1, 0, 1, 6); int n2 = selections; Text("x"); bool gone = view.Selection == "" && selections == n2 + 1; Choose(1, 0, 1, 6); chosen.Clear(); Mouse_(MouseButton.Left); view.ReleaseMouseCapture(); bool click = chosen.Count > 0 && chosen[0] == ""; Choose(0, 0, 0, 0);
         T.Check("typing ends a selection, and so does a click", gone && Sent() == "x" && click, chosen.Count);
+        Mouse_(MouseButton.Left); bool drags = view.IsMouseCaptured; Choose(1, 0, 1, 6); Press(Key.C, Ctrl); bool ends = !view.IsMouseCaptured; Mouse_(MouseButton.Left); drags &= view.IsMouseCaptured; Text("y"); ends &= !view.IsMouseCaptured; Sent(); view.ReleaseMouseCapture(); copied.Clear();
+        T.Check("        a key ends the drag too: else the next move of the mouse would select from the first line on", drags && ends, drags + " " + ends);
 
         // ---- the lines above ----
         view.Screen = screen = New(columns, rows); Feed(screen, string.Concat(Enumerable.Range(1, 200).Select(i => "line " + i + "\r\n"))); Rest();
         int kept = screen.Kept; string last = Row(rows - 2); Press(Key.PageUp, Shift); int b1 = T.Get<int>(view, "back"); string r0 = Row(0), want0 = "line " + (200 - 2 * (rows - 1) + 1);
         T.Check("Shift+PgUp shows the page above, and sends nothing", last == "line 200" && b1 == rows - 1 && r0 == want0 && Sent() == "", last + " " + b1 + " " + r0 + " for " + want0);
         Wheel(1); int b2 = T.Get<int>(view, "back"); Wheel(-2); int b3 = T.Get<int>(view, "back");
+        for (int i = 0; i < 9; i++) Turn(15); int small = T.Get<int>(view, "back"); for (int i = 0; i < 9; i++) Turn(-15); T.Check("        also when it comes in small parts, as from a touchpad", small == b3 + 3 && T.Get<int>(view, "back") == b3, small + " " + T.Get<int>(view, "back"));
         T.Check("the wheel goes three lines for a notch", b2 == b1 + 3 && b3 == b1 - 3 && Row(0) == "line " + (200 - 2 * (rows - 1) + 4), b2 + " " + b3 + " " + Row(0));
         Choose(screen.Top - b3 + 1, 0, screen.Top - b3 + 2, 4); string sel = view.Selection, top0 = Row(0); Feed(screen, "more 1\r\nmore 2\r\nmore 3\r\n"); Rest();
         T.Check("what comes meanwhile goes on below: the lines above stay where they are, and the selection is theirs", Row(0) == top0 && T.Get<int>(view, "back") == b3 + 3 && view.Selection == sel && sel.StartsWith("line ") && sel.EndsWith("\r\nline"), Row(0) + " " + T.Show(view.Selection));
@@ -224,6 +264,16 @@ static class ViewChecks
         T.Check("fed from another thread without a pause, the box draws no more than every 33 ms, and what came last is on it in the end", frames0 >= 5 && frames0 <= took2 / 33 + 3 && Row(rows - 2) == "a flood of lines, number 39" && Idle() && !screen.Dirty, frames0 + " frames in " + took2 + " ms");
         var hidden = (Border)w.Content; hidden.Visibility = Visibility.Collapsed; Rest(100); d0 = view.Drawn; Feed(screen, "unseen\r\n"); Rest(200); bool dark0 = view.Drawn == d0 && Idle(); hidden.Visibility = Visibility.Visible; Rest(300);
         T.Check("a box that is not shown draws nothing, and has it all when it is shown again", dark0 && Row(rows - 2) == "unseen" && !screen.Dirty && Idle(), view.Drawn - d0);
+
+        // When Windows changes its theme, WPF takes the content out of every window and puts it back in, also in the middle of a flood.
+        int stood = 0, ran = 0; for (int i = 0; i < 12; i++)
+        {
+            Feed(screen, "before " + i + "\r\n"); if (i % 3 > 0) T.Until(500, () => !Idle()); if (!Idle()) ran++;
+            w.Content = null; if (i % 2 == 0) Rest(5); Feed(screen, "out " + i + "\r\n"); w.Content = hidden; Rest(120); Feed(screen, "in " + i + "\r\n"); Rest(120); if (Row(rows - 2) != "in " + i || screen.Dirty) stood++;
+        }
+        T.Check("a box that is taken out of its window and put back in, as with a new theme of Windows, goes on drawing", stood == 0 && ran >= 6 && Idle(), stood + " of 12 stood still, " + ran + " were taken out while the clock ran");
+
+        Others(w, screen, columns, rows);
 
         // ---- colours ----
         view.Screen = screen = New(columns, rows);

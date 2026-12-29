@@ -99,11 +99,10 @@ sealed partial class BotsWindow : Ui.Pane
         // The bots that BasaltTray comes with stay: Quick ask's window is made for them. They can be changed.
         remove.IsEnabled = bots.Count > 1 && d.Kind.Length == 0;
         remove.ToolTip = d.Kind.Length > 0 ? Lang.T("This bot comes with BasaltTray and stays. It can be changed.") : Lang.T("Removes the selected bot. Its memory bank stays on the server.");
-        // The Terminal bot has memory and web search like the others, but no job that it does at once, so that tick is not to pick.
-        // Its shell is, and the row for that keeps its room while another bot is shown, so that the window does not jump.
+        // The Terminal bot has memory and web search like the others, but no job that it does at once. In the place of that tick it
+        // has its shell. Hidden and not away, so that the window does not jump.
         bool term = d.Kind == Settings.Terminal;
-        atOnce.IsEnabled = !term;
-        atOnce.ToolTip = term ? Lang.T("The Terminal bot has no job that it does at once: it waits for your question.") : null;
+        atOnce.Visibility = term ? Visibility.Hidden : Visibility.Visible;
         shellLabel.Visibility = shell.Visibility = term ? Visibility.Visible : Visibility.Hidden;
         filling = true;
         name.Text = d.Name; hotkey.Text = d.Hotkey; told.Text = d.Instructions; remember.IsChecked = d.Remember; atOnce.IsChecked = d.AtOnce; web.IsChecked = d.Web;

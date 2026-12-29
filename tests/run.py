@@ -1,6 +1,6 @@
 """Builds and runs the tests of BasaltTray. Needs Windows, the .NET 11 SDK and Python 3.
 
-  python tests/run.py                     everything, about five minutes
+  python tests/run.py                     everything, about a quarter of an hour
   python tests/run.py Core Stop           only these
   python tests/run.py --lang el --theme light
   python tests/run.py Pictures --basalt D:\\basalt      takes the pictures of the README, into tests/work/run/pictures
@@ -9,7 +9,7 @@ Windows, a tray icon and an overlay bar come and go on the screen meanwhile. Sta
 no Basalt and no model is downloaded, and a Basalt that runs on this PC is left alone. Only Core also asks the real GitHub and Hugging Face,
 for their lists. What a run makes is in tests/work.
 """
-import argparse, concurrent.futures, glob, json, os, re, shutil, struct, subprocess, sys, time, urllib.request, zipfile, zlib
+import argparse, concurrent.futures, ctypes, glob, json, os, re, shutil, struct, subprocess, sys, time, urllib.request, uuid, zipfile, zlib
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 WORK, RUN, FILES = (os.path.join(HERE, "work", *p) for p in ((), ("run",), ("files",)))
@@ -33,6 +33,21 @@ def folder(*parts):
 
 # The paths in quotes: cmd takes a & in one for the end of the command.
 def link(at, to): subprocess.run('cmd /c mklink /J "%s" "%s"' % (at, to), check=True, stdout=subprocess.DEVNULL)
+
+
+# While the PC's monitors are asleep the graphics card draws no window, and WPF shows nothing in one. The test programs are told
+# then, and have the processor draw. Windows says how it is when it is asked to tell of each change.
+def asleep():
+    class Ear(ctypes.Structure): _fields_ = [("told", ctypes.WINFUNCTYPE(ctypes.c_ulong, ctypes.c_void_p, ctypes.c_ulong, ctypes.c_void_p)), ("context", ctypes.c_void_p)]
+    state = []
+    def told(context, kind, setting): state.append(ctypes.cast(setting, ctypes.POINTER(ctypes.c_uint32))[5]); return 0
+    ear, which, handle = Ear(Ear._fields_[0][1](told), None), uuid.UUID("6fe69556-704a-47a0-8f24-c28d936fda47").bytes_le, ctypes.c_void_p()
+    if ctypes.windll.powrprof.PowerSettingRegisterNotification(which, 2, ctypes.byref(ear), ctypes.byref(handle)): return False
+    for _ in range(50):
+        if state: break
+        time.sleep(.01)
+    ctypes.windll.powrprof.PowerSettingUnregisterNotification(handle)
+    return state[:1] == [0]
 
 
 # ---- what the stand-ins hand out ----
@@ -198,9 +213,18 @@ def renewal():
     with Downloads(18852) as s: s.set(); test("Renewal", "Renewal", d, s.at, options.lang, options.theme, env={"BASALT_TEST_FILES": FILES})
 
 
-# Real shells, cmd and Windows PowerShell, without the user's profile. No stand-in server: nothing here asks a model yet.
+# Real shells, cmd and Windows PowerShell, without the user's profile. The parts run side by side, in two goes: the tray's and the
+# third one of the window need theirs in front, which other windows that come and go could cost them. The stand-in of Quick ask is the model that the window beside the terminal asks, and each part has one of its own.
 def terminal():
-    test("Terminal", "Terminal", folder("terminal"), options.lang, options.theme, limit=300, env={"BASALT_TEST_FILES": FILES, "BASALT_TEST_STREAMS": join(HERE, "Terminal", "streams")})
+    parts = [("shells", ("Code", "Command", "Screen", "Session"), ""), ("box", ("View",), "")] + [("window " + p, ("Tray", "Window") if p == "3" else ("Window",), p) for p in ("1", "2", "3", "45", "6", "7", "8")]
+    def part(n):
+        name, classes, which = parts[n]
+        with StandIn("fakeask.py", 18861 + n):
+            test("Terminal " + name, "Terminal", folder("terminal-%d" % n), options.lang, options.theme, *classes, limit=300,
+                 env={"BASALT_TEST_FILES": FILES, "BASALT_TEST_STREAMS": join(HERE, "Terminal", "streams"), "BASALT_TEST_ASK": "http://127.0.0.1:%d" % (18861 + n), "TKPART": which or "1234567"})
+    front = [n for n in range(len(parts)) if parts[n][2] in ("", "3") and parts[n][0] != "box"]
+    for go in (front, [n for n in range(len(parts)) if n not in front]):
+        with concurrent.futures.ThreadPoolExecutor(len(go)) as pool: list(pool.map(part, go))
 
 
 def comb():
@@ -274,6 +298,7 @@ if __name__ == "__main__":
     if os.path.exists(old): sys.exit("A tray that starts replaces " + old + " by an entry of its own. Start your BasaltTray once first.")
     os.makedirs(RUN, exist_ok=True)
     make_files()
+    if asleep(): os.environ["BASALT_TEST_ASLEEP"] = "1"; print("The monitors are asleep: the processor draws the windows now. A check of how smoothly something moves can fail by that.", flush=True)
     with concurrent.futures.ThreadPoolExecutor(3) as pool: wrong = [w for w in pool.map(build, sorted(set(chosen))) if w]
     if wrong: sys.exit("\n".join(wrong))
     if not options.suites and subprocess.run([sys.executable, join(HERE, "texts.py")]).returncode: failed.append("texts")

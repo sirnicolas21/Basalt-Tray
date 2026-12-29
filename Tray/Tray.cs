@@ -37,7 +37,8 @@ class Tray : ApplicationContext
     SettingsWindow window;
     ModelsWindow models;
     ServersWindow others;
-    AskWindow quick;
+    readonly List<AskWindow> asks = new List<AskWindow>();      // Quick ask: one window, and one more with a terminal
+    internal static Func<System.Threading.Tasks.Task<string>> Selected = Selection.Copy;        // the tests leave the user's own programs alone
     BotsWindow botsWindow;
     AboutWindow aboutWindow;
     readonly Hotkey hotkeys;
@@ -119,8 +120,8 @@ class Tray : ApplicationContext
         manage = new Ui.Entry(ShowModels);
         farItem = new Ui.Entry(() => ShowServers());
         askItem = new Ui.Entry(() => OpenAsk(settings.Bots[0], "", IntPtr.Zero));
-        // The bots, at the one that Quick ask shows now. Its window closes for that, as with its own link.
-        botsItem = new Ui.Entry(() => { Settings.Bot at = quick != null ? quick.Bot : settings.Bots[0]; if (quick != null) quick.Close(); ShowBots(at); });
+        // The bots, at the one that Quick ask shows now. Its window closes for that, as with its own link, unless a command runs in its terminal.
+        botsItem = new Ui.Entry(() => { Settings.Bot at = asks.Count > 0 ? asks[asks.Count - 1].Bot : settings.Bots[0]; if (Unasked()) ShowBots(at); });
         rollback = new Ui.Entry(() => { if (server.Remote) return; bool was = server.Running; Stop(); GoBack(null, was); });
         log = new Ui.Entry(ShowLog);
         about = new Ui.Entry(ShowAbout);
@@ -367,14 +368,18 @@ class Tray : ApplicationContext
         {
             Settings.Bot bot = settings.Bots[which];
             IntPtr from = Native.GetForegroundWindow();
-            if (quick != null)
+            AskWindow open = Asked(bot);
+            // The one with the terminal, behind other windows, is gone back to by OpenAsk.
+            if (open != null && (open.Handle == from || bot.Kind != Settings.Terminal))
             {
-                bool front = quick.Handle == from, same = quick.Bot == bot;
-                quick.Close();
+                // A command that runs in its terminal would end with the window: the first press only says so there.
+                if (!open.MayClose()) return;
+                bool front = open.Handle == from, same = open.Bot == bot || bot.Kind == Settings.Terminal;
+                open.Close();
                 if (front && same) return;
                 if (front) from = IntPtr.Zero;      // the text of a window that is gone now
             }
-            string text = from == IntPtr.Zero ? "" : await Selection.Copy();
+            string text = from == IntPtr.Zero ? "" : await Selected();
             if (!quitting) OpenAsk(bot, text, from);
         }
         finally { picking = false; }
@@ -383,12 +388,44 @@ class Tray : ApplicationContext
     void OpenAsk(Settings.Bot bot, string text, IntPtr from)
     {
         if (botsWindow != null) { botsWindow.Activate(); return; }
-        if (quick != null) quick.Close();
-        var w = quick = new AskWindow(settings, server, bot, text, from) { Failed = t => { if (!quitting) Balloon(t, ToolTipIcon.Warning); } };
+        if (!Room(null, bot, text)) return;
+        var w = new AskWindow(settings, server, bot, text, from) { Failed = t => { if (!quitting) Balloon(t, ToolTipIcon.Warning); } };
+        asks.Add(w);
         signals.Watch(w);
-        w.Setup = () => { Settings.Bot at = w.Bot; w.Close(); ShowBots(at); };
-        w.Closed += (s, e) => { if (quick == w) quick = null; };
+        w.Setup = () => { Settings.Bot at = w.Bot; if (Unasked()) ShowBots(at); };
+        w.May = b => Room(w, b, "");
+        w.Closed += (s, e) => asks.Remove(w);
+        w.Deactivated += (s, e) => { if (w.Bot.Kind == Settings.Terminal) Lift(w, true); };
         w.Show();
+    }
+
+    // The windows of the other bots lie over all others, or, while the one with the terminal is brought to the front, under that.
+    void Lift(AskWindow terminal, bool up) { foreach (AskWindow w in asks) if (w != terminal && w.Topmost != up) w.Topmost = up; }
+
+    // The open window whose place a bot's takes. The one with the terminal is apart: it has a shell in it that is worked with, and
+    // stays while another bot is asked something.
+    AskWindow Asked(Settings.Bot bot, AskWindow but = null) { return asks.Find(w => w != but && w.Bot.Kind == Settings.Terminal == (bot.Kind == Settings.Terminal)); }
+
+    // Makes room for a bot, in a new window or in the one that it was picked in. There is one terminal at most: when it is open
+    // already, that window comes to the front in place of another one, with the text in its question, and this is false.
+    bool Room(AskWindow into, Settings.Bot bot, string text)
+    {
+        AskWindow open = Asked(bot, into);
+        if (open == null) return true;
+        if (bot.Kind == Settings.Terminal) { Lift(open, false); open.Bring(text); return false; }
+        open.Close();
+        return true;
+    }
+
+    // Whether a command runs in the terminal.
+    bool Working { get { return asks.Any(w => w.Working); } }
+
+    // The bots are changed while none is asked. Says whether all the windows are closed now.
+    bool Unasked()
+    {
+        foreach (AskWindow w in asks) if (!w.MayClose()) { Lift(w, false); w.Bring(); return false; }
+        foreach (AskWindow w in asks.ToArray()) w.Close();
+        return true;
     }
 
     void ShowBots(Settings.Bot at)
@@ -600,7 +637,8 @@ class Tray : ApplicationContext
         var q = new Question(Lang.T("Basalt should not run as a Windows service from here, only from Program Files.\n\n"
             + "A service has full rights over this PC, and any program can change the files in {0}. In Program Files that takes your permission.", here) + "\n\n"
             + Lang.T("To move, BasaltTray closes completely, moves itself and its settings to {0}, and starts again from there with the service. "
-            + "Basalt is downloaded again for that (about 100 MB, and its Python), and its old copy here is deleted. The models stay where they are.", there),
+            + "Basalt is downloaded again for that (about 100 MB, and its Python), and its old copy here is deleted. The models stay where they are.", there)
+            + (Working ? "\n\n" + Lang.T("The command that is running in the terminal would be ended.") : ""),
             quiet, Lang.T("Move it now"), Lang.T("Cancel"), Lang.T("I'll move it myself"));
         Wait(q);
         if (quitting || !q.Yes && !q.Other) return;
@@ -639,7 +677,8 @@ class Tray : ApplicationContext
             var q = new Question(Lang.T("Move BasaltTray to {0}?\n\nBasaltTray closes completely, moves itself, its settings and Basalt there, and starts again from there. The models stay where they are.", to)
                 + (server.AsService ? "\n\n" + Lang.T("The Windows service is removed, because it runs only from Program Files. Basalt then runs only while BasaltTray does.") : "")
                 + (kept ? "\n\n" + Lang.T("Windows asks for permission to clear {0}.", root.TrimEnd('\\')) : "")
-                + (Place.Files.Any(f => File.Exists(Path.Combine(to, f))) ? "\n\n" + Lang.T("The settings that are in {0} now are replaced.", to) : ""),
+                + (Place.Files.Any(f => File.Exists(Path.Combine(to, f))) ? "\n\n" + Lang.T("The settings that are in {0} now are replaced.", to) : "")
+                + (Working ? "\n\n" + Lang.T("The command that is running in the terminal would be ended.") : ""),
                 false, Lang.T("Move it now"), Lang.T("Cancel"), Lang.T("Other folder…"));
             Wait(q);
             if (quitting || !q.Yes && !q.Other) return null;
@@ -733,7 +772,7 @@ class Tray : ApplicationContext
             if (others != null) others.Close();
             if (botsWindow != null) botsWindow.Close();
             if (aboutWindow != null) aboutWindow.Close();
-            if (quick != null) quick.Close();
+            foreach (AskWindow w in asks.ToArray()) w.Close();
             hotkeys.Dispose();
             AskWindow.Settle(hurry ? 1000 : 4000);
             menu.IsOpen = false;
@@ -844,19 +883,24 @@ class Tray : ApplicationContext
         if (f == null || offering || quitting) return;
         if (busy) { Balloon(Lang.T("Basalt is downloading or installing right now. Try again when that is done."), ToolTipIcon.Info); return; }
         offering = true;
+        bool ends = Working;
         try
         {
             var q = new Question(Lang.T("Update BasaltTray from {0} to {1}?\n\nIt closes, and starts again as the new version.", Renewal.Own, f.Name)
                 + (server.Running && !server.AsService ? " " + Lang.T("Basalt restarts with it. A request that is running would be cut off.") : "")
-                + (Place.Kept(root) ? "\n\n" + Lang.T("Windows asks for permission, because BasaltTray is in Program Files.") : ""),
+                + (ends ? " " + Lang.T("The command that is running in the terminal would be ended.") : "")
+                + (Place.Kept(root) && placed != f.Tag ? "\n\n" + Lang.T("Windows asks for permission, because BasaltTray is in Program Files.") : ""),
                 false, Lang.T("Update now"), Lang.T("Not now"), Lang.T("What is new")) { Aside = () => Launch(f.Page) };
             Wait(q);
             if (quitting || !q.Yes) return;
         }
         finally { offering = false; }
         if (busy) { Balloon(Lang.T("Basalt is downloading or installing right now. Try again when that is done."), ToolTipIcon.Info); return; }
-        Work(Lang.T("Updating BasaltTray"), j => Take(j, f), false);
+        Work(Lang.T("Updating BasaltTray"), j => { Outcome o = Take(j, f); o.Ends = ends; return o; }, false);
     }
+
+    // The release that is in this program's place already, under Program Files, while this one goes on: a command ran in the terminal.
+    string placed;
 
     // On a worker thread. Has the new BasaltTray ready. What is left takes place after the tray has closed.
     Outcome Take(Job j, Renewal.Found f)
@@ -864,9 +908,11 @@ class Tray : ApplicationContext
         string exe = Environment.ProcessPath, fresh = null, update = Place.Log(data, "update.log"), language = settings.Language, theme = settings.Theme;
         if (Place.Kept(root))
         {
-            int code = Place.Raise(-1, "--renew", f.Tag, language, theme);
+            // Once it is in its place it is not fetched again: the program there is the new one, for which nothing newer is out.
+            int code = placed == f.Tag ? 0 : Place.Raise(-1, "--renew", f.Tag, language, theme);
             if (code == -1 || code == Mover.Cancelled) throw new OperationCanceledException();
             if (code != 0) return new Outcome { Error = Lang.T("BasaltTray could not be updated to {0}. Details are in logs\\update.log.", f.Name) };
+            placed = f.Tag;
         }
         else fresh = Renewal.Fetch(j, f, Path.GetDirectoryName(exe));
         return new Outcome { Then = () => Renewal.Go(exe, fresh, f.Tag, update, language, theme) };
@@ -886,7 +932,9 @@ class Tray : ApplicationContext
                 return null;
             }
             Outcome o = Take(j, f);
-            return o.Then != null ? o : null;
+            if (o.Then == null) return null;
+            Later(() => Know(f, true));     // for when it has to wait
+            return o;
         }
         catch (OperationCanceledException) when (!j.Cancelled) { return null; }      // no permission: Basalt starts all the same
         catch (Exception e) when (Renewal.Lost(e) || e is UnauthorizedAccessException)
@@ -966,7 +1014,9 @@ class Tray : ApplicationContext
             {
                 busy = idled = false;
                 overlay.SetFetch(-1, false);
-                if (o.Then != null) { Next = o.Then; End(false); return; }
+                if (o.Then != null && (o.Ends || !Working)) { Next = o.Then; End(false); return; }
+                // A command in the terminal would end with the tray. The user has not agreed to that: it runs only since.
+                if (o.Then != null) Balloon(Lang.T("BasaltTray was not updated, because a command is running in the terminal. Click here to update it when that is done."), ToolTipIcon.Info, null, Offer);
                 if (o.Offer != null) Later(Offer);      // once this is done
                 trial = o.Updated;
                 // The About window says it itself while it is open. A newer BasaltTray has its line there, and what can be clicked is a notification.

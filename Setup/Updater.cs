@@ -13,6 +13,7 @@ class Outcome
     public string Message, Error, Link;
     public Renewal.Found Offer;         // a newer BasaltTray, to ask the user about
     public Action Then;                 // the tray closes, and this is what follows
+    public bool Ends;                   // the user knows that what runs in the terminal ends with that
 }
 
 // Installs Basalt from its GitHub releases, keeps it up to date, and goes back a version.

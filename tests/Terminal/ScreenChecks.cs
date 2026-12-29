@@ -142,6 +142,244 @@ static class ScreenChecks
         }
     }
 
+    // What stands below the prompt, how many prompts there were, and what a command that runs has shown.
+    // Which command was the last one, for a screen that is told what goes to the shell.
+    static void Sent()
+    {
+        string cls = "\e[2J\e[?25l\e[H" + string.Concat(Enumerable.Repeat("\e[K\r\n", 23)) + "\e[K"; TermScreen s;
+        // Types a line, as the shell shows it, and presses Enter. And the prompt of cmd.
+        Action<TermScreen, string, string> types = (to, line, shows) => { foreach (char c in line) { to.Sent(c.ToString()); Feed(to, c.ToString()); } to.Sent("\r"); Feed(to, "\r\n" + shows); };
+        string cmd = Prompt("", @"C:\f"), ps = Prompt("0", @"C:\f"), bad = Prompt("1", @"C:\f"), idle = Prompt("-", @"C:\f"); Func<TermScreen, string> of = x => { var b = x.Block(); return b == null ? "none" : b.Command + ": " + b.Text.Replace("\r\n", "|") + (b.Failed == null ? "" : b.Failed == true ? " (failed)" : " (ok)"); }, on = x => { var b = x.Going(); return b == null ? "none" : b.Command + ": " + b.Text.Replace("\r\n", "|"); };
+
+        // ---- cmd shows its prompt before each command of a loop or of a batch file ----
+        s = Fed(cmd); types(s, "ver", "1.0\r\n" + cmd); types(s, "for %i in (1 2) do echo row %i", "\r\n" + cmd + "echo row 1 \r\nrow 1\r\n"); string first = on(s) + " / " + of(s); Feed(s, "\r\n" + cmd + "echo row 2 \r\nrow 2\r\n"); string second = on(s); Feed(s, "\r\n" + cmd); string whole = "for %i in (1 2) do echo row %i: P> for %i in (1 2) do echo row %i||P> echo row 1|row 1";
+        T.Check("a loop of cmd, which shows its prompt for each round, is one command with all that it showed, while it runs and when it has ended", first.Begins(whole + " / ") && second == whole + "||P> echo row 2|row 2" && of(s) == second && s.AtPrompt && !s.Running, first + " // " + second + " // " + of(s));
+        types(s, "dir", "x\r\n" + cmd); string then = of(s); s.Sent("ty"); Feed(s, "ty"); s.Sent("\x03"); Feed(s, "^C\r\n" + cmd); string half = of(s); s.Sent("\r"); Feed(s, "\r\n" + cmd); string enter = of(s); s.Sent("\x03"); Feed(s, "^C\r\n" + cmd);
+        T.Check("        the next command is another one. A line that was dropped with Ctrl+C is none, and an Enter alone is none", then == "dir: P> dir|x" && half == then && enter == then && of(s) == then, then + " // " + half + " // " + enter + " // " + of(s));
+        s = Fed(cmd); types(s, "ping", "reply\r\n"); s.Sent("dir\r"); Feed(s, "reply\r\n" + cmd + "dir\r\nx\r\n" + cmd); then = of(s); s.Sent("cd ..\rfor %i in (1 2) do (\recho %i\r)\r"); Feed(s, "cd ..\r\n" + cmd + "for %i in (1 2) do (\r\nMore? echo %i\r\nMore? )\r\n\r\n" + cmd + "(echo 1 )\r\n1\r\n\r\n" + cmd + "(echo 2 )\r\n2\r\n\r\n" + cmd);
+        T.Check("        one that was typed while another ran, and each line of a paste, is a command of its own", then == "dir: P> dir|x" && of(s) == "for %i in (1 2) do (: P> for %i in (1 2) do (|More? echo %i|More? )||P> (echo 1 )|1||P> (echo 2 )|2", then + " // " + of(s));
+        s = Fed(cmd); types(s, "build.bat", "\r\n" + cmd + "pause\r\nPress any key"); s.Sent("\r"); Feed(s, "\r\n\r\n" + cmd + "echo done\r\ndone\r\n"); s.Resize(70, 20); Feed(s, "\r\n" + cmd);
+        TermScreen b = Fed(cmd); b.Sent("a.bat\r"); Feed(b, "a.bat\r\n\r\n"); b.Sent("pause now\r"); Feed(b, cmd + "pause\r\nPress any key"); T.Check("        one that shows how a line begins that was typed ahead runs on", b.Running && !b.AtPrompt && on(b).StartsWith("a.bat: "), b.Running + " " + on(b));
+        T.Check("        a batch file too, with an Enter that a program in it asked for, and with a new size meanwhile", of(s) == "build.bat: P> build.bat||P> pause|Press any key||P> echo done|done", of(s));
+
+        // ---- a long line at the bottom of the screen, where the console sends a new line for the row that it goes on in ----
+        Action<TermScreen> wraps = to => { to.Sent("echo " + new string('a', 80)); Feed(to, "echo " + new string('a', 72) + "\r\n\e[23;80H" + new string('a', 9)); };
+        s = Fed(string.Concat(Enumerable.Repeat("x\r\n", 30)) + ps); wraps(s); s.Resize(90, 24); bool idles = !s.Running && s.Lost; s = Fed(string.Concat(Enumerable.Repeat("x\r\n", 30)) + ps); wraps(s); idles &= !s.Running && s.AtPrompt; s.Sent("\r"); Feed(s, "\r\n" + string.Concat(Enumerable.Repeat("y\r\n", 6000))); string wrapped = s.Going().Command; Feed(s, bad); var full = s.Block();
+        T.Check("a long line that goes on in the next row at the bottom is not entered by that, and it is known whole when all that it began with has gone", idles && wrapped == "echo " + new string('a', 80) && full != null && full.Command == wrapped && full.Failed == true && full.Text.StartsWith("P> " + wrapped + "\r\n[… ") && full.Text.EndsWith("\r\ny"), idles + " " + wrapped + " " + (full == null ? "none" : full.Command));
+        s = Fed(string.Concat(Enumerable.Repeat("x\r\n", 30)) + ps); s.Sent("echo " + new string('a', 80) + "\r"); Feed(s, "echo " + new string('a', 72) + "\r\n\e[23;80H" + new string('a', 9) + "\r\ny\r\n"); T.Check("        also when it was entered before the console had shown it", s.Going().Command == wrapped && s.Running, s.Going().Command);
+        foreach (string p in new[] { ps, cmd })
+        {
+            // PowerShell writes a line anew with each key, and now and then with a new line of its own in it.
+            string begin = "echo " + new string('c', 72), rest = " -d e"; s = Fed(string.Concat(Enumerable.Repeat("x\r\n", 30)) + p); types(s, "one", "1\r\n" + p); s.Sent(begin + rest); Feed(s, begin + "\e[m\r\n" + rest + "\e[K"); bool still = !s.Running && s.AtPrompt && !s.Empty && of(s).StartsWith("one: "); s.Sent("\r"); Feed(s, "\r\nc\r\n"); string all1 = on(s); Feed(s, p); string ran1 = of(s);
+            s.Sent(begin + rest + "\r"); Feed(s, begin + "\e[m\r\n" + rest + "\e[K\e[m\r\nc\r\n"); string all2 = on(s); Feed(s, p); s.Sent("sleep\r"); s.Sent(begin + rest + "\r"); Feed(s, "sleep\r\n" + p + begin + "\e[m\r\n" + rest + "\e[K\e[m\r\nc\r\n"); string all3 = on(s);
+            T.Check("        nor by one that comes in the middle of it, typed, entered at once, or typed ahead", still && all1.StartsWith(begin + rest + ": ") && ran1.StartsWith(begin + rest + ": ") && all2 == all1 && all3 == all1, still + " " + all1 + " // " + ran1 + " // " + all2 + " // " + all3);
+            Feed(s, p); s.Sent("\x02"); Feed(s, begin + "\r\n\e[23;80Hc" + rest); bool fetched = !s.Running && s.AtPrompt && !s.Empty; s.Sent("\r"); Feed(s, "\r\nc\r\n");
+            T.Check("        nor is one that a key fetched, as arrow up does", fetched && on(s) == all1, fetched + " " + on(s));
+            s = Fed(string.Concat(Enumerable.Repeat("x\r\n", 30)) + p); types(s, "one", "1\r\n" + p); string words = "echo " + new string('b', 71); s.Sent(words + " c"); Feed(s, words + " \r\n\e[23;80H c"); bool typing = !s.Running && s.Going() == null && of(s).StartsWith("one: "); s.Sent("\r"); Feed(s, "\r\nc\r\n"); string goes = on(s); Feed(s, p);
+            T.Check("        nor is a line that has a blank at that place, and the command before is not taken for it", typing && goes.StartsWith(words + " c: ") && s.Block().Command == words + " c" && s.Block().Text.EndsWith("\r\nc"), typing + " " + goes + " // " + of(s));
+            // Several blanks there, and then a new size while it runs.
+            words = "echo " + new string('d', 70); Action again = () => { s.Sent(words + "    e\r"); Feed(s, words + "  \r\n\e[23;80H   e\r\ne\r\n"); }; again(); Feed(s, p); string done = s.Block().Command; again(); goes = s.Going().Command; s.Resize(60, 23); Feed(s, "\e[HP> " + words + "    e\e[K\r\ne\e[K\r\n\e[J"); string later = s.Going() == null ? "none" : s.Going().Command + "/" + s.Going().Text;
+            T.Check("        and several blanks there stay as many, also after a new size", goes == words + "    e" && done == goes && later == goes + "/P> " + goes + "\r\ne", goes + " // " + done + " // " + later);
+        }
+
+        // ---- PowerShell shows it once more after Ctrl+C and after Ctrl+L, and says that nothing ran ----
+        s = Fed(ps); types(s, "ping -t", "reply\r\n"); s.Sent("\x03"); Feed(s, "^C\r\n" + bad); then = of(s); s.Sent("\x03"); Feed(s, "^C\r\n" + idle); half = of(s); s.Sent("ty"); Feed(s, "ty"); s.Sent("\x03"); Feed(s, "^C\r\n" + idle); string open = of(s); s.Sent("if (1) {\r"); Feed(s, "if (1) {\r\n>> "); s.Sent("\x03"); Feed(s, "^C\r\n" + idle);
+        T.Check("in PowerShell a Ctrl+C at the prompt is no command either, also behind an input of several lines, and how the last one went stays as it was", then == "ping -t: P> ping -t|reply|^C (failed)" && half == then && open == then && of(s) == then && s.Failed == true, then + " // " + half + " // " + of(s) + " " + s.Failed);
+        s.Sent("\x02"); Feed(s, "build\r\nerror\r\n" + bad); string keyed = of(s); s.Sent("hal\x07"); Feed(s, "hal\r" + idle + "hal"); half = of(s) + " " + s.Empty; s.Resize(70, 20); Feed(s, "\e[H\e[2J\e[HP> hal\r\n"); s.Sent("\x02"); Feed(s, "\rP> other\r\n" + ps);
+        T.Check("        a line that a key of the user's own enters is one, a key that has the prompt written again changes nothing, and after a new size such a line is not taken for the one before", keyed == "build: P> build|error (failed)" && half == keyed + " False" && of(s) == "none" && s.Failed == false, keyed + " // " + half + " // " + of(s) + " " + s.Failed); s = Fed(ps);
+        types(s, "$x = Read-Host", ""); s.Sent("abc\r"); Feed(s, "abc\r\n" + ps); then = of(s); s.Sent("ty"); Feed(s, "ty"); s.Sent("\x03"); Feed(s, "^C\r\n" + idle); half = of(s); s.Sent("dir\t\r"); s.Sent("cd \x1b[D\r"); Feed(s, "dir\r\nx\r\n" + ps + "cd ..\r\n" + ps);
+        T.Check("        what a program asked for is no command, one that was typed ahead with other keys than letters is", then == "$x = Read-Host: P> $x = Read-Host|abc (ok)" && half == then && of(s) == "cd ..: P> cd .. (ok)", then + " // " + half + " // " + of(s));
+        // The bytes are those of PowerShell 5.1: it marks the prompt where the old one stood, and goes to the top after that.
+        s = Fed(ps); types(s, "one", "1\r\n" + ps); s.Sent("ec"); Feed(s, "ec"); s.Sent("\f"); Feed(s, cls + "\e[5;5H\e[?25h\e[?25l" + Ended("-") + "\e]9;9;C:\\f" + St + "\e]133;A;" + N + St + "\e[HP> \e]133;B;" + N + St + "ec\e[?25h"); string cleared = of(s) + " " + s.Failed; types(s, "ho", "error\r\n" + bad);
+        T.Check("        after Ctrl+L nothing is given of what was cleared, and the next command counts from its prompt on, at the top", cleared == "none " && of(s) == "echo: P> echo|error (failed)", cleared + " // " + of(s));
+        s = Fed(ps); types(s, "work", "1\r\n2\r\n" + cls + "\e[H3\r\n"); string going = on(s); Feed(s, "4\r\n" + ps); T.Check("        of a program that clears the screen, what came since counts, behind the command", going == "work: P> work|3" && of(s) == "work: P> work|3|4 (ok)", going + " // " + of(s));
+
+        // ---- a new size ----
+        Func<string, string> two = how => Ended(how) + "\e]9;9;C:\\f" + St + "\e]133;A;" + N + St + "[main]\r\nP> \e]133;B;" + N + St;
+        s = Fed(two("0")); types(s, "one", "1\r\n" + two("1")); s.Resize(70, 20); s.Resize(90, 22); Feed(s, "\e[H[main]\e[K\r\nP> one\e[K\r\n1\e[K\r\n[main]\e[K\r\nP> \e[K\e[J\e[5;4H"); then = of(s); s.Sent("\r"); Feed(s, "\r\n" + two("-")); enter = of(s); s.Resize(80, 24); types(s, "two", "2\r\n" + two("0"));
+        T.Check("after a new size the last command stays, and the first one that is entered then is known by the prompt that it stands behind, here one of two lines", then == "one: [main]|P> one|1 (failed)" .Replace(" (failed)", " (failed)") && enter == then && of(s) == "two: [main]|P> two|2 (ok)", then + " // " + enter + " // " + of(s));
+        s = Fed(two("0") + "x"); s.Sent("\b"); Feed(s, "\b \b"); types(s, "ping 日本", "a\r\n"); s.Resize(70, 20); Feed(s, "\e[H\e[2J\e[H[main]\r\nP> ping 日本\r\na\r\nb\r\n"); going = on(s); Feed(s, "P> ping\r\nc\r\n" + two("0"));
+        T.Check("        a command that ran then is found again by its line, also when the screen is cleared for the new one", going == "ping 日本: [main]|P> ping 日本|a|b" && of(s) == "ping 日本: [main]|P> ping 日本|a|b|P> ping|c (ok)", going + " // " + of(s));
+        s = Fed(ps); types(s, "less x", "\e[?1049hpage"); going = on(s); Feed(s, "\e[?1049l\e[2J\e[HP> less x\r\n" + ps); T.Check("        and so is a program that drew on the other screen", going == "none" && of(s) == "less x: P> less x (ok)", going + " // " + of(s));
+
+        s = Fed(ps); s.Resize(70, 20); bool early = s.Empty; Feed(s, "\e[HP> \e[K\e[J\e[1;4H"); bool stands = s.Empty; Feed(s, "dir"); bool typed = s.Empty; Feed(s, "\b\b\b\e[K"); bool undone = s.Empty; Feed(s, "\e[1;9H"); bool further = s.Empty; Feed(s, "\e[1;2H"); bool inside = s.Empty; Feed(s, "\e[1;4H\e7\r\nx\e8"); bool below = s.Empty; Feed(s, "\e7\r\n\e[K\e8\e[1;1HQ\e[1;4H"); bool others = s.Empty;
+        T.Check("        a line that reads as the prompt did, with nothing more, is that prompt with nothing typed", !early && stands && !typed && undone && further && !inside && !below && !others && s.Lost && !s.Running, string.Join(" ", early, stands, typed, undone, further, inside, below, others));
+
+        // ---- a second run of the same command, and the first one still stands above it ----
+        // The console writes its screen once more, with its lines laid out for the new width.
+        Func<int, int, string[], string> anew = (columns, rows, lines) =>
+        {
+            string[] laid = lines.SelectMany(l => l.Length == 0 ? new[] { "" } : Enumerable.Range(0, (l.Length + columns - 1) / columns).Select(i => l.Substring(i * columns, Math.Min(columns, l.Length - i * columns)))).TakeLast(rows).ToArray();
+            return "\e[?25l\e[8;" + rows + ";" + columns + "t\e[H" + string.Concat(laid.Select((l, i) => l + (l.Length == columns ? "" : "\e[K" + (i < laid.Length - 1 ? "\r\n" : "")))) + string.Concat(Enumerable.Repeat("\r\n\e[K", rows - laid.Length)) + "\e[" + laid.Length + ";" + (laid.Last().Length + 1) + "H\e[?25h";
+        };
+        string head = new string('h', 70);
+        foreach (string p in new[] { ps, cmd })
+        {
+            string how = p == ps ? " (ok)" : ""; string[] five = Enumerable.Range(1, 5).Select(i => i + " " + new string('x', 48)).ToArray();
+            Func<TermScreen> twice = () => { TermScreen t = Fed(p, 60, 10); types(t, "build", "an old error\r\n" + p); types(t, "echo secret", "secret\r\n" + p); types(t, "other", string.Concat(Enumerable.Range(0, 8).Select(i => "o" + i + "\r\n")) + p); types(t, "build", string.Join("\r\n", five) + "\r\n"); return t; };
+            s = twice(); string newer = on(s); s.Resize(52, 10); Feed(s, anew(52, 10, five.Prepend("P> build").Prepend("o7").Append("").ToArray())); string stays = on(s); Feed(s, p); string stayed = of(s), gone = "";
+            foreach (int asks in new[] { 0, 1 }) { s = twice(); s.Resize(30, 10); if (asks == 1) on(s); Feed(s, anew(30, 10, five.Append("").ToArray())); gone += on(s) + " "; s.Resize(28, 8); s.Resize(26, 8); if (asks == 1) on(s); Feed(s, anew(26, 8, five.Append("").ToArray())); gone += on(s) + " "; Feed(s, "more\r\n" + p); gone += of(s) + " "; }
+            T.Check("a command that ran before too: with a new size nothing of the older run is given, also when the line of the newer one is pushed off the top", newer == "build: P> build|" + string.Join("|", five) && stays == newer && stayed == newer + how && gone == string.Concat(Enumerable.Repeat("none ", 6)), stays + " // " + stayed + " // " + gone);
+
+            // Both are on the screen after the first size, and nobody asks. The second one leaves the older line above the screen and pushes the newer one off.
+            s = Fed(p, 60, 10); types(s, "build", "an old error\r\n" + p); types(s, "build", string.Join("\r\n", five) + "\r\n"); s.Resize(52, 10); Feed(s, anew(52, 10, five.Prepend("P> build").Prepend("an old error").Prepend("P> build").Append("").ToArray()));
+            s.Resize(30, 8); Feed(s, anew(30, 8, five.Append("").ToArray())); gone = on(s); Feed(s, "more\r\n" + p); gone += " " + of(s);
+            T.Check("        also with two sizes, of which only the second one pushes it off", gone == "none none", gone);
+
+            string held = "", then1 = "";
+            foreach (string shows in new[] { "\e[2J\e[Hone\r\ntwo\r\n", string.Concat(Enumerable.Range(0, 5600).Select(i => i + "\r\n")) })
+            {
+                s = Fed(p); types(s, "b.bat", shows + p); string done = of(s); s.Sent("\e[A"); Feed(s, "b.bat"); bool same = of(s) == done; Feed(s, "\b\b\b\b\b\e[K"); same &= of(s) == done; Feed(s, "x"); same &= of(s) == done;
+                held += same + " "; then1 += done.Substring(0, Math.Min(20, done.Length)) + " ";
+            }
+            T.Check("        one whose line is gone, by a cleared screen or as too much came, keeps what it showed when the same command is typed again", held == "True True " && then1.Begins("b.bat: P> b.bat|"), held + then1);
+
+            // At 60 columns the prompt's first line takes two rows, at 90 it takes one.
+            string tall = p.Replace("P> ", head + "\r\nP> "), all = "next: " + head + "|P> next|n"; Func<TermScreen> atHead = () => { TermScreen t = Fed(tall, 60, 14); types(t, "echo secret", "secret\r\n" + tall); return t; };
+            s = atHead(); s.Resize(90, 14); Feed(s, anew(90, 14, new[] { head, "P> echo secret", "secret", head, "P> " })); types(s, "next", "n\r\n"); string next = on(s); Feed(s, tall); next += " " + of(s);
+            s = atHead(); types(s, "next", "n\r\n"); s.Resize(90, 14); Feed(s, anew(90, 14, new[] { head, "P> echo secret", "secret", head, "P> next", "n", "" })); next += " " + on(s); Feed(s, tall); next += " " + of(s);
+            T.Check("        a prompt of two lines, of which the first takes fewer rows in the new width, brings no row of the command before", next == all + " " + all + how + " " + all + " " + all + how, next.Replace(head, "HEAD"));
+        }
+        s = Fed(ps, 40, 10); types(s, "echo secret", string.Concat(Enumerable.Range(0, 30).Select(i => "secret " + i + "\r\n")) + ps); s.Sent("\x0c"); Feed(s, "\e[2J\e[H" + ps); string lastly = s.Last(60) + "/" + of(s); s = Fed(string.Concat(Enumerable.Range(0, 30).Select(i => "secret " + i + "\r\n")) + "\e[H\e[Jhere", 40, 10); lastly += "/" + s.Last(60); int kept = s.Kept; s = Fed("a\r\nb\e[2;1H\e[Jc", 40, 10); lastly += "/" + s.Last(60).Replace("\r\n", "|");
+        T.Check("after the screen was cleared nothing from before that is given as the last lines, though the lines above can still be scrolled to", lastly == "P>/none/here/a|c" && kept > 0, lastly + " " + kept);
+
+        s = Fed(string.Concat(Enumerable.Range(0, 30).Select(i => "row " + i + "\r\n")) + "\e[5;1H\e[Jnew", 40, 10); lastly = s.Last(60);
+        T.Check("        but one that is cleared from a lower row on keeps what is above that", lastly.Begins("row 0\r\n") && lastly.Ends("\r\nrow 24\r\nnew"), T.Show(lastly));
+
+        // ---- more than is kept ----
+        s = Fed(ps); types(s, "big", string.Concat(Enumerable.Range(0, 6000).Select(n => n + "\r\n"))); var b1 = s.Going(); Feed(s, bad); var b2 = s.Block();
+        T.Check("of a command that showed more than is kept, the rest is given behind its own line, and how it went is known", b1 != null && b1.Command == "big" && b1.Text.Begins("P> big\r\n[… ") && b1.Text.Ends("\r\n5999") && b2.Text == b1.Text && b2.Failed == true && b2.Lines > 5000, b1 == null ? "none" : T.Show(b1.Text.Substring(0, 80)));
+    }
+
+    static void Prompts()
+    {
+        TermScreen s = Fed(Prompt("0", @"C:\f")); bool clear = s.Empty; Feed(s, "\e7\r\nbck-i-search: _\e8"); bool search = s.Empty; Feed(s, "\e7\r\n\e[K\e8"); bool cleared = s.Empty; Feed(s, "\e7\e[7;1Hold\e8"); bool below = s.Empty;
+        T.Check("a prompt with something below it is not empty, as while PowerShell searches its history there. Once that is gone, it is again", clear && !search && cleared && !below && s.AtPrompt && !s.Running, clear + " " + search + " " + cleared + " " + below);
+        s = New(); long none = s.Prompts; Feed(s, Prompt("0", @"C:\f")); long one = s.Prompts; Feed(s, "dir\r\nx\r\n" + Prompt("0", @"C:\f")); long two = s.Prompts; Feed(s, Prompt("0", @"C:\f").Replace(N, "00000000000000000000000000000000") + "\e]133;B\a\e]133;B;\a"); long forged = s.Prompts;
+        T.Check("the prompts with their marks are counted, and none that a program only printed", none == 0 && one == 1 && two == 2 && forged == 2, none + " " + one + " " + two + " " + forged);
+        s = Fed(Prompt("0", @"C:\f")); bool lost0 = s.Lost; s.Resize(70, 24); bool lost1 = s.Lost; Feed(s, "\r\n" + Prompt("0", @"C:\f")); bool lost2 = s.Lost; Feed(s, "ping\r\nreply"); s.Resize(60, 24); bool lost3 = s.Lost;
+        T.Check("the marks of a prompt are lost with a new size, until the next one. Those of a command that ran are another matter", !lost0 && lost1 && !lost2 && !lost3 && s.Running, lost0 + " " + lost1 + " " + lost2 + " " + lost3);
+        s = Fed(Prompt("0", @"C:\f")); TermBlock idle = s.Going(); Feed(s, "ping -n 3 ::1"); TermBlock typing = s.Going(); Feed(s, "\r\n\r\nReply\r\n"); TermBlock going = s.Going(), same = s.Going(); Feed(s, "Reply\r\n"); TermBlock more = s.Going(); Feed(s, Prompt("0", @"C:\f")); TermBlock over = s.Going();
+        T.Check("a command that runs is given from its prompt to the last line it has shown, and none is while nothing runs", idle == null && typing == null && going != null && going.Command == "ping -n 3 ::1" && going.Text == "P> ping -n 3 ::1\r\n\r\nReply" && going.Lines == 3 && ReferenceEquals(going, same) && more.Lines == 4 && over == null && s.Block().Lines == 4,
+            going == null ? "none" : T.Show(going.Text) + " " + going.Lines);
+    }
+
+    // A line that just fills its row. The console has its cursor in the next one by then and does not say so, and what it sends for the Enter counts from there.
+    // These are the bytes that it sent, in a smaller size, and the rows are the ones that it had on its own screen.
+    static void Brims()
+    {
+        const int W = 40, H = 9; string a = new string('a', W - 8), line = "echo " + a, cmd = Prompt("", @"C:\f"), ps = Prompt("0", @"C:\f"), title = "\r\e]0;cmd.exe - echo\a\n\e]0;cmd.exe\a\n";
+        Func<string, int, TermScreen> at = (prompt, row) => Fed(string.Concat(Enumerable.Repeat("x\r\n", row)) + prompt, W, H);
+        Func<TermScreen, string> seen = to => { var b = to.Block(); return string.Join("|", Enumerable.Range(0, H).Select(r => Row(to, r)).Where(r => r != "x")).TrimEnd('|').Replace(a, "A") + " / " + (b == null ? "none" : b.Command.Replace(a, "A")) + (to.AtPrompt && to.Empty && !to.Running ? "" : " " + State(to)); };
+        // The line is shown, and then the Enter comes. Or it is pasted with it.
+        Func<string, int, string, string, string> typed = (prompt, row, shown, then) => { TermScreen to = at(prompt, row); to.Sent(line); Feed(to, shown); to.Sent("\r"); Feed(to, then + prompt); return seen(to); }, pasted = (prompt, row, shown, x) => { TermScreen to = at(prompt, row); to.Sent(line + "\r"); Feed(to, shown + prompt); return seen(to); };
+        string want = "P> echo A||A||P> / echo A", ink = "\e[?25l\e[93mecho \e[36m" + a;
+        string[] all = { typed(cmd, 2, line, "\r\n\e[?25l" + a + "\e[7;1H\e[?25h"), typed(cmd, 7, line, "\n" + a + title), typed(cmd, 8, line + "\r\n\e[8;40Ha\r\n", "\n" + a + title), pasted(cmd, 2, line + "\e[5;1H" + a + "\r\n\n", ""), pasted(cmd, 7, line + "\r\n\n\e[7;40Ha\e[9;1H" + a + title, ""), pasted(cmd, 8, line + "\r\n\e[8;40Ha\r\n\n" + a + title, "") };
+        T.Check("a line that just fills its row, in cmd: what it shows stands where the console has it, wherever the prompt is, typed or pasted with its Enter", all.All(r => r == want), string.Join(" // ", all));
+        want = "P> echo A||A|P> / echo A";
+        all = new[] { typed(ps, 2, ink + "\e[?25h", "\e[m\r\n" + a + "\r\n"), typed(ps, 7, ink + "\e[?25h", "\e[m\n" + a + "\r\n"), typed(ps, 8, ink + "\e[m\r\n\e[?25h", "\n" + a + "\r\n"), pasted(ps, 2, ink + "\e[5;1H\e[?25h\e[m" + a + "\r\n", ""), pasted(ps, 7, ink + "\e[?25h\e[m\r\n\n\e[36m\e[7;40Ha\e[m\e[9;1H" + a + "\r\n", ""), pasted(ps, 8, ink + "\e[m\r\n\e[?25h\n" + a + "\r\n", "") };
+        T.Check("        and in PowerShell", all.All(r => r == want), string.Join(" // ", all));
+
+        TermScreen s = at(cmd, 2); s.Sent(line); Feed(s, line); s.Sent("\x03"); Feed(s, "\r\n\r\n" + cmd); string cut = seen(s);
+        T.Check("        a Ctrl+C at such a line", cut == "P> echo A|||P> / none", cut);
+        string b1 = new string('b', W - 3), asks, asked, prints, printed, c = new string('c', W);
+        s = at(cmd, 2); s.Sent("set\r"); Feed(s, "set\r\nn: "); s.Sent(b1); Feed(s, b1); s.Sent("\r"); Feed(s, "\r\n\r\n" + cmd); asks = seen(s); s = at(ps, 2); s.Sent("ask\r"); Feed(s, "ask\r\nn: "); s.Sent(b1); Feed(s, b1); s.Sent("\r"); Feed(s, "\r\nend\r\n" + ps); asked = seen(s);
+        string b2 = b1 + new string('b', W); s = at(cmd, 2); s.Sent("set\r"); Feed(s, "set\r\nn: "); s.Sent(b2); Feed(s, b2); s.Sent("\r"); Feed(s, "\r\n\r\n" + cmd); string longer = seen(s);
+        T.Check("        an answer to a program that does, also in its second row", asks == "P> set|n: " + b1 + "|||P> / set" && asked == "P> ask|n: " + b1 + "||end|P> / ask" && longer == "P> set|n: " + b1 + "|" + new string('b', W) + "|||P> / set", asks + " // " + asked + " // " + longer);
+        s = at(cmd, 1); s.Sent("echo " + c + "\r"); Feed(s, "echo " + c + "\r\n" + c + "\r\n" + c + "\r\nend\r\n\r\n" + cmd); prints = seen(s); s = at(ps, 1); s.Sent("two\r"); Feed(s, "two\r\n" + c + "\r\n" + c + "\r\nend\r\n" + ps); printed = seen(s);
+        T.Check("        but not the rows that a program fills, whatever is in them", prints == "P> echo " + c.Substring(8) + "|cccccccc|" + c + "|" + c + "|end||P> / echo " + c && printed == "P> two|" + c + "|" + c + "|end|P> / two", prints + " // " + printed);
+        // One letter was taken back, and a blank is where it was. The console sends no new line for the Enter then.
+        string less = line.Substring(1); s = at(ps, 2); s.Sent(less + "x"); Feed(s, "\e[93m" + less + "\e[37mx\e[?25h"); s.Sent("\x7f"); s.Sent("\r"); Feed(s, "\e[m\e[?25l\e[93m\e[3;4H" + less + " \e[?25h\e[mout\r\n" + ps); string back = seen(s);
+        T.Check("        and one that is a place shorter after a Backspace, where the output comes with no new line", back == "P> " + less.Replace(a, "A") + "|out|P> / " + less.Replace(a, "A"), back);
+
+        // ---- from the Enter on ----
+        s = at(ps, 2); s.Sent("dir"); Feed(s, "dir"); bool still = s.AtPrompt && !s.Running && s.Going() == null; s.Sent("\r"); bool runs = s.Running && !s.AtPrompt && !s.Empty && s.Going().Command == "dir"; Feed(s, "\r\n"); runs &= s.Running; Feed(s, "x\r\n" + ps); bool ended = !s.Running && s.AtPrompt; s.Sent("\r"); ended &= !s.Running && s.AtPrompt;
+        T.Check("a command runs from its Enter on, also before the shell has shown anything for it. An Enter alone runs none", still && runs && ended, still + " " + runs + " " + ended);
+
+        // ---- the bar of Write-Progress, near the top of the screen ----
+        string gap = new string(' ', W), bar = "\e[?25l\e[38;5;11m\e[48;5;6m\e[3;1H" + gap + " work".PadRight(W) + gap + "\e[5;1H\e[?25h", put = "\e[?25l\e[m\e[3;1H" + "P> work".PadRight(W) + "9".PadRight(W), during = "", after = ""; TermBlock g; bool over = true;
+        foreach (string keys in new[] { "\e[A", "work" })
+        {
+            s = Fed("P> echo secret\r\nsecret\r\n" + ps, W, H); s.Sent(keys); Feed(s, "work"); s.Sent("\r"); Feed(s, "\e[m" + bar + "\n"); g = s.Going(); during = g == null ? "none" : g.Command + ": " + g.Text; over &= s.Running && !s.AtPrompt; Feed(s, put + "\e[5;1H\e[?25h" + ps); g = s.Block(); after = g == null ? "none" : g.Command + ": " + g.Text;
+            T.Check("a bar over the prompt's own row: the command is still known, and nothing from above it is taken for its own", over && during.Begins("work: P> work\r\n") && !during.Contains("secret") && after == "work: P> work\r\n9" && s.Block().Failed == false, keys.Length + " " + over + " " + T.Show(during) + " // " + T.Show(after) + " // " + Rows(s, H));
+        }
+        // With a new size the console takes the rows that it put back for one line, with the blanks between them.
+        s.Resize(W + 10, H); Feed(s, "\e[?25l\e[HP> echo secret\e[K\r\nsecret\e[K\r\n" + "P> work".PadRight(W) + "9".PadRight(W) + "P> \e[K\r\n\e[K\r\n\e[K\r\n\e[K\e[4;34H\e[?25h"); bool found = s.Lost && s.Empty && !s.Running; string where = At(s) + " " + Row(s, 3); s.Sent("next"); Feed(s, "next"); s.Sent("\r"); Feed(s, "\r\nx\r\n"); g = s.Going(); during = g == null ? "none" : g.Command + ": " + g.Text; Feed(s, ps); g = s.Block(); after = g == null ? "none" : g.Command + ": " + g.Text;
+        T.Check("        and a prompt that stands further on in its row after a new size is found there, with the next command", found && during == "next: P> next\r\nx" && after == during, found + " " + where + " " + T.Show(during) + " // " + T.Show(after));
+
+        // The same with a prompt of two lines, of which only the second one is known there.
+        Func<string, string> two = how => Ended(how) + "\e]9;9;C:\\f" + St + "\e]133;A;" + N + St + "[main]\r\nP> \e]133;B;" + N + St; s = Fed("old\r\n" + two("0"), W, H); s.Resize(W + 10, H); Feed(s, "\e[H" + new string('z', W + 9) + "\e[K\r\n" + "[main]".PadRight(W) + "P> \e[K\e[?25h\e[J"); s.Sent("next"); Feed(s, "next"); s.Sent("\r"); Feed(s, "\r\nx\r\n" + two("0")); g = s.Block(); after = g == null ? "none" : g.Command + ": " + g.Text;
+        T.Check("        also one of two lines, and nothing of the row above comes with it", after == "next: P> next\r\nx", T.Show(after));
+
+        // ---- a program that writes over the prompt's row, and does not put it back ----
+        s = Fed(ps, W, H); s.Sent("draw"); Feed(s, "draw"); s.Sent("\r"); Feed(s, "\e[1;1HXXXXXXXXXX\r\nmore\r\n"); g = s.Going(); during = g == null ? "none" : g.Command + ": " + g.Text; Feed(s, ps); g = s.Block(); after = g == null ? "none" : g.Command + ": " + g.Text;
+        T.Check("a command that writes over its own line stays known, and its line is put before what it shows", during == "draw: P> draw\r\nXXXXXXXXXX\r\nmore" && after == during, T.Show(during) + " // " + T.Show(after));
+        s = Fed(ps, W, H); s.Sent("draw"); Feed(s, "draw"); s.Sent("\r"); Feed(s, "\r\n\e[1;1HXXXXXXXXXX\e[2;1Hmore\r\n" + ps); g = s.Block(); after = g == null ? "none" : g.Command + ": " + g.Text; s = Fed(ps + "draw\e[1;1HXXXXXXXXXX\e[2;1Hmore", W, H); bool runs2 = s.Running; g = s.Going();
+        T.Check("        also when it does so later, and where nobody said what was typed, nothing false is given", after == during && runs2 && g == null, T.Show(after) + " // " + runs2 + " " + (g == null ? "none" : g.Command));
+
+        // ---- a box that a key opens at the prompt, F7 in cmd ----
+        s = Fed(cmd, W, H); s.Sent("echo one\r"); Feed(s, "echo one\r\none\r\n\r\n" + cmd); s.Sent("\e[18~"); Feed(s, "\e[?25l\e[1;3H\u250c" + new string('\u2500', 12) + "\u2510" + string.Concat(Enumerable.Range(2, 4).Select(r => "\e[" + r + ";3H\u2502" + (r == 2 ? "\e[7m0: echo one \e[27m" : new string(' ', 12)) + "\u2502")) + "\e[6;3H\u2514" + new string('\u2500', 12) + "\u2518\e[m"); bool open = !s.AtPrompt && !s.Empty;
+        s.Sent("\r"); Feed(s, "\e[1;3H echo one\e[5X\e[2;3He\e[13X\e[3;3H\e[14X\e[4;3H echo one\e[5X\e[5;3H\e[14X\e[6;3H\e[14X\e[5;1H\e[?25hone\e[7;1H" + cmd); string chosen = seen(s); g = s.Block();
+        T.Check("the Enter in a box over the prompt enters what it chose, as a command of its own", open && chosen == "P> echo one|one||P> echo one|one||P> / echo one" && g.Text == "P> echo one\r\none", open + " " + chosen + " // " + (g == null ? "none" : T.Show(g.Text)));
+
+        // ---- typed ahead with a correction ----
+        s = Fed(cmd); s.Sent("ping\r"); Feed(s, "ping\r\nreply\r\n"); s.Sent("echo twoo\U0001f600"); s.Sent("\x7f"); s.Sent("\x7f"); s.Sent("\r"); Feed(s, "\r\n" + cmd + "echo two\r\ntwo\r\n\r\n" + cmd); g = s.Block();
+        T.Check("a line that was typed ahead and corrected with Backspace is known for what it is", g != null && g.Command == "echo two" && g.Text == "P> echo two\r\ntwo", g == null ? "none" : g.Command + ": " + T.Show(g.Text));
+        string gaps = "echo " + new string('d', 28) + "      e"; s = Fed(cmd, W, H); s.Sent("ping\r"); Feed(s, "ping\r\nreply\r\n"); s.Sent(gaps + "\r"); Feed(s, "\r\n" + cmd + gaps + "\e[6;1Hout\r\n\r\n" + cmd); g = s.Block();
+        T.Check("        also with blanks where it goes on in the next row", g != null && g.Command == gaps && g.Text == "P> " + gaps + "\r\nout", g == null ? "none" : g.Command + ": " + T.Show(g.Text));
+
+        // ---- a long line after a new size, at the bottom, where nobody says that a row goes on in the next one ----
+        foreach (string p in new[] { ps, cmd })
+        {
+            string words = "echo " + new string('d', 100), first = words.Substring(0, 33), second = words.Substring(33, 36), third = words.Substring(69); s = Fed(string.Concat(Enumerable.Repeat("x\r\n", 12)) + p, W, H); s.Resize(36, H); Feed(s, "\e[?25l\e[H" + string.Concat(Enumerable.Repeat("x\e[K\r\n", H - 1)) + "P> \e[K\e[?25h");
+            s.Sent(words); Feed(s, first + "\r\n\e[8;36Hd\r\n" + second + "\r\n\e[8;36Hd\r\n" + third); bool waits = s.Lost && !s.Running && !s.Empty; s.Sent("\r"); Feed(s, "\r\nout\r\n"); g = s.Going(); during = g == null ? "none" : g.Command; Feed(s, p); g = s.Block();
+            T.Check("a line of three rows that is typed after a new size is known whole", waits && during == words && g != null && g.Command == words && g.Text == "P> " + words + "\r\nout", waits + " " + during + " // " + (g == null ? "none" : T.Show(g.Text)));
+            words = "echo " + new string('d', 64); s = Fed(p, W, H); s.Resize(36, H); Feed(s, "\e[?25l\e[HP> \e[K\e[?25h"); s.Sent(words); Feed(s, words); waits = s.Lost && !s.Running && !s.Empty; s.Sent("\r"); Feed(s, "\r\nout\r\n" + p); g = s.Block();
+            T.Check("        and one that just fills its last row", waits && g != null && g.Command == words && g.Text == "P> " + words + "\r\n\r\nout", waits + " " + (g == null ? "none" : T.Show(g.Text)));
+        }
+    }
+
+    // The bytes are those of the real shells, in a small size.
+    static void Rarer()
+    {
+        const int W = 40, H = 9; string cmd = Prompt("", @"C:\f"), ps = Prompt("0", @"C:\f"), line = "echo aaaaaaaaaa bbbbbbbbbb cccccccccc dddddddddd"; TermScreen s;
+        Func<string, int, TermScreen> at = (prompt, row) => Fed(string.Concat(Enumerable.Repeat("x\r\n", row)) + prompt, W, H);
+        Func<TermBlock, string> said = b => b == null ? "none" : b.Command + ": " + b.Text.Replace("\r\n", "|"); Func<TermScreen, string> of = x => said(x.Block()), on = x => said(x.Going());
+
+        // ---- cmd: the Enter in the upper row of a line of two ----
+        s = at(cmd, 1); s.Sent(line); Feed(s, line); s.Sent("\e[H"); Feed(s, "\e[2;4H"); s.Sent("\r"); Feed(s, "\e[?25l\e[4;1H\e[?25h"); string high = on(s); Feed(s, "out\r\ntwo\r\n\r\n" + cmd); high += " // " + of(s);
+        s = at(cmd, 7); s.Sent("\e[A"); Feed(s, line); s.Sent("\e[H"); Feed(s, "\e[8;4H"); s.Sent("\r"); Feed(s, "\r\n\n"); string low = on(s); Feed(s, "out\r\ntwo\r\n\r\n" + cmd); low += " // " + of(s);
+        T.Check("an Enter while the cursor stands in the upper row of a long line, in cmd: the command is known whole, and what it shows begins below it, near the top and at the bottom", high == line + ": P> " + line + " // " + line + ": P> " + line + "|out|two" && low == high, high + " /// " + low);
+        string rest = string.Join(" ", "bcdefg".Select(c => new string(c, 10))); s = at(cmd, 1); s.Sent("\e[A"); Feed(s, "echo aaaaaaaaaa " + rest); s.Sent("\e[H"); Feed(s, "\e[2;4H"); s.Sent("\e[C\e[C\e[C\e[C\e[C"); Feed(s, "\e[2;9H"); s.Sent("\e[3~"); Feed(s, "\e[?25l" + rest + new string(' ', 11) + "\e[2;9H\e[?25h");
+        s.Sent("\r"); Feed(s, "\e[?25l\e[4;1H\e[?25h"); Feed(s, "out\r\ntwo\r\n\r\n" + cmd); T.Check("        also where the line had a row more before it was edited", of(s) == "echo " + rest + ": P> echo " + rest + "|out|two", of(s));
+        s = at(cmd, 1); s.Sent("one"); Feed(s, "one"); s.Sent("\r"); Feed(s, "\r\n1\r\n\r\n" + cmd); s.Sent("dir nope"); Feed(s, "dir nope"); s.Sent("\e"); s.Sent("\r"); Feed(s, "\e[?25l\e[5;4H        \e[5;4H\e[?25h\r\n" + cmd);
+        T.Check("        a line that Esc took away just before the Enter is no command", of(s) == "one: P> one|1" && !s.Running, of(s));
+
+        // ---- PowerShell takes an Enter in a line that is not whole for a new row of it ----
+        s = at(ps, 0); s.Sent("if (1) {"); Feed(s, "if (1) {"); s.Sent("\r"); Feed(s, "\e[m\e[?25l\e[37m\r\n>> \e[?25h"); bool open = s.Running; s.Sent("\e"); Feed(s, "\e[m\e[?25l\e[1;4H        \r\n   \e[1;4H\e[?25h"); s.Sent("echo two"); Feed(s, "echo two"); s.Sent("\r"); Feed(s, "\e[m\r\n"); string given = on(s); Feed(s, "two\r\n" + ps); given += " // " + of(s);
+        s.Sent("echo 'op"); Feed(s, "echo 'op"); s.Sent("\r"); Feed(s, "\e[m\e[?25l\e[37m\r\n>> \e[?25h"); s.Sent("\x7f"); Feed(s, "\e[m\e[?25l\e[93m\e[3;4Hecho \e[36m'op\e[m\r\n   \e[3;12H\e[?25h"); s.Sent("en'"); Feed(s, "en'"); s.Sent("\r"); Feed(s, "\e[m\r\nopen\r\n" + ps); string mended = of(s);
+        T.Check("an input that was not whole at its Enter, in PowerShell: given up with Esc or mended with Backspace, the line of the next Enter is the command", open && given == "echo two: P> echo two // echo two: P> echo two|two" && mended == "echo 'open': P> echo 'open'|open", open + " " + given + " // " + mended);
+
+        s = at(ps, 0); s.Sent("if (1) {"); Feed(s, "if (1) {"); s.Sent("\r"); Feed(s, "\r\n>> "); s.Sent("1 }"); Feed(s, "1 }"); s.Sent("\e[A"); Feed(s, "\e[1;8H"); s.Sent("2"); Feed(s, "\e[?25l21) {\e[1;9H\e[?25h"); s.Sent("\e[B"); Feed(s, "\e[2;7H"); s.Sent("\r"); Feed(s, "\r\n1\r\n" + ps);
+        T.Check("        one of several rows whose first one was changed before the last Enter is known as it was run", of(s) == "if (21) {: P> if (21) {|>> 1 }|1", of(s));
+
+        // ---- a program that clears the screen, for which the console writes all rows anew and says nothing else ----
+        Func<string[], string> all = rows => "\e[?25l\e[H" + string.Join("\r\n", rows.Concat(Enumerable.Repeat("", H - rows.Length)).Select(r => r + "\e[K")) + "\e[" + (rows.Length + 1) + ";1H\e[?25h";
+        foreach (string p in new[] { ps, cmd })
+        {
+            Func<string[], string> menu = rows => { s = at(p, 12); s.Sent("menu\r"); Feed(s, "menu\r\nold\r\n" + all(rows)); string now = (s.Last(60).Split("\r\n").Length > H ? "" : "all new: ") + on(s); Feed(s, "three\r\n" + p); return now + " // " + of(s); }; string cleared = menu(new[] { "one", "two" }), same = menu(new[] { "x", "x", "x", "x", "x", "x", "P> menu", "old" });
+            T.Check("a program that clears the screen as Console.Clear does: all that it showed since is given, from the first row on. Rows that are only written once more change nothing", cleared == "all new: menu: P> menu|one|two // menu: P> menu|one|two|three" && same == "menu: P> menu|old // menu: P> menu|old|three", cleared + " /// " + same);
+        }
+
+        // ---- a command that just fills its row, when the console writes its rows anew: it does not say where that row ends ----
+        string fill = "echo " + new string('a', W - 8); s = at(ps, 0); s.Sent(fill); Feed(s, fill); s.Sent("\r"); Feed(s, "\r\nout\r\n"); Feed(s, "\e[?25l\e[HP> " + fill + "out\e[K\r\n" + string.Join("\r\n", Enumerable.Repeat("\e[K", H - 2)) + "\e[3;1H\e[?25h"); string full = on(s); Feed(s, "two\r\n" + ps); full += " // " + of(s);
+        T.Check("a command that just fills its row, after the console wrote all rows anew: what it shows still begins below it", full == fill + ": P> " + fill + "|out // " + fill + ": P> " + fill + "|out|two", full);
+
+        // ---- a program that gives the console another size ----
+        s = at(ps, 0); s.Sent("one\r"); Feed(s, "one\r\n1\r\n" + ps); bool own = !s.Strayed(); Feed(s, "\e[8;9;40t"); own &= !s.Strayed() && s.AtPrompt; Feed(s, "\e[8;30;100t"); bool strayed = s.Lost && s.Strayed() && !s.Strayed();
+        T.Check("when the console says that it has another size than the box, that is told once, and the marks are dropped as with any new size. Its own size is no news", own && strayed && of(s) == "one: P> one|1", own + " " + strayed + " " + of(s));
+    }
+
     public static void Run()
     {
         // ---- the recorded streams: cmd ----
@@ -275,6 +513,7 @@ static class ScreenChecks
         T.Check("a character of East Asia takes two places", Row(s, 0) == "日本x" && At(s) == "5,0" && cells[0].Rune == '日' && cells[0].Look == TermScreen.Wide && cells[1].Rune == 0 && cells[1].Look == TermScreen.Tail && cells[2].Rune == '本' && cells[3].Look == TermScreen.Tail && cells[4].Rune == 'x' && cells[4].Look == 0, Row(s, 0) + " at " + At(s));
         s = Fed("日本\e[1;2Hx\e[1;3Hy"); string halves = Row(s, 0); s = Fed("日本語\e[1;2H\e[2X"); string erased = Row(s, 0); s = Fed("a日b\e[1;3H\e[P"); string shifted = Row(s, 0); s = Fed("aaaaaaaaaaaaaaaaaaa日", 20, 5);
         T.Check("        half of one is never left: what is written, emptied or moved over a half takes the whole", halves == " xy" && erased == "    語" && shifted == "a b" && Rows(s, 2) == "aaaaaaaaaaaaaaaaaaa|日" && Wrong(s) == "", halves + "/" + erased + "/" + shifted + "/" + Rows(s, 2) + " " + Wrong(s));
+        s = Fed("✅⚡⭐🚀🛒"); string pictures = At(s); s = Fed("⚠✓❤🛠│…"); T.Check("        so do the signs that the console draws as pictures, and those that look alike but are text to it take one", pictures == "10,0" && At(s) == "6,0", pictures + " " + At(s));
         s = Fed("😀!"); T.Check("        a picture beyond the first 65536 characters is one character of two places", Cell(s, 0, 0).Rune == 0x1F600 && Cell(s, 0, 0).Look == TermScreen.Wide && Row(s, 0) == "😀!" && At(s) == "3,0", Row(s, 0) + " at " + At(s));
         s = Fed("e\u0301 \u03b1\u0301 x\u0301 a\u200bb\u202ec\u200d"); T.Check("an accent after its letter makes one character with it where there is one, and signs without a width are left out", Row(s, 0) == "\u00e9 \u03ac x abc" && At(s) == "9,0", Row(s, 0) + " at " + At(s));
         s = New(); s.Feed(new byte[] { 0x41, 0xFF, 0x42, 0xC3, 0x28, 0xC0, 0x80, 0xED, 0xA0, 0x80, 0x43, 0xE2, 0x82 }, 13); string broken = Row(s, 0) + "#"; s.Feed(new byte[] { 0xAC, 0xF0, 0x9F }, 3); s.Feed(new byte[] { 0x98, 0x80, 0xF4, 0x90, 0x80, 0x80, 0x44 }, 7);
@@ -348,13 +587,18 @@ static class ScreenChecks
         T.Check("        20 to 300 columns and 5 to 120 rows, whatever is asked for", least == "20x5 20x5" && largest == "300x120" && s.Columns == 300 && s.Rows == 120, least + " " + largest);
         s = Fed("\e[?1049h\e[5;5Hother"); s.Resize(40, 12); s.Resize(30, 8); Feed(s, "!\e[?1049l"); T.Check("        on the other screen too", s.Columns == 30 && s.Rows == 8 && Whole(s).Trim() == "" && Wrong(s) == "", Whole(s).Trim());
 
+        Prompts();
+        Sent();
+        Brims();
+        Rarer();
+
         // ---- the marks ----
         s = Fed(Prompt("0", @"C:\folder")); T.Check("a prompt with its marks: the folder is known, the shell waits, nothing is typed, and no command was there yet", State(s) == @"folder C:\folder failed  prompt empty no block" && Row(s, 0) == "P>" && At(s) == "3,0", State(s));
         Feed(s, "dir"); typed = State(s); Feed(s, "\b\b\b\e[K"); string untyped = State(s); Feed(s, "dir x\r\n"); string runs = State(s); Feed(s, "a\r\n\r\nb\r\n"); string still = State(s); Feed(s, Prompt("1", @"C:\other"));
         T.Check("        typing, taking it back, Enter, and the next prompt: the command failed, and the block is all from its prompt to the next one", typed == @"folder C:\folder failed  prompt no block" && untyped == @"folder C:\folder failed  prompt empty no block" && runs == @"folder C:\folder failed  running no block" && still == runs
             && State(s) == "folder C:\\other failed True prompt empty block dir x/4/True/P> dir x\r\na\r\n\r\nb", typed + " | " + untyped + " | " + runs + " | " + T.Show(State(s)));
-        Feed(s, "\r\n" + Prompt("0", @"C:\other")); string enter = State(s); Feed(s, "   \r\n" + Prompt("", @"C:\other"));
-        T.Check("        an Enter alone, or after blanks, is no command: the last one stays the block, and only how it went is told anew", enter == "folder C:\\other failed False prompt empty block dir x/4/True/P> dir x\r\na\r\n\r\nb" && State(s) == "folder C:\\other failed  prompt empty block dir x/4/True/P> dir x\r\na\r\n\r\nb", T.Show(enter + " | " + State(s)));
+        Feed(s, "\r\n" + Prompt("-", @"C:\other")); string enter = State(s); Feed(s, "   \r\n" + Prompt("", @"C:\other"));
+        T.Check("        an Enter alone, or after blanks, is no command: the last one stays the block, and how it went is what it was", enter == "folder C:\\other failed True prompt empty block dir x/4/True/P> dir x\r\na\r\n\r\nb" && State(s) == enter, T.Show(enter + " | " + State(s)));
         Feed(s, "printf\r\nno new line" + Prompt("0", @"C:\other")); string mid = State(s) + " at " + At(s); Feed(s, "next\r\nx\r\n" + Prompt("0", @"C:\other"));
         T.Check("        a prompt that begins in the middle of a row: the block before ends there, and the next one begins there", mid == "folder C:\\other failed False prompt empty block printf/2/False/P> printf\r\nno new line at 14,7" && State(s).Ends("block next/2/False/P> next\r\nx"), T.Show(mid + " | " + State(s)));
         s = Fed(Prompt("0", @"C:\f", @"C:\f>"), 20, 10); Feed(s, "abcdefghijklmnopqrstuvwxyz"); typed = State(s) + " at " + At(s); Feed(s, "\r\n"); runs = State(s); Feed(s, "out\r\n" + Prompt("", @"C:\f", @"C:\f>"));
@@ -366,26 +610,37 @@ T.Check("        a block of 4000 lines begins among the kept ones", k != null &&
         TermBlock k2 = s.Block(); Feed(s, "\e7\e[H\e[31mQ\e8"); TermBlock k3 = s.Block();
         T.Check("        asked for again it is the same one, until something came: then it is read anew", ReferenceEquals(k, k2) && !ReferenceEquals(k, k3) && k3.Lines == 4001 && k3.Text != k.Text && k3.Command == "big", k3.Lines + " lines");
         Feed(s, "bigger\r\n" + string.Concat(Enumerable.Range(0, 5100).Select(n => n + "\r\n")) + Prompt("1", @"C:\f")); string lost = State(s); Feed(s, "dir\r\nx\r\n" + Prompt("0", @"C:\f"));
-        T.Check("        one whose begin is no longer kept is none, and the prompt after it counts as ever", lost == @"folder C:\f failed True prompt empty no block" && State(s) == "folder C:\\f failed False prompt empty block dir/2/False/P> dir\r\nx", T.Show(lost + " | " + State(s)));
+        T.Check("        one whose begin is no longer kept has its own line before what is left of it, and the prompt after it counts as ever", lost.Begins("folder C:\\f failed True prompt empty block bigger/5025/True/P> bigger\r\n[… the first lines are no longer kept …]\r\n77\r\n78\r\n") && lost.Ends("\r\n5099") && State(s) == "folder C:\\f failed False prompt empty block dir/2/False/P> dir\r\nx", T.Show(lost.Substring(0, 200) + " | " + State(s)));
+
+        // As it comes from PowerShell 5.1: rows that are painted over and put back in one piece, each as if it went on in the next one.
+        Func<int, string> blanks = n => new string(' ', n); string drawn = "\e[38;5;11m\e[48;5;6m" + blanks(80) + " Copying".PadRight(80) + " [oooo      ]".PadRight(80) + blanks(80) + "\e[2;1H\e[m";
+        s = Fed(Prompt("0", @"C:\f") + "work\r\n" + drawn); string shows = State(s); Feed(s, drawn + blanks(320) + "\e[2;1Hdone" + blanks(316) + "\e[3;1H" + Prompt("0", @"C:\f")); string back2 = State(s), tail = s.Last(60); Feed(s, "x"); typed = State(s); Feed(s, "\b\e[K"); untyped = State(s); Feed(s, "y\r\n"); runs = State(s);
+        T.Check("        after a progress bar, which leaves blanks below the prompt, the shell waits with nothing typed, and what comes then is told from it as ever", shows == @"folder C:\f failed  running no block" && back2 == "folder C:\\f failed False prompt empty block work/2/False/P> work\r\ndone" && tail == "P> work\r\ndone\r\nP>"
+            && typed == back2.Replace(" empty", "") && untyped == back2 && runs == back2.Replace(" prompt empty", " running"), T.Show(shows + " | " + back2 + " | " + tail + " | " + typed + " | " + untyped + " | " + runs));
+        // The rows are put back from the command's own on, so that what it showed goes on from the command.
+        s = Fed(Prompt("0", @"C:\f") + "get it\r\n" + drawn + "\e[1;1H" + "P> get it".PadRight(80) + blanks(320) + "\e[2;1H200\r\n" + Prompt("0", @"C:\f")); string its = State(s);
+        T.Check("        and what the command showed is no part of its name", its == "folder C:\\f failed False prompt empty block get it/2/False/P> get it\r\n200", T.Show(its));
+        s = Fed(Prompt("0", @"C:\f") + blanks(100) + "x\e[1;4H"); T.Check("        a text far behind blanks is typed too, with the cursor back at the prompt", State(s) == @"folder C:\f failed  prompt no block", State(s));
 
         // ---- marks that are dropped ----
-        string had = "folder C:\\f failed False prompt empty block dir/2/False/P> dir\r\nx", bare = @"folder C:\f failed False no block", busy = @"folder C:\f failed False running no block";
+        string had = "folder C:\\f failed False prompt empty block dir/2/False/P> dir\r\nx", bare = @"folder C:\f failed False no block", blankNow = @"folder C:\f failed  no block", busy = @"folder C:\f failed False running no block";
         Func<TermScreen> waiting = () => Fed(Prompt("0", @"C:\f") + "dir\r\nx\r\n" + Prompt("0", @"C:\f"));
         s = waiting(); string was = State(s); s.Resize(80, 24); string kept = State(s); s.Resize(100, 30); string dropped = State(s); Feed(s, "\e[8;30;100t\e[HP> dir\e[K\r\nx\e[K\r\nP> \e[K\r\n\e[K\e[3;4H"); string painted = State(s); Feed(s, "\r\n" + Prompt("0", @"C:\f")); string again = State(s); Feed(s, "ver\r\n1\r\n" + Prompt("0", @"C:\f"));
-        T.Check("a new size drops the marks, the same size does not: no block and no waiting until the next prompt, and the folder stays", was == had && kept == had && dropped == bare && painted == bare && again == @"folder C:\f failed False prompt empty no block" && State(s).Ends("prompt empty block ver/2/False/P> ver\r\n1"), T.Show(kept + " | " + dropped + " | " + painted + " | " + again + " | " + State(s)));
+        string known = "block dir/2/False/P> dir\r\nx";
+        T.Check("a new size drops the marks, the same size does not: no waiting until the next prompt, but its line is known as empty once it is written anew. The folder stays, and the last command with what it showed, until the next prompt too", was == had && kept == had && dropped == @"folder C:\f failed False " + known && painted == @"folder C:\f failed False empty " + known && again == @"folder C:\f failed False prompt empty no block" && State(s).Ends("prompt empty block ver/2/False/P> ver\r\n1"), T.Show(kept + " | " + dropped + " | " + painted + " | " + again + " | " + State(s)));
         s = waiting(); Feed(s, "ping\r\n"); s.Resize(60, 20); string sizedBusy = State(s); Feed(s, "reply\r\n"); string stillBusy = State(s); Feed(s, Prompt("0", @"C:\f"));
-        T.Check("        while a command runs: it runs on, and is no block when it has ended", sizedBusy == busy && stillBusy == busy && State(s) == @"folder C:\f failed False prompt empty no block", sizedBusy + " | " + State(s));
+        T.Check("        while a command runs: it runs on, and is found again when it has ended", sizedBusy == @"folder C:\f failed False running " + known && stillBusy == sizedBusy && State(s) == "folder C:\\f failed False prompt empty block ping/2/False/P> ping\r\nreply", sizedBusy + " | " + State(s));
         s = waiting(); Feed(s, "cls\r\n\e[2J\e[H"); string cleared = State(s); Feed(s, Prompt("", @"C:\f")); string clean = State(s) + " " + Whole(s).Trim(); s = waiting(); Feed(s, "\e[H\e[J"); string fromTop = State(s); s = waiting(); Feed(s, "\e[3J"); string forgot = State(s); s = waiting(); Feed(s, "\ec"); string reset = State(s);
-        T.Check("        a cleared screen drops them: cls, from the top on, the kept lines, and ESC c", cleared == busy && clean == @"folder C:\f failed  prompt empty no block P>" && fromTop == bare && forgot == bare && reset == bare, cleared + " | " + clean + " | " + fromTop + " | " + forgot + " | " + reset);
+        T.Check("        a cleared screen drops them, and the last command with them: cls, which is one itself, from the top on, the kept lines, and ESC c", cleared == blankNow.Replace("no block", "running no block") && clean == @"folder C:\f failed  prompt empty block cls/1//P> cls P>" && fromTop == blankNow && forgot == blankNow && reset == blankNow, cleared + " | " + clean + " | " + fromTop + " | " + forgot + " | " + reset);
         s = waiting(); Feed(s, "\e[?1049h"); string other = State(s); Feed(s, "\e[?1049l"); string backAgain = State(s); s = waiting(); Feed(s, "vim\r\n\e[?1049hfile"); string editing = State(s) + s.Alternate; Feed(s, "\e[?1049l"); string left = State(s); Feed(s, Prompt("0", @"C:\f"));
-        T.Check("        the other screen drops them, and they are not back with the screen; a program that drew there still runs", other == bare && backAgain == bare && editing == busy + "True" && left == busy && State(s) == @"folder C:\f failed False prompt empty no block", other + " | " + backAgain + " | " + editing + " | " + left + " | " + State(s));
+        T.Check("        the other screen drops them, and they are not back with the screen; the last command stays known. A program that drew there still runs, and is one when it has ended", other == bare.Replace("no block", known) && backAgain == other.Replace("False block", "False empty block") && editing == busy.Replace("no block", known) + "True" && left == busy.Replace("no block", known) && State(s) == "folder C:\\f failed False prompt empty block vim/1/False/P> vim", other + " | " + backAgain + " | " + editing + " | " + left + " | " + State(s));
         s = Fed("\e[?1049h" + Prompt("1", @"C:\g")); string onOther = State(s); Feed(s, "x\r\n" + Prompt("0", @"C:\h")); T.Check("        a prompt on the other screen tells the folder and how it went, and is no place to type at", onOther == @"folder C:\g failed  no block" && State(s) == @"folder C:\h failed False no block", onOther + " | " + State(s));
         s = waiting(); Feed(s, "\e[1;1H\e[M"); string cut = State(s); s = waiting(); Feed(s, "\e[2;3r\e[3;1H\n\n"); string rolledOut = State(s); s = waiting(); Feed(s, "\e[H\eM\e[999T"); string pushed = State(s); s = waiting(); Feed(s, "\e[1;1H\e[2K\e[3;1H\e[2K\e[3;4H");
-        T.Check("        a row with a mark that is taken out or rolls away drops them, and a new line on the prompt's row was the Enter; a row that is only emptied keeps its marks", cut == bare && rolledOut == busy && pushed == bare && State(s) == "folder C:\\f failed False prompt empty block dir/2/False/\r\nx", cut + " | " + rolledOut + " | " + pushed + " | " + T.Show(State(s)));
+        T.Check("        a row with a mark that is taken out or rolls away drops them, and a new line on the prompt's row was the Enter; a row that is only emptied keeps its marks, and the command that stood there is put before what it showed", cut == bare && rolledOut == busy && pushed == bare && State(s) == "folder C:\\f failed False prompt empty block dir/3/False/P> dir\r\n\r\nx", cut + " | " + rolledOut + " | " + pushed + " | " + T.Show(State(s)));
 
         // ---- marks that are forged ----
         string reversed = new string(N.Reverse().ToArray()); s = Fed(Prompt("0", @"C:\f") + "dir\r\nx\r\n" + Prompt("0", @"C:\f") + "type web.txt\r\n"); was = State(s); shown.Clear();
-        foreach (string q in new[] { "\e]133;D;1" + St, "\e]133;D;1;" + St, "\e]133;D;1;" + reversed + St, "\e]133;D;1;" + N.ToUpperInvariant() + "\a", "\e]133;D;1;" + N + "0" + St, "\e]133;D;1;" + N.Substring(1) + St, "\e]133;D;2;" + N + St, "\e]133;D;01;" + N + St, "\e]133;D;" + N + St, "\e]133;D;1;" + N + ";" + St, " \e]133;D;1; " + N + St,
+        foreach (string q in new[] { "\e]133;D;-;" + reversed + St, "\e]133;D;-;" + St, "\e]133;D;1" + St, "\e]133;D;1;" + St, "\e]133;D;1;" + reversed + St, "\e]133;D;1;" + N.ToUpperInvariant() + "\a", "\e]133;D;1;" + N + "0" + St, "\e]133;D;1;" + N.Substring(1) + St, "\e]133;D;2;" + N + St, "\e]133;D;01;" + N + St, "\e]133;D;" + N + St, "\e]133;D;1;" + N + ";" + St, " \e]133;D;1; " + N + St,
             "\e]133;A\a", "\e]133;A;\a", "\e]133;A;" + reversed + St, "\e]133;A;" + N + ";1\a", "\e]133;B\a", "\e]133;B;" + St, "\e]133;B;" + N + " \a", "\e]133;C;" + N + "\a", "\e]133;" + N + "\a", "\e]1330;A;" + N + "\a", "\e]133;D;1;" + new string('0', 5000) + N + St,
             "\e]9;9;C:\\evil" + St, "\e]9;9;C:\\evil\a", "\e]133;D;1" + St + "\e]9;9;C:\\evil" + St + "\e]133;A" + St + "evil> \e]133;B" + St, "\e]133;D;1;" + reversed + St + "\e]9;9;C:\\evil" + St + "\e]133;A;" + reversed + St + "\e]133;B;" + reversed + St, "$e]133;D;1;" + N + "$e\\", "]133;D;1;" + N + "\a", "\e]133;D;1;" + N + "\e[m", "\e]133;D;1;" + N + "\x18", "\e]133;D;1;" + N })
         {

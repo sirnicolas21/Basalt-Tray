@@ -14,6 +14,9 @@ namespace Ui
         const int Shown = 0x0018, Closing_ = 0x0010, Destroyed = 0x0002, Command = 0x0112, CloseCommand = 0xF060;
         bool placed, asked, leaving;
 
+        // Where the mouse is: windows open on its screen.
+        internal static Func<System.Drawing.Point> Mouse = () => System.Windows.Forms.Cursor.Position;
+
         // Another program closed the window, as taskkill does, and not the user.
         public event Action Killed;
 
@@ -29,7 +32,7 @@ namespace Ui
             UseLayoutRounding = true;
             // It is made on that screen, so that its size is worked out for that screen's scale. WPF counts places in units of
             // the main screen's scale.
-            System.Drawing.Rectangle a = System.Windows.Forms.Screen.FromPoint(System.Windows.Forms.Cursor.Position).WorkingArea;
+            System.Drawing.Rectangle a = System.Windows.Forms.Screen.FromPoint(Mouse()).WorkingArea;
             float main = Native.Scale(System.Windows.Forms.Screen.PrimaryScreen.Bounds);
             // Near its corner: made for the main screen's scale at first, the window can be twice as large as it will be, and Windows
             // gives it to the screen that most of it lies on.
@@ -106,7 +109,7 @@ namespace Ui
         // And no wider: on a small screen its right side, with the buttons, would lie outside.
         protected void Limit()
         {
-            System.Windows.Forms.Screen on = placed ? System.Windows.Forms.Screen.FromHandle(Handle) : System.Windows.Forms.Screen.FromPoint(System.Windows.Forms.Cursor.Position);
+            System.Windows.Forms.Screen on = placed ? System.Windows.Forms.Screen.FromHandle(Handle) : System.Windows.Forms.Screen.FromPoint(Mouse());
             float scale = Native.Scale(on.Bounds);
             MaxHeight = on.WorkingArea.Height / scale - 8;
             MaxWidth = on.WorkingArea.Width / scale - 8;
@@ -118,7 +121,7 @@ namespace Ui
         // For a window whose size the user can change: this large, or as large as its screen has room for.
         protected void Start(double width, double height)
         {
-            System.Windows.Forms.Screen on = System.Windows.Forms.Screen.FromPoint(System.Windows.Forms.Cursor.Position);
+            System.Windows.Forms.Screen on = System.Windows.Forms.Screen.FromPoint(Mouse());
             float scale = Native.Scale(on.Bounds);
             Width = Math.Max(MinWidth, Math.Min(width, on.WorkingArea.Width / scale - 60));
             Height = Math.Max(MinHeight, Math.Min(height, on.WorkingArea.Height / scale - 60));
@@ -132,11 +135,22 @@ namespace Ui
 
         protected void Put(int x, int y) { SetWindowPos(Handle, IntPtr.Zero, x, y, 0, 0, NoSize | NoOrder | NoActivate); }
 
+        // Before it gets this wide: as far to the left as that takes on its screen. Else most of it could come to lie on the screen
+        // beside it, and Inside would take it there.
+        protected void Room(double width)
+        {
+            Rect r;
+            if (!placed || leaving || WindowState == WindowState.Minimized || !GetWindowRect(Handle, out r)) return;
+            System.Drawing.Rectangle a = System.Windows.Forms.Screen.FromHandle(Handle).WorkingArea;
+            int x = Math.Max(a.Left, a.Right - (int)Math.Ceiling(width * System.Windows.Media.VisualTreeHelper.GetDpi(this).DpiScaleX));
+            if (x < r.Left) Put(x, r.Top);
+        }
+
         // Back onto its screen with all of it, as after it grew.
         protected void Inside()
         {
             Rect r;
-            if (!placed || leaving || !GetWindowRect(Handle, out r)) return;
+            if (!placed || leaving || WindowState == WindowState.Minimized || !GetWindowRect(Handle, out r)) return;
             System.Drawing.Rectangle a = System.Windows.Forms.Screen.FromHandle(Handle).WorkingArea;
             int x = Math.Max(a.Left, Math.Min(r.Left, a.Right - (r.Right - r.Left))), y = Math.Max(a.Top, Math.Min(r.Top, a.Bottom - (r.Bottom - r.Top)));
             if (x != r.Left || y != r.Top) Put(x, y);
