@@ -1,6 +1,6 @@
 # BasaltTray
 
-![Version](https://img.shields.io/badge/version-0.0.0.3-blue)
+![Version](https://img.shields.io/badge/version-0.0.0.4-blue)
 ![.NET](https://img.shields.io/badge/.NET-11-512BD4)
 ![UI](https://img.shields.io/badge/UI-WPF-green)
 ![Platform](https://img.shields.io/badge/platform-Windows%2011-lightgrey)
@@ -309,7 +309,7 @@ The About window links to the repository that `RepositoryUrl` in `BasaltTray.csp
 
 The tray of everyone who has BasaltTray finds a release on GitHub by itself when these three fit together:
 
-- The tag is `v` and the `Version` in `BasaltTray.csproj`, such as `v0.0.0.3`. An exe that has another version than its tag is not installed.
+- The tag is `v` and the `Version` in `BasaltTray.csproj`, such as `v0.0.0.4`. An exe that has another version than its tag is not installed.
 - The file is named `BasaltTray.exe`, and it is the one in `publish`. The much smaller one in the folder above it does not start alone.
 - The release is published. A draft is not seen, a pre-release is.
 
