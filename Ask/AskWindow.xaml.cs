@@ -479,9 +479,20 @@ sealed partial class AskWindow : Ui.Pane
             "Correct the spelling, grammar and punctuation of the text, in its own language. Keep its meaning, tone and layout. Give the corrected text alone.",
             "Summarize the text in a few short sentences, in its own language.",
             "Explain what the text means, simply and briefly." }[n];
-        bool also = n == 1 && text.Length > 0 && typed.Length > 0;
+        // What is typed beside a selected text is one more wish for the spelling. The other jobs have no use for it and leave it there.
+        // The same text again is neither: it would be shown and sent twice.
+        bool more = text.Length > 0 && typed.Length > 0 && !Same(typed, text), also = more && n == 1;
+        string stays = more && !also ? input.Text : null;
         if (also) order += " Also: " + typed;
         Send((string)jobs[n].Content + (also ? ": " + typed : ""), order + "\n\n" + Mark(about), true, about, false, null, n < 2);
+        if (stays != null) { input.Text = stays; input.CaretIndex = stays.Length; }
+    }
+
+    // Whether two texts have the same words. A copied one can have other line ends and spaces.
+    static bool Same(string a, string b)
+    {
+        Func<string, string[]> words = t => t.Split((char[])null, StringSplitOptions.RemoveEmptyEntries);
+        return words(a).SequenceEqual(words(b));
     }
 
     // Shows what has come since the last time. more: the answer goes on, and a mark waits until it is known what it is.

@@ -223,6 +223,21 @@ static class T
         w = show(bot, "Some text"); Click(w, "Fix spelling"); Rest(w); w.Close(); AskWindow.Settle(5000); se = Seen(); usr = se.GetProperty("chats").EnumerateArray().Last().GetProperty("messages")[1].GetProperty("content").GetString();
         Check("a job's button sends its order with the text once, and is remembered like a question", usr.StartsWith("Correct the spelling") && usr.Split("<text>").Length == 2 && se.GetProperty("keeps").GetArrayLength() == 4);
 
+        // ---- the selected text once more in the text box, as when it is pasted there too ----
+        {
+            Func<string> sentTo = () => Seen().GetProperty("chats").EnumerateArray().Last().GetProperty("messages").EnumerateArray().Last(m => m.GetProperty("role").GetString() == "user").GetProperty("content").GetString();
+            Func<string, string, int> timesIn = (all, part) => all.Split(part).Length - 1; Func<string> talkOf = () => Get<WC.RichTextBox>(w, "answer").Text; Action shutIt = () => { Get<WC.CheckBox>(w, "remember").On = false; w.Close(); };
+            Func<string> keptOf = () => { object t0 = Get<System.Collections.IList>(w, "turns")[0]; return (string)t0.GetType().GetField("Kept", F).GetValue(t0); };
+            w = show(bot, "Twise one\r\nand two"); Get<WC.TextBox>(w, "input").Text = " Twise one\nand  two\n"; Click(w, "Fix spelling"); Rest(w);
+            Check("a job on a selected text that stands in the text box too shows, sends and keeps it once", timesIn(talkOf(), "Twise") == 1 && timesIn(sentTo(), "Twise") == 1 && !sentTo().Contains("Also:") && timesIn(keptOf(), "Twise") == 1 && Get<WC.TextBox>(w, "input").Text == "", talkOf() + " / " + sentTo() + " / " + keptOf()); shutIt();
+            w = show(bot, "Twise one"); Get<WC.TextBox>(w, "input").Text = "Keep the slang"; Click(w, "Fix spelling"); Rest(w);
+            Check("        another text there is still a wish for the spelling", timesIn(sentTo(), "Also: Keep the slang") == 1 && timesIn(sentTo(), "Twise") == 1 && talkOf().Contains(": Keep the slang") && Get<WC.TextBox>(w, "input").Text == "", sentTo()); shutIt();
+            w = show(bot, "Twise one"); Get<WC.TextBox>(w, "input").Text = "And then?"; Click(w, "Translate"); Rest(w);
+            Check("        a job that has no use for it leaves it there", Get<WC.TextBox>(w, "input").Text == "And then?" && !sentTo().Contains("And then?") && timesIn(sentTo(), "Twise") == 1, Get<WC.TextBox>(w, "input").Text + " / " + sentTo()); shutIt();
+            w = show(bot, "Twise one"); Ask(w, "Twise one"); Rest(w);
+            Check("        a question that is the selected text is sent and kept once too", timesIn(sentTo(), "Twise") == 1 && timesIn(keptOf(), "Twise") == 1, sentTo() + " / " + keptOf()); shutIt();
+        }
+
         // ---- the text that a job was given ----
         w = show(bot, ""); Get<WC.TextBox>(w, "input").Text = "one two three"; Click(w, "Translate"); Rest(w); string talk = Get<WC.RichTextBox>(w, "answer").Text; Shot(w, "9-job-typed"); Check("the window is drawn to its end after it grew", Drawn(w));
         Check("a job on a typed text shows the text between its name and the answer", talk.StartsWith(Lang.T("Translate") + "\none two three\nΚαλημέρα") && Get<string>(w, "last").StartsWith("Καλημέρα"), talk);
