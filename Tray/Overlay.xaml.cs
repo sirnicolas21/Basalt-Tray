@@ -175,7 +175,7 @@ sealed partial class Overlay : UserControl, INotifyPropertyChanged
         scale = Native.Scale(a);
         if (IsBar) { DockTo(s); return; }
         Undock();
-        int w = Px(212), h = Px(94), gap = Px(12);
+        int w = Px(212), h = Px(110), gap = Px(12);
         int x = place % 3 == 0 ? a.Left + gap : place % 3 == 1 ? a.Left + (a.Width - w) / 2 : a.Right - w - gap;
         int y = place < 3 ? a.Top + gap : a.Bottom - h - gap;
         if (place == Dragged)
@@ -489,7 +489,15 @@ sealed partial class Overlay : UserControl, INotifyPropertyChanged
         }
     }
 
-    public string Card { get { return Memory + "   " + Heat; } }
+    string Load { get { double v = Get("gpu_utilization_ratio"); return double.IsNaN(v) ? "" : Num(v * 100, "0") + "%"; } }
+    string Power { get { double v = Get("gpu_power_watts"); return double.IsNaN(v) ? "" : Num(v, "0") + " W"; } }
+
+    // Not every server gives all of them.
+    static string Row(params string[] figures) { return string.Join("   ", Array.FindAll(figures, f => f != "")); }
+
+    public string Held { get { return Row(Memory, Heat); } }
+    public string Work { get { return Row(Load == "" ? "" : Lang.T("GPU load") + " " + Load, Power); } }
+    public string Card { get { return Row(Memory, Load == "" ? "" : Lang.T("Load {0}", Load), Power, Heat); } }
 
     public string Context { get { return Figure.Context(Get); } }
 

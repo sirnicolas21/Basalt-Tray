@@ -11,6 +11,7 @@ static class Figure
     {
         { "basalt_decode_tokens_per_second", 99999 }, { "basalt_prefill_tokens_per_second", 999999 },
         { "basalt_gpu_memory_used_bytes", 1e13 }, { "basalt_gpu_memory_total_bytes", 1e13 }, { "basalt_gpu_temperature_celsius", 200 },
+        { "basalt_gpu_utilization_ratio", 1 }, { "basalt_gpu_power_watts", 9999 },
         { "basalt_requests_running", 9999 }, { "basalt_requests_waiting", 9999 }, { "basalt_request_slots", 9999 },
         { "basalt_kv_cache_used_tokens", 1e9 }, { "basalt_kv_cache_capacity_tokens", 1e9 }, { "basalt_max_context_tokens", 1e9 },
     };

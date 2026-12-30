@@ -192,7 +192,7 @@ static class T
         var shown = stats() as Dictionary<string, double>;
         Check("        what is no figure is left out, and the bar shows the rest", shown != null && shown.ContainsKey("basalt_requests_running") && !shown.ContainsKey("basalt_decode_tokens_per_second")
             && !shown.ContainsKey("basalt_gpu_temperature_celsius") && !shown.ContainsKey("basalt_gpu_memory_used_bytes") && !shown.ContainsKey("basalt_kv_cache_used_tokens") && !shown.ContainsKey("basalt_request_slots")
-            && overlay.Jobs == Lang.T("Requests") + ": 1" && overlay.Heat == "" && overlay.Memory == "" && overlay.Context == "",
+            && overlay.Jobs == Lang.T("Requests") + ": 1" && overlay.Heat == "" && overlay.Work == "" && overlay.Card == "" && overlay.Memory == "" && overlay.Context == "",
             shown == null ? "none" : string.Join(",", shown.Keys) + " | " + overlay.Jobs);
         Shot(overlay, "overlay-hostile"); Set(A, "hostile=0"); Pump(2500);
         int soFar = Convert.ToInt32(Seen(B)["requests"]);

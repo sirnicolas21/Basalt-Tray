@@ -104,7 +104,15 @@
                             </DockPanel>
                             <TextBlock DockPanel.Dock="Top" Margin="24,3,0,0" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}"><Run Text="{Binding Address, Mode=OneWay}" /><Run Text="{Binding Took, Mode=OneWay}" /></TextBlock>
                             <TextBlock DockPanel.Dock="Top" Margin="24,2,0,0" Text="{Binding Facts}" Style="{DynamicResource Dim}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" MinHeight="18" />
-                            <UniformGrid DockPanel.Dock="Top" Rows="1" Margin="-4,10,-4,8">
+                            <!-- Each as wide as its longest text needs. -->
+                            <Grid DockPanel.Dock="Top" Margin="-4,10,-4,8">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="138*" />
+                                    <ColumnDefinition Width="133*" />
+                                    <ColumnDefinition Width="134*" />
+                                    <ColumnDefinition Width="106*" />
+                                    <ColumnDefinition Width="160*" />
+                                </Grid.ColumnDefinitions>
                         <Border Style="{DynamicResource Tile}">
                             <DockPanel>
                                 <TextBlock DockPanel.Dock="Top" Text="{l:T 'Speed'}" Style="{DynamicResource Small}" />
@@ -115,28 +123,35 @@
                                 </Grid>
                             </DockPanel>
                         </Border>
-                        <Border Style="{DynamicResource Tile}">
+                        <Border Grid.Column="1" Style="{DynamicResource Tile}">
                             <DockPanel>
                                 <TextBlock DockPanel.Dock="Top" Text="{l:T 'GPU memory'}" Style="{DynamicResource Small}" />
                                 <TextBlock DockPanel.Dock="Top" TextTrimming="CharacterEllipsis" Margin="0,2,0,0"><Run Text="{Binding Gpu, Mode=OneWay}" FontSize="24" FontWeight="SemiBold" Foreground="{DynamicResource TextFillColorPrimaryBrush}" /><Run Text=" " /><Run Text="{Binding GpuUnit, Mode=OneWay}" FontSize="11" Foreground="{DynamicResource TextFillColorSecondaryBrush}" /></TextBlock>
                                 <ProgressBar Style="{DynamicResource Meter}" VerticalAlignment="Bottom" Margin="0,0,0,4" Value="{Binding GpuShare, Mode=OneWay}" Foreground="{Binding GpuInk}" />
                             </DockPanel>
                         </Border>
-                        <Border Style="{DynamicResource Tile}">
+                        <Border Grid.Column="2" Style="{DynamicResource Tile}">
+                            <DockPanel>
+                                <TextBlock DockPanel.Dock="Top" Text="{l:T 'GPU load'}" Style="{DynamicResource Small}" />
+                                <TextBlock DockPanel.Dock="Top" TextTrimming="CharacterEllipsis" Margin="0,2,0,0"><Run Text="{Binding Load, Mode=OneWay}" FontSize="24" FontWeight="SemiBold" Foreground="{DynamicResource TextFillColorPrimaryBrush}" /><Run Text=" " /><Run Text="{Binding LoadUnit, Mode=OneWay}" FontSize="11" Foreground="{DynamicResource TextFillColorSecondaryBrush}" /></TextBlock>
+                                <ProgressBar Style="{DynamicResource Meter}" VerticalAlignment="Bottom" Margin="0,0,0,4" Value="{Binding LoadShare, Mode=OneWay}" Foreground="{Binding LoadInk}" />
+                            </DockPanel>
+                        </Border>
+                        <Border Grid.Column="3" Style="{DynamicResource Tile}">
                             <DockPanel>
                                 <TextBlock DockPanel.Dock="Top" Text="{l:T 'Temperature'}" Style="{DynamicResource Small}" />
                                 <TextBlock DockPanel.Dock="Top" TextTrimming="CharacterEllipsis" Margin="0,2,0,0"><Run Text="{Binding Heat, Mode=OneWay}" FontSize="24" FontWeight="SemiBold" Foreground="{DynamicResource TextFillColorPrimaryBrush}" /><Run Text=" " /><Run Text="{Binding HeatUnit, Mode=OneWay}" FontSize="11" Foreground="{DynamicResource TextFillColorSecondaryBrush}" /></TextBlock>
                                 <ProgressBar Style="{DynamicResource Meter}" VerticalAlignment="Bottom" Margin="0,0,0,4" Value="{Binding HeatShare, Mode=OneWay}" Foreground="{Binding HeatInk}" />
                             </DockPanel>
                         </Border>
-                        <Border Style="{DynamicResource Tile}">
+                        <Border Grid.Column="4" Style="{DynamicResource Tile}">
                             <DockPanel>
                                 <TextBlock DockPanel.Dock="Top" Text="{l:T 'Requests'}" Style="{DynamicResource Small}" />
                                 <TextBlock DockPanel.Dock="Top" TextTrimming="CharacterEllipsis" Margin="0,2,0,0"><Run Text="{Binding Jobs, Mode=OneWay}" FontSize="24" FontWeight="SemiBold" Foreground="{Binding JobsInk}" /><Run Text=" " /><Run Text="{Binding JobsUnit, Mode=OneWay}" FontSize="11" Foreground="{DynamicResource TextFillColorSecondaryBrush}" /></TextBlock>
                                 <TextBlock Text="{Binding Below}" Foreground="{Binding BelowInk}" FontSize="11" TextTrimming="CharacterEllipsis" VerticalAlignment="Bottom" />
                             </DockPanel>
                         </Border>
-                            </UniformGrid>
+                            </Grid>
                             <!-- The expert map, on a dark ground in either theme: that is what its colours are made for. -->
                             <Border Background="#0F1115" CornerRadius="8" BorderThickness="1" BorderBrush="#282C34" ClipToBounds="True">
                                 <Grid Margin="11,8,11,12">

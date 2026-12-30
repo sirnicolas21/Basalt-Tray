@@ -304,7 +304,7 @@ static class Gui
         {
             System.Threading.Thread.Sleep(30); File.WriteAllText(file, json(sc, pos)); File.SetLastWriteTimeUtc(file, DateTime.UtcNow.AddSeconds(++n)); s.Reload(); o.Reload(); Pump(1500);
             float scale = Native.Scale(sc.Bounds); bool bar = pos.StartsWith("bar");
-            Size want = bar ? new Size(sc.Bounds.Width, (int)Math.Round(56 * scale)) : new Size((int)Math.Round(212 * scale), (int)Math.Round(94 * scale));
+            Size want = bar ? new Size(sc.Bounds.Width, (int)Math.Round(56 * scale)) : new Size((int)Math.Round(212 * scale), (int)Math.Round(110 * scale));
             Check(pos + " on " + sc.DeviceName.TrimStart('\\', '.') + " at " + scale * 100 + "%: has the size for that monitor and is on it", o.Bounds.Size == want && sc.Bounds.Contains(o.Bounds), "is " + o.Bounds + ", wanted " + want + " in " + sc.Bounds);
             Snap(new Rectangle(o.Bounds.X, o.Bounds.Y, Math.Min(o.Bounds.Width, (int)(700 * scale)), o.Bounds.Height), Path.Combine(folder, "overlay-" + n + "-" + pos + "-screen.png"));
             using (Bitmap all = Wpf.Picture(o))

@@ -72,7 +72,7 @@ class H(BaseHTTPRequestHandler):
             if nofigs and q.get("format") == ["prometheus"]: return self.out(500, '{"error": {"message": "busy"}}')
             t = time.time(); speed = 150 + 60 * math.sin(t / 3) if run else 0
             if hostile and q.get("format") == ["prometheus"]:
-                return self.out(200, "basalt_requests_running 1\nbasalt_request_slots nan\nbasalt_decode_tokens_per_second -1e12\nbasalt_gpu_temperature_celsius 9e14\n"
+                return self.out(200, "basalt_requests_running 1\nbasalt_request_slots nan\nbasalt_decode_tokens_per_second -1e12\nbasalt_gpu_temperature_celsius 9e14\nbasalt_gpu_utilization_ratio 7\nbasalt_gpu_power_watts -3\n"
                     "basalt_gpu_memory_used_bytes -5\nbasalt_gpu_memory_total_bytes 0\nbasalt_kv_cache_used_tokens 1e15\nbasalt_prefill_tokens_per_second 1e14\n", "text/plain")
             if hostile:
                 return self.out(200, json.dumps({"requests": [{"hit_rate": "high", "pcie_share": [1]}], "best": {"decode": {"tok_s": "fast"}},
@@ -80,7 +80,7 @@ class H(BaseHTTPRequestHandler):
             if q.get("format") == ["prometheus"]:
                 lines = ["# HELP basalt_requests_running x", "basalt_requests_running %d" % run, "basalt_requests_waiting 0", "basalt_request_slots 2",
                     "basalt_gpu_memory_used_bytes %d" % ((21.4 if loaded else 1.2) * 2**30), "basalt_gpu_memory_total_bytes %d" % (32 * 2**30),
-                    "basalt_gpu_temperature_celsius %d" % (71 if run else 44), "basalt_kv_cache_used_tokens %d" % (48000 if loaded else 0),
+                    "basalt_gpu_temperature_celsius %d" % (71 if run else 44), "basalt_gpu_utilization_ratio %s" % (0.93 if run else 0), "basalt_gpu_power_watts %s" % (301.7 if run else 38.2), "basalt_kv_cache_used_tokens %d" % (48000 if loaded else 0),
                     "basalt_kv_cache_capacity_tokens 262144", "basalt_decode_tokens_per_second %.1f" % speed, "basalt_prefill_tokens_per_second 0"]
                 return self.out(200, "\n".join(lines) + "\n", "text/plain")
             d = {"requests": [{"hit_rate": 0.953, "pcie_share": 0.02}], "best": {"decode": {"tok_s": 212.0}}}

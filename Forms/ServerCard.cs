@@ -127,6 +127,10 @@ sealed class ServerCard : INotifyPropertyChanged
     public string GpuUnit { get; private set; }
     public double GpuShare { get; private set; }
     public Brush GpuInk { get; private set; }
+    public string Load { get; private set; }
+    public string LoadUnit { get; private set; }
+    public double LoadShare { get; private set; }
+    public Brush LoadInk { get; private set; }
     public string Heat { get; private set; }
     public string HeatUnit { get; private set; }
     public double HeatShare { get; private set; }
@@ -185,6 +189,12 @@ sealed class ServerCard : INotifyPropertyChanged
         GpuUnit = !double.IsNaN(used) && total > 0 ? "/ " + Num(total / 1073741824, "0.0") + " GB" : "";
         GpuShare = share >= 0 ? Math.Min(1, share) : 0;       // also when it is no number
         GpuInk = Ui.Cells.Frozen(share > .92 ? Red : share > .75 ? Amber : Green);
+
+        double load = Stat("gpu_utilization_ratio"), watts = Stat("gpu_power_watts");
+        Load = double.IsNaN(load) ? "–" : Num(load * 100, "0");
+        LoadUnit = (double.IsNaN(load) ? "" : "%") + (double.IsNaN(watts) ? "" : (double.IsNaN(load) ? "" : "  ·  ") + Num(watts, "0") + " W");
+        LoadShare = load > 0 ? Math.Min(1, load) : 0;
+        LoadInk = Ui.Cells.Frozen(Blue);
 
         double heat = Stat("gpu_temperature_celsius");
         Heat = double.IsNaN(heat) ? "–" : Num(heat, "0");

@@ -15,11 +15,12 @@
         </Style>
     </UserControl.Resources>
     <Grid>
-        <Border x:Name="panel" Width="212" Height="94" CornerRadius="8" Background="{StaticResource Ground}" Padding="12,7,8,6" Visibility="Collapsed" TextElement.FontSize="12">
+        <Border x:Name="panel" Width="212" Height="110" CornerRadius="8" Background="{StaticResource Ground}" Padding="12,7,8,6" Visibility="Collapsed" TextElement.FontSize="12">
             <Grid>
                 <Grid.RowDefinitions>
                     <RowDefinition Height="17" />
                     <RowDefinition Height="32" />
+                    <RowDefinition Height="16" />
                     <RowDefinition Height="16" />
                     <RowDefinition Height="16" />
                 </Grid.RowDefinitions>
@@ -27,7 +28,8 @@
                 <TextBlock Margin="14,0,0,0" Text="{Binding Status}" Foreground="White" />
                 <TextBlock Grid.Row="1"><Run Text="{Binding Number, Mode=OneWay}" FontSize="25" FontWeight="Bold" Foreground="{Binding NumberInk}" /><Run Text=" " /><Run Text="{Binding NumberUnit, Mode=OneWay}" /></TextBlock>
                 <TextBlock Grid.Row="2" Text="{Binding Jobs}" Foreground="{Binding JobsInk}" />
-                <TextBlock Grid.Row="3" Text="{Binding Card}" />
+                <TextBlock Grid.Row="3" Text="{Binding Held}" />
+                <TextBlock Grid.Row="4" Text="{Binding Work}" />
             </Grid>
         </Border>
         <!-- Fixed columns, so that the row does not shift as the figures change. -->
@@ -46,8 +48,9 @@
             <TextBlock Grid.Column="1"><Run Text="{Binding Speed, Mode=OneWay}" FontSize="17" FontWeight="Bold" Foreground="{Binding SpeedInk}" /><Run Text=" tok/s" /></TextBlock>
             <TextBlock Grid.Column="2" Text="{Binding Reading}" Margin="0,0,12,0" />
             <TextBlock Grid.Column="3" Text="{Binding Jobs}" Foreground="{Binding JobsInk}" />
-            <!-- A narrow monitor shows fewer. -->
+            <!-- A narrow monitor shows fewer: the first ones go first. -->
             <ui:Fewer Grid.Column="4" Margin="0,0,12,0">
+                <TextBlock Text="{Binding Work}" />
                 <TextBlock Text="{Binding Context}" />
                 <TextBlock Text="{Binding Memory}" />
                 <TextBlock Text="{Binding Heat}" />
@@ -59,7 +62,7 @@
                 <ColumnDefinition Width="150" />
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition />
-                <ColumnDefinition Width="Auto" MinWidth="206" />
+                <ColumnDefinition Width="Auto" MinWidth="296" />
             </Grid.ColumnDefinitions>
             <Grid.RowDefinitions>
                 <RowDefinition Height="28" />
