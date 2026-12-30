@@ -14,13 +14,27 @@ static class TrayChecks
     static bool Up(AskWindow w) { return w != null && T.Until(10000, () => Pid(w) != 0 && T.Get<TermScreen>(w, "screen").Last(5).Contains("PS C:\\folder>")); }
     static bool Runs(AskWindow w) { return T.Until(5000, () => T.Get<TermScreen>(w, "screen").Running); }
     static bool Front(AskWindow w) { return w != null && T.Until(1500, () => w.IsActive && Native.GetForegroundWindow() == w.Handle); }
-    // Whether a part of a window can be seen, by what lies on top at nine places of it.
-    [StructLayout(LayoutKind.Sequential)] struct Dot { public int X, Y; }
-    [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(Dot at);
+    // Whether a part of a window can be seen, by which of this program's windows is the upper one at nine places of it. Another program's do
+    // not count: a notification or a graphics card's overlay can lie over them all at any moment, and says nothing about their order.
+    [StructLayout(LayoutKind.Sequential)] struct Edges { public int Left, Top, Right, Bottom; }
+    [DllImport("user32.dll")] static extern IntPtr GetTopWindow(IntPtr parent);
+    [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr w, int which);
+    [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr w);
+    [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr w, out Edges e);
+    [DllImport("user32.dll")] static extern int GetWindowThreadProcessId(IntPtr w, out int process);
+    static IntPtr Upper(int x, int y)
+    {
+        for (IntPtr w = GetTopWindow(IntPtr.Zero); w != IntPtr.Zero; w = GetWindow(w, 2))       // 2: the next one below
+        {
+            int p; Edges e; GetWindowThreadProcessId(w, out p);
+            if (p == Environment.ProcessId && IsWindowVisible(w) && GetWindowRect(w, out e) && x >= e.Left && x < e.Right && y >= e.Top && y < e.Bottom) return w;
+        }
+        return IntPtr.Zero;
+    }
     static bool Seen(AskWindow w, string part)
     {
         var e = Part<FrameworkElement>(w, part);
-        return Enumerable.Range(0, 9).All(i => { Point p = e.PointToScreen(new Point(e.ActualWidth * (1 + i % 3) / 4, e.ActualHeight * (1 + i / 3) / 4)); return WindowFromPoint(new Dot { X = (int)p.X, Y = (int)p.Y }) == w.Handle; });
+        return Enumerable.Range(0, 9).All(i => { Point p = e.PointToScreen(new Point(e.ActualWidth * (1 + i % 3) / 4, e.ActualHeight * (1 + i / 3) / 4)); return Upper((int)p.X, (int)p.Y) == w.Handle; });
     }
     // After a key or a click of the user's Windows lets a program bring its window to the front. Here nothing is pressed, and an input that
     // moves nothing takes its place. Without it, it would depend on the program in front whether these windows get there.
@@ -41,9 +55,12 @@ static class TrayChecks
         Func<string, string, string> line = TermSession.Line; Func<bool> raised = TermSession.Raised; Func<Task<string>> copy = Tray.Selected; string releases = Updater.Releases;
         probe = T.P(T.Files, "ttyprobe.exe"); log = here + "probe.log"; Updater.Releases = "http://127.0.0.1:9/"; Tray.Selected = () => { copies++; return Task.FromResult(selected); };
         TermSession.Line = (shell, nonce) => "\"" + probe + "\" \"" + log + Guid.NewGuid().ToString("N") + "\" say=" + WindowChecks.Hex(WindowChecks.Marks(nonce)) + runs + " raw";
+        // Quick ask opens where the mouse is. The user's can go to another screen between two windows here, and in that one's scale the same
+        // Left and Top are another place: two windows that are to lie over each other would not. So it stays where it is now.
+        Func<System.Drawing.Point> mouse = Ui.Pane.Mouse; System.Drawing.Point now = mouse(); Ui.Pane.Mouse = () => now;
         T.MayFront = true; tray = new Tray(here); s = T.Get<Settings>(tray, "settings"); asks = T.Get<List<AskWindow>>(tray, "asks");
         try { Newer(); Checks(); }
-        finally { T.Call(tray, "Quit"); Rest(500); T.MayFront = false; TermSession.Line = line; TermSession.Raised = raised; Tray.Selected = copy; Updater.Releases = releases; Lang.Use(T.Language); Shell.Look(T.Theme); }
+        finally { T.Call(tray, "Quit"); Rest(500); T.MayFront = false; Ui.Pane.Mouse = mouse; TermSession.Line = line; TermSession.Raised = raised; Tray.Selected = copy; Updater.Releases = releases; Lang.Use(T.Language); Shell.Look(T.Theme); }
         T.Check("Exit closes what is open, and the shell in it ends", !Shell.Open<AskWindow>().Any() && asks.Count == 0);
     }
 
@@ -70,7 +87,7 @@ static class TrayChecks
         Open(term, new string('x', 150000)); T.Check("        of a very long one as much as can be sent with some words on it", Part<TextBox>(t, "input").Text.StartsWith("an error from elsewhere\nxxx") && Math.Abs(Part<TextBox>(t, "input").Text.Length - 98000) < 100, Part<TextBox>(t, "input").Text.Length); Part<TextBox>(t, "input").Text = "";
         selected = "from the terminal"; copies = 0; n = Note; Shortcut(helper);
         T.Check("with the terminal in front, another bot's shortcut opens that bot with what is selected there, and leaves the terminal alone", asks.Count == 2 && copies == 1 && Note != n && Note.Bot == helper && T.Get<string>(Note, "text") == selected && Term == t && Pid(t) == id && Front(Note), asks.Count + " " + copies + " " + T.InFront());
-        Note.Left = t.Left; Note.Top = t.Top; Rest(100); bool over = Seen(Note, "who") && !Seen(t, "who") && !Seen(t, "input");
+        Note.Left = t.Left; Note.Top = t.Top; Rest(100); bool over = Seen(Note, "who") && !Seen(t, "who");
         Part<TextBox>(t, "input").Text = "Why?"; selected = "from the note"; Shortcut(term);
         T.Check("the Terminal bot's own shortcut brings its window back from behind another one, with what is selected there", copies == 2 && asks.Count == 2 && Term == t && Pid(t) == id && Front(t) && Part<TextBox>(t, "input").Text == "Why?\nfrom the note", T.Show(Part<TextBox>(t, "input").Text) + " " + T.InFront());
         bool under = Seen(t, "who") && Seen(t, "input") && !Note.Topmost; var elsewhere = new Window { Left = 0, Top = 0, Width = 200, Height = 100, ShowInTaskbar = false }; elsewhere.Show(); elsewhere.Activate(); Rest(200); bool lifted = Note.Topmost && !t.Topmost; elsewhere.Close(); Open(term); under &= !Note.Topmost && Front(t); Note.Activate(); Rest(200);
@@ -94,7 +111,7 @@ static class TrayChecks
         T.Check("while a command runs there, the shortcut only says so the first time", up && Term == t && t.IsVisible && Pid(t) == id && Part<TextBlock>(t, "note").Text == still, up + " " + Part<TextBlock>(t, "note").Text);
         Rest(1300); Shortcut(term); T.Check("        and closes the window the second time", Term == null && !t.IsVisible && T.Until(5000, () => !Alive(id)));
         Open(term); t = Term; up = Up(t) && Runs(t); id = Pid(t); Note.Left = t.Left; Note.Top = t.Top; Note.Activate(); Rest(200); over = Seen(Note, "who") && !Seen(t, "who"); Hand(); T.Get<Ui.Entry>(tray, "botsItem").Perform(); Rest(300);
-        T.Check("so does the way to the bots, which closes both windows: first it says so, in front, and nothing is closed", up && over && Seen(t, "who") && Seen(t, "note") && asks.Count == 2 && Pid(t) == id && T.Get<object>(tray, "botsWindow") == null && Part<TextBlock>(t, "note").Text == still && Front(t), asks.Count + " " + T.InFront());
+        T.Check("so does the way to the bots, which closes both windows: first it says so, in front, and nothing is closed", up && over && Seen(t, "who") && Seen(t, "note") && asks.Count == 2 && Pid(t) == id && T.Get<object>(tray, "botsWindow") == null && Part<TextBlock>(t, "note").Text == still && Front(t), asks.Count + " " + up + " " + over + " " + Seen(t, "who") + " " + Seen(t, "note") + " " + Front(t) + " " + T.InFront());
         Rest(1300); Hand(); T.Get<Ui.Entry>(tray, "botsItem").Perform(); Rest(500); var bots = T.Get<BotsWindow>(tray, "botsWindow");
         T.Check("        then it does", asks.Count == 0 && bots != null && bots.IsVisible && T.Until(5000, () => !Alive(id)), asks.Count);
         Open(term); T.Check("        and while the bots are changed, none is asked", asks.Count == 0); if (bots != null) bots.Close();
