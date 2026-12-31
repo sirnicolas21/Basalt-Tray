@@ -20,7 +20,7 @@ class Tray : ApplicationContext
     readonly NotifyIcon icon = new NotifyIcon();
     readonly System.Windows.Forms.Timer timer = new System.Windows.Forms.Timer();
     readonly Ui.TrayMenu menu;
-    readonly Ui.Entry version, status, open, startStop, restart, free, pause, copyKey, autostart, asService, autoupdate, autorenew, configure, manage, farItem, askItem, botsItem, rollback, renew, log, about, exit;
+    readonly Ui.Entry version, status, open, startStop, restart, free, pause, copyKey, autostart, asService, autoupdate, autorenew, configure, manage, combItem, farItem, askItem, botsItem, rollback, renew, log, about, exit;
     readonly System.Windows.Controls.Separator gap = new System.Windows.Controls.Separator();
     readonly SynchronizationContext ui;
     readonly Server server;
@@ -29,6 +29,7 @@ class Tray : ApplicationContext
     readonly ModelPack pack;
     readonly Settings settings;
     readonly Overlay overlay;
+    readonly Honeycomb comb;
     State state = State.Stopped;
     bool wantPause, polling, busy;
     string balloonLink;
@@ -97,6 +98,7 @@ class Tray : ApplicationContext
         updater = new Updater(root) { Hand = Place.Kept(root) ? Hand : null };
         pack = new ModelPack(root, settings);
         overlay = new Overlay(server, settings) { Whole = menu };
+        comb = new Honeycomb(settings, menu);
         server.Exited += line => Later(() => OnCrash(line));
 
         version = new Ui.Entry { Text = "Basalt", IsEnabled = false };
@@ -118,6 +120,7 @@ class Tray : ApplicationContext
         renew.FontWeight = System.Windows.FontWeights.SemiBold;
         configure = new Ui.Entry(() => ShowSettings(false));
         manage = new Ui.Entry(ShowModels);
+        combItem = new Ui.Entry(() => comb.Toggle());
         farItem = new Ui.Entry(() => ShowServers());
         askItem = new Ui.Entry(() => OpenAsk(settings.Bots[0], "", IntPtr.Zero));
         // The bots, at the one that Quick ask shows now. Its window closes for that, as with its own link, unless a command runs in its terminal.
@@ -130,7 +133,7 @@ class Tray : ApplicationContext
         foreach (System.Windows.Controls.Control c in new System.Windows.Controls.Control[] {
             version, status, renew, null,
             open, askItem, copyKey, log, null,
-            free, pause, overlay.Menu, null,
+            free, pause, overlay.Menu, combItem, null,
             startStop, restart, gap,
             farItem, manage, botsItem, configure, autostart, asService, autoupdate, autorenew, rollback, null, about, exit }) menu.Items.Add(c ?? new System.Windows.Controls.Separator());
         Name();
@@ -138,6 +141,7 @@ class Tray : ApplicationContext
         {
             Name();
             overlay.FillMenu();
+            combItem.IsChecked = settings.Comb;
             autostart.IsChecked = AutostartOn();
             // While another PC's Basalt is followed, what is only about this PC's own is left out.
             bool far = server.Remote;
@@ -174,7 +178,7 @@ class Tray : ApplicationContext
 
         timer.Interval = 3000;
         soon.Tick += (s, e) => { soon.Stop(); Poll(); };
-        timer.Tick += (s, e) => { if (settings.Reload()) { Relook(); overlay.Reload(); Astray(); Refollow(); Rekey(); } server.Watch(); Poll(); Glance(); };
+        timer.Tick += (s, e) => { if (settings.Reload()) { Relook(); overlay.Reload(); Astray(); Refollow(); Rekey(); } comb.Keep(); server.Watch(); Poll(); Glance(); };
         timer.Start();
         if (was != null) Later(() => Balloon(Lang.T("BasaltTray was updated from {0} to {1}. Click to see what is new.", was, Renewal.Own), ToolTipIcon.Info, AboutWindow.Home + "/releases"));
         if (stayed)
@@ -530,6 +534,7 @@ class Tray : ApplicationContext
         free.Text = Lang.T("Free GPU now");
         pause.Text = Lang.T("Pause (keep GPU free)");
         overlay.Menu.Text = Lang.T("Overlay");
+        combItem.Text = Lang.T("Floating honeycomb");
         startStop.Text = busy ? Lang.T("Cancel") : server.Running ? Lang.T("Stop") : Lang.T("Start");
         restart.Text = Lang.T("Restart");
         configure.Text = Lang.T("Settings…");
@@ -777,6 +782,7 @@ class Tray : ApplicationContext
             AskWindow.Settle(hurry ? 1000 : 4000);
             menu.IsOpen = false;
             overlay.Close();
+            comb.Close();
             // A job starts the Basalt that it had to stop again at its end, and Exit cuts that end off. A Windows service
             // is there to run without this program, so it is started here.
             if (!hurry && busy && idled && server.AsService && !server.Running)

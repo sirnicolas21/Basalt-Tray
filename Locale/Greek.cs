@@ -65,6 +65,7 @@ static partial class Lang
         { "Bottom middle", "Κάτω στη μέση" },
         { "Bottom right", "Κάτω δεξιά" },
         { "Overlay", "Επικάλυψη" },
+        { "Floating honeycomb", "Αιωρούμενη κηρήθρα" },
         { "Show overlay", "Εμφάνιση επικάλυψης" },
         { "Lock (clicks go through)", "Κλείδωμα (τα κλικ περνούν από μέσα)" },
         { "Monitor", "Οθόνη" },

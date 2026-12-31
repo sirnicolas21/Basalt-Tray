@@ -20,6 +20,9 @@ class Settings
     public static readonly string[] Updates = { Renewal.Tell, Renewal.OnStart, Renewal.Off };
     public string SkippedTray;                      // the release of BasaltTray that did not start here. Empty: none
     public int Place, Opacity, DragX, DragY;        // the drag position is in 1/10000 of the free space
+    public bool Comb;                               // the floating honeycomb is shown
+    public int CombX, CombY;                        // where, in the same measure
+    public string CombMonitor;                      // and on which monitor. Empty: the main one
     public int AskWidth = 680, AskHeight = 300;     // of Quick ask's window, and of the answer in it
     public int TermWidth = 660, TermHeight = 300;   // of the terminal beside it, which the Terminal bot has, and of the answer with it
     public string TermShell;                        // the shell in that terminal: one of these names, never a path
@@ -197,6 +200,7 @@ class Settings
     {
         UpdateOnStart = s.UpdateOnStart; TrayUpdates = s.TrayUpdates; Show = s.Show; TwoLines = s.TwoLines; Locked = s.Locked;
         Place = s.Place; Opacity = s.Opacity; DragX = s.DragX; DragY = s.DragY; Monitor = s.Monitor;
+        Comb = s.Comb; CombX = s.CombX; CombY = s.CombY; CombMonitor = s.CombMonitor;
         AskWidth = s.AskWidth; AskHeight = s.AskHeight; TermWidth = s.TermWidth; TermHeight = s.TermHeight; TermShell = s.TermShell;
         if (Servers.Count == 0 && s.Servers.Count > 0) Servers = s.Servers;
         if (Memory == null) { Memory = s.Memory; Bots = s.Bots; }
@@ -321,6 +325,12 @@ class Settings
         Locked = Get(bar, "locked", false);
         DragX = Between(Get(bar, "dragX", 10000), 0, 10000);
         DragY = Between(Get(bar, "dragY", 0), 0, 10000);
+        var comb = d.TryGetValue("honeycomb", out o) ? o as Dictionary<string, object> : null;
+        comb = comb ?? new Dictionary<string, object>();
+        Comb = Get(comb, "show", false);
+        CombMonitor = Get(comb, "monitor", "");
+        CombX = Between(Get(comb, "x", 9800), 0, 10000);
+        CombY = Between(Get(comb, "y", 9500), 0, 10000);
     }
 
     static T Get<T>(Dictionary<string, object> d, string key, T fallback)
@@ -440,6 +450,12 @@ class Settings
             "    \"locked\": " + Bool(Locked) + ",",
             "    \"dragX\": " + DragX + ",",
             "    \"dragY\": " + DragY,
+            "  },",
+            "  \"honeycomb\": {",
+            "    \"show\": " + Bool(Comb) + ",",
+            "    \"monitor\": " + Quote(CombMonitor) + ",",
+            "    \"x\": " + CombX + ",",
+            "    \"y\": " + CombY,
             "  }",
             "}", "" });
         try

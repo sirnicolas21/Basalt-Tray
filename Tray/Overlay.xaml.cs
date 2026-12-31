@@ -367,7 +367,7 @@ sealed partial class Overlay : UserControl, INotifyPropertyChanged
         Arrange();                          // back inside the screen, at that monitor's scaling
     }
 
-    static int Share(int at, int free)
+    public static int Share(int at, int free)
     {
         return free <= 0 ? 0 : (int)Math.Max(0, Math.Min(10000, Math.Round(at * 10000.0 / free)));
     }

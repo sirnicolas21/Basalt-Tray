@@ -48,6 +48,7 @@ The icon is Basalt's own, or BasaltTray's honeycomb until Basalt is installed, w
 | **Free GPU now** | Unloads the model. The server stays up and loads it again at the next request. |
 | **Pause (keep GPU free)** | Unloads the model and keeps it unloaded until the pause is lifted. |
 | **Overlay** | Where and how the overlay is shown. See below. |
+| **Floating honeycomb** | Shows a small round honeycomb over the other windows. It can be dragged anywhere, and a right-click on it opens this menu. It does nothing else yet. |
 | **Stop / Start**, **Restart** | The server. While an install or download runs, this entry is **Cancel**. |
 | **Servers…** | The servers window: this PC's Basalt and those on other PCs, and the servers for memory and web search. |
 | **Models…** | The models window. Always about this PC's own Basalt. |
@@ -408,6 +409,12 @@ In Program Files, `settings.json`, `basalt-args.txt`, `api-key.txt` and the tray
     "locked": false,
     "dragX": 10000,
     "dragY": 0
+  },
+  "honeycomb": {
+    "show": false,
+    "monitor": "",
+    "x": 9800,
+    "y": 9500
   }
 }
 ```
@@ -434,6 +441,7 @@ In Program Files, `settings.json`, `basalt-args.txt`, `api-key.txt` and the tray
 - `overlay.opacity`: 25 to 100.
 - `overlay.locked`: mouse clicks go through the panel.
 - `overlay.dragX`, `overlay.dragY`: where the panel was dragged to, in 1/10000 of the free width and height.
+- `honeycomb.show`: the floating honeycomb is shown. `monitor`, `x` and `y` say where, as for the overlay.
 
 A value that is missing or makes no sense has its default, and a number outside its range becomes the nearest one inside it. In a file without `network.share`, sharing is on when `api-key.txt` is there. A file with a mistake in it is not used, and is kept as `settings.broken.json` when the tray saves again.
 
@@ -444,6 +452,7 @@ A value that is missing or makes no sense has its default, and a number outside 
 | `Program.cs` | Start: one instance, the Basalt folder, the service's entry points. |
 | `Tray/Tray.cs` | The tray icon, its menu, and the order of the background work. |
 | `Tray/Overlay.xaml` | The panel and the docked bar. |
+| `Tray/Honeycomb.cs` | The floating honeycomb. |
 | `Tray/Faults.cs` | Keeps the tray running after an error in one of its windows, and logs it. |
 | `Tray/Signals.cs` | Ending when Windows or `taskkill` asks for it. |
 | `Forms/SettingsWindow.xaml` | The settings window. |
