@@ -29,6 +29,9 @@ namespace Ui
         public int Most { get; set; } = 8;
         public double Widest { get; set; }
 
+        // A disc in place of rows.
+        public bool Round { get { return map.Round; } set { map.Round = value; } }
+
         internal ExpertMap Map { get { return map; } }
 
         // Nothing is drawn: there is no map, or no room for it.
@@ -43,7 +46,7 @@ namespace Ui
         internal double Begin { get { return map.Left; } }
 
         // Another server's, from nothing.
-        public void Reset() { map = new ExpertMap(); drawn = -1; Changed(); }
+        public void Reset() { map = new ExpertMap { Round = map.Round }; drawn = -1; Changed(); }
 
         // After anything was said to the map.
         internal void Changed()

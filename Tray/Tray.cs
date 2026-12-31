@@ -98,7 +98,7 @@ class Tray : ApplicationContext
         updater = new Updater(root) { Hand = Place.Kept(root) ? Hand : null };
         pack = new ModelPack(root, settings);
         overlay = new Overlay(server, settings) { Whole = menu };
-        comb = new Honeycomb(settings, menu);
+        comb = new Honeycomb(settings, menu, overlay);
         server.Exited += line => Later(() => OnCrash(line));
 
         version = new Ui.Entry { Text = "Basalt", IsEnabled = false };

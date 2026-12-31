@@ -35,6 +35,7 @@ sealed partial class Overlay : UserControl, INotifyPropertyChanged
     readonly Ui.TrayMenu holders = new Ui.TrayMenu();   // the programs that hold the GPU's memory
     bool pressed, asking;               // the mouse went down on the GPU's memory; its programs are being looked up
     long shut;                          // when that list closed
+    Ui.MapView also;                                    // the floating honeycomb's, see Also
     readonly Server server;
     readonly Settings settings;
     readonly HwndSource window;         // not one of WPF's own windows: those take the keyboard, and have a frame
@@ -152,8 +153,8 @@ sealed partial class Overlay : UserControl, INotifyPropertyChanged
 
     void Apply()
     {
-        timer.IsEnabled = on;
-        if (!on || !HasMap) ShowMap(null);
+        timer.IsEnabled = Asked;
+        if (!on || !HasMap) { map.Map.Show(null); map.Changed(); Fresh(); }
         Visibility = on ? Visibility.Visible : Visibility.Hidden;       // hidden, its map rests
         if (!on) { Undock(); Native.Show(Handle, false); return; }
         panel.Visibility = IsBar ? Visibility.Collapsed : Visibility.Visible;
@@ -275,7 +276,7 @@ sealed partial class Overlay : UserControl, INotifyPropertyChanged
     {
         moved = false;
         // The click that closes the list does not open it again.
-        pressed = CanPress && OnMemory(e) && !holders.IsOpen && Environment.TickCount64 - shut > 300;
+        pressed = OnMemory(e) && MayShow;
         if (IsBar) return;
         dragging = true;
         grip = e.GetPosition(this);
@@ -313,7 +314,9 @@ sealed partial class Overlay : UserControl, INotifyPropertyChanged
     public System.Windows.Input.Cursor Press { get { return CanPress ? Cursors.Hand : null; } }
     public string PressHint { get { return CanPress ? Lang.T("Click to see which programs hold the GPU's memory") : null; } }
 
-    void ShowHolders(Point at)
+    public bool MayShow { get { return CanPress && !holders.IsOpen && Environment.TickCount64 - shut > 300; } }
+
+    public void ShowHolders(Point at)
     {
         if (asking) return;
         asking = true;
@@ -325,7 +328,7 @@ sealed partial class Overlay : UserControl, INotifyPropertyChanged
             ui.Post(x =>
             {
                 asking = false;
-                if (!on || holders.IsOpen) return;
+                if (!Asked || holders.IsOpen) return;
                 holders.Items.Clear();
                 if (h == null) holders.Items.Add(new Ui.Entry { Text = Lang.T("Windows does not tell which programs hold it."), IsEnabled = false });
                 else
@@ -376,13 +379,33 @@ sealed partial class Overlay : UserControl, INotifyPropertyChanged
 
     // ---- figures ----
 
+    // Somebody looks at the figures: here, or on the floating honeycomb.
+    bool Asked { get { return on || also != null; } }
+
+    // The floating honeycomb's map, while that is shown. It gets what the bar's map gets, and the figures come also when the
+    // overlay itself is off. null: it is not shown.
+    public Ui.MapView Also
+    {
+        set
+        {
+            if (value == also) return;
+            Ui.MapView was = also;
+            also = value;
+            if (was != null) { was.Map.Show(null); was.Map.EndLoad(false); was.Map.Fetch(-1, false); was.Changed(); }
+            timer.IsEnabled = Asked;
+            Fresh();
+            Poll();
+        }
+    }
+    Ui.MapView[] Maps { get { return also == null ? new[] { map } : new[] { map, also }; } }
+
     // Another Basalt is followed from now on: the last one's figures and map go.
     public void Forget()
     {
         stats = null;
         problem = null;
         best = 0;
-        map.Map.EndLoad(false);
+        foreach (Ui.MapView m in Maps) m.Map.EndLoad(false);
         ShowMap(null);
     }
 
@@ -400,20 +423,23 @@ sealed partial class Overlay : UserControl, INotifyPropertyChanged
     // loaded: the model is on the GPU, and its map comes with the next figures.
     public void SetLoad(int percent, bool loaded)
     {
-        if (percent >= 0) map.Map.Load(percent / 100.0); else map.Map.EndLoad(loaded);
-        map.Changed();
+        foreach (Ui.MapView m in Maps)
+        {
+            if (percent >= 0) m.Map.Load(percent / 100.0); else m.Map.EndLoad(loaded);
+            m.Changed();
+        }
     }
 
     // share: how much of a file is downloaded, or checked, from 0 to 1. -1: that is over.
     public void SetFetch(double share, bool check)
     {
-        map.Map.Fetch(share, check);
-        map.Changed();
+        foreach (Ui.MapView m in Maps) { m.Map.Fetch(share, check); m.Changed(); }
     }
 
     public void Close()
     {
         on = false;
+        also = null;
         timer.Stop();
         holders.IsOpen = false;
         Undock();                           // or the space would stay reserved
@@ -422,14 +448,14 @@ sealed partial class Overlay : UserControl, INotifyPropertyChanged
 
     void Poll()
     {
-        if (!on) return;
-        Arrange();                          // follows monitors and the taskbar as they change
+        if (!Asked) return;
+        if (on) Arrange();                  // follows monitors and the taskbar as they change
         // An open tray menu may lie under the overlay, so it stays in front.
         // Nothing is placed over a bar's reserved space, so it does not need this.
-        if (!IsBar && (Whole == null || !Whole.IsOpen)) Native.KeepOnTop(Handle);
+        if (on && !IsBar && (Whole == null || !Whole.IsOpen)) Native.KeepOnTop(Handle);
         if (polling) return;
         polling = true;
-        bool wantMap = HasMap && !covered;
+        bool wantMap = on && HasMap && !covered || also != null;
         Settings.Remote at = server.Far;
         ThreadPool.QueueUserWorkItem(_ =>
         {
@@ -464,8 +490,7 @@ sealed partial class Overlay : UserControl, INotifyPropertyChanged
                 polling = false;
                 if (at != server.Far) return;       // another Basalt is followed since: these are the last one's
                 stats = d; problem = why;
-                if (!on) return;
-                ShowMap(HasMap ? sample : null);
+                if (Asked) ShowMap(sample);
             }, null);
         });
     }
@@ -473,9 +498,9 @@ sealed partial class Overlay : UserControl, INotifyPropertyChanged
     // Shows the figures anew, with this map or none.
     void ShowMap(ExpertMap.Sample sample)
     {
-        map.Map.Show(sample);
+        foreach (Ui.MapView m in Maps) m.Map.Show(m == map && !(on && HasMap) ? null : sample);
         if (sample != null) best = Math.Max(best, sample.Best);
-        map.Changed();
+        foreach (Ui.MapView m in Maps) m.Changed();
         Fresh();
     }
 
@@ -514,7 +539,7 @@ sealed partial class Overlay : UserControl, INotifyPropertyChanged
     // ---- what is shown ----
 
     public event PropertyChangedEventHandler PropertyChanged;
-    void Fresh() { if (on && PropertyChanged != null) PropertyChanged(this, new PropertyChangedEventArgs(null)); Beside(); }       // null: all of it
+    void Fresh() { if (Asked && PropertyChanged != null) PropertyChanged(this, new PropertyChangedEventArgs(null)); Beside(); }       // null: all of it
 
     public string Status { get; private set; } = "";
     public Brush Fill { get; private set; } = Ui.Cells.Frozen(Color.Gray);
@@ -584,6 +609,6 @@ sealed partial class Overlay : UserControl, INotifyPropertyChanged
     public Brush NumberInk { get { return OnlyReads ? White : SpeedInk; } }
     public string NumberUnit { get { return OnlyReads ? Lang.T("tok/s reading") : double.IsNaN(Rate) ? "" : "tok/s"; } }
 
-    public string Vram { get { double v = map.Map.Vram; return double.IsNaN(v) ? "" : Num(v * 100, "0.0") + "%"; } }
+    public string Vram { get { double v = double.IsNaN(map.Map.Vram) && also != null ? also.Map.Vram : map.Map.Vram; return double.IsNaN(v) ? "" : Num(v * 100, "0.0") + "%"; } }
     public string InVram { get { return Lang.T("in VRAM"); } }
 }

@@ -33,6 +33,7 @@ class ExpertMap
     double load = -1;                       // 0 to 1, or -1 when nothing loads
     readonly CombFill fill = new CombFill();
     long holdUntil;                         // a full comb waits for the first map until then
+    static readonly CombFill none = new CombFill();
     int cells = 576;                        // as many as the last map had
     // A file that is downloaded or checked meanwhile fills the same cells with green, from the left. Over a map only their
     // resting colour changes, and the experts' heat shows on top as ever.
@@ -40,6 +41,11 @@ class ExpertMap
     Fills fetching;                         // Get or Check
     readonly CombFill got = new CombFill();
     float gotBefore;                        // how far it was drawn a frame ago
+
+    // A disc in place of rows. Its cells are there also when nothing is known, and the light in its middle always is.
+    public bool Round;
+    Color light = Color.Gray;
+    public Color Light { set { if (value != light) { light = value; version++; } } }
 
     public bool HasData { get { return sample != null; } }
     public bool Loading { get { return load >= 0; } }
@@ -134,7 +140,7 @@ class ExpertMap
     }
 
     // Another number: what rests looks different from when it was drawn last, and is drawn anew.
-    public int Resting { get { return version * 5000 + (load >= 0 ? (int)(fill.Filled * comb.Cols * comb.Rows) : fetch >= 0 ? (int)(got.Filled * comb.Cols * comb.Rows) : 0); } }
+    public int Resting { get { return version * 5000 + (load >= 0 ? (int)(fill.Filled * comb.Count) : fetch >= 0 ? (int)(got.Filled * comb.Count) : 0); } }
     int version;
 
     // The cells without what glows on them.
@@ -142,8 +148,10 @@ class ExpertMap
     {
         if (comb.Cols == 0) return;
         on.Start(comb, scale);
+        foreach (PointF c in comb.Hole) on.Add(Color.FromArgb(28, light), c, comb.High * 1.5f);
+        foreach (PointF c in comb.Hole) on.Add(light, c, comb.High / 2);
         if (load >= 0) { on.Fill(comb, fill, Comb.Cell, Fills.Load, false); return; }
-        if (sample == null) { if (fetch >= 0) on.Fill(comb, got, Comb.Cell, fetching, false); return; }
+        if (sample == null) { if (fetch >= 0) on.Fill(comb, got, Comb.Cell, fetching, false); else if (Round) on.Fill(comb, none, Comb.Cell, Fills.Load, false); return; }
         double middle = recent.OrderBy(v => v).ElementAt(recent.Length / 2), wide = Math.Max(.8, comb.Gap * .8);
         if (middle <= 0) middle = 1;
         for (int i = 0; i < tier.Length; i++)
@@ -181,7 +189,7 @@ class ExpertMap
     // widest: the widest that a cell gets, or 0 for no limit. A large window would else have every frame fill a large picture.
     public bool Place(RectangleF space, float scale, int most = 8, float widest = 0)
     {
-        if (sample == null && load < 0 && fetch < 0 || space.Width <= 0) return false;
+        if (sample == null && load < 0 && fetch < 0 && !Round || space.Width <= 0) return false;
         int count = Bare ? cells : sample.Tier.Length;
         string key = space + "|" + scale + "|" + most + "|" + widest + "|" + count + (Bare ? "|bare" : "");
         if (key == layoutFor) return comb.Cols > 0;
@@ -193,6 +201,14 @@ class ExpertMap
         {
             if (count % m != 0) continue;
             int n = count / m, rows = 0;
+            if (Round)
+            {
+                comb.SetRound(new PointF(space.X + space.Width / 2, space.Y + space.Height / 2), Math.Min(space.Width, space.Height) / 2, n, gap);
+                merge = m;
+                if (comb.Wide >= 3 * scale) break;
+                comb.Cols = 0;
+                continue;
+            }
             float best = 0;
             for (int r = 2; r <= most; r++)
             {
@@ -220,7 +236,7 @@ class ExpertMap
     // Joins neighbouring cells to the drawn number. A joined cell has the home of its busiest part.
     void Take()
     {
-        int n = comb.Rows * comb.Cols;
+        int n = comb.Count;
         if (heat.Length != n) { heat = new float[n]; spark = new float[n]; }
         tier = new int[n]; rate = new double[n]; recent = new double[n];
         for (int i = 0; i < n; i++)

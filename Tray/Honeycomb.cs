@@ -2,32 +2,41 @@ using System;
 using System.Drawing;
 using System.Linq;
 using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
+using Brush = System.Windows.Media.SolidColorBrush;
 using Point = System.Drawing.Point;
 using Screen = System.Windows.Forms.Screen;
 
-// A round honeycomb that floats over the other windows. It does nothing yet: it can be dragged, and a right click opens the tray
-// menu. It is drawn once and then stays as it is, so it costs neither the processor nor the GPU anything.
-sealed class Honeycomb : FrameworkElement
+// The overlay's bar as a round honeycomb that floats over the other windows: the experts as its cells, the state as a light in
+// its middle, and the figures as text on two circles around it. It can be dragged, a click on the GPU's figures lists the programs
+// that hold its memory, and a right click opens the tray menu. It moves only while experts do, or a file or model comes.
+sealed class Honeycomb : Grid
 {
-    const int Across = 132;             // at 100% scale
-    const int Rings = 3;                // around the cell in the middle
-    static readonly double[] Heat = { .97, .82, .6, .36 };         // of the middle, and of each ring
+    const int Across = 240, Cells = 168;        // the whole, and its comb, at 100% scale
+    static readonly Brush White = Ui.Cells.Frozen(System.Drawing.Color.White), Dim = Ui.Cells.Frozen(System.Drawing.Color.FromArgb(165, 172, 180));
 
+    readonly Overlay figures;
+    readonly Ui.MapView map = new Ui.MapView { Round = true, Width = Cells, Height = Cells };
+    readonly Ui.Arc state = new Ui.Arc(105, false), speed = new Ui.Arc(88.5, false), context = new Ui.Arc(98, true), card = new Ui.Arc(113, true);
     readonly Settings settings;
     readonly Ui.TrayMenu menu;
     readonly HwndSource window;
-    bool dragging, moved;
+    bool dragging, moved, pressed;      // pressed: the mouse went down on the GPU's figures
     System.Windows.Point grip;          // where the mouse took hold
 
-    public Honeycomb(Settings settings, Ui.TrayMenu menu)
+    public Honeycomb(Settings settings, Ui.TrayMenu menu, Overlay figures)
     {
+        this.figures = figures;
         this.settings = settings;
         this.menu = menu;
         Shell.Ready();
         Cursor = System.Windows.Input.Cursors.SizeAll;
+        UseLayoutRounding = true;
+        foreach (UIElement e in new UIElement[] { map, state, speed, context, card }) Children.Add(e);
+        figures.PropertyChanged += (s, e) => Tell();
         window = new HwndSource(new HwndSourceParameters("Basalt honeycomb")
         {
             WindowStyle = unchecked((int)0x80000000), ExtendedWindowStyle = 0x80 | 0x8000000 | 0x8,     // tool window, no focus on click, topmost
@@ -54,8 +63,27 @@ sealed class Honeycomb : FrameworkElement
             Arrange();
             if (!menu.IsOpen) Native.KeepOnTop(Handle);       // an open menu may lie over it
         }
+        Visibility = settings.Comb ? Visibility.Visible : Visibility.Hidden;       // hidden, its map rests
         Native.Show(Handle, settings.Comb);
+        figures.Also = settings.Comb ? map : null;
     }
+
+    // What the bar says now.
+    void Tell()
+    {
+        if (!settings.Comb) return;
+        System.Windows.Media.Color c = figures.Fill.Color;
+        map.Map.Light = System.Drawing.Color.FromArgb(c.R, c.G, c.B);
+        string hit = figures.Vram == "" ? "" : figures.Vram + " " + figures.InVram;
+        state.Say(new Ui.Arc.Part(figures.Status, White), Gap(figures.Status, figures.Jobs), new Ui.Arc.Part(figures.Jobs, figures.JobsInk));
+        speed.Say(new Ui.Arc.Part(figures.Speed, figures.SpeedInk, 15, true), new Ui.Arc.Part(" tok/s", Dim), Gap(figures.Speed, figures.Reading), new Ui.Arc.Part(figures.Reading, Dim));
+        context.Say(new Ui.Arc.Part(figures.Context, Dim), Gap(figures.Context, hit), new Ui.Arc.Part(hit, Dim));
+        card.Say(new Ui.Arc.Part(figures.Card, Dim));
+        card.Cursor = figures.Press;
+        card.ToolTip = figures.PressHint;
+    }
+
+    static Ui.Arc.Part Gap(string before, string after) { return new Ui.Arc.Part(before == "" || after == "" ? "" : "   ", Dim); }
 
     public void Close() { window.Dispose(); }
 
@@ -80,6 +108,7 @@ sealed class Honeycomb : FrameworkElement
 
     protected override void OnMouseLeftButtonDown(MouseButtonEventArgs e)
     {
+        pressed = card.IsMouseOver && figures.MayShow;
         dragging = CaptureMouse();
         moved = false;
         grip = e.GetPosition(this);
@@ -97,7 +126,14 @@ sealed class Honeycomb : FrameworkElement
         Native.Put(Handle, new Rectangle(p, b.Size));
     }
 
-    protected override void OnMouseLeftButtonUp(MouseButtonEventArgs e) { ReleaseMouseCapture(); }
+    protected override void OnMouseLeftButtonUp(MouseButtonEventArgs e)
+    {
+        bool click = pressed && !moved;
+        pressed = false;
+        ReleaseMouseCapture();
+        if (click) figures.ShowHolders(System.Windows.Forms.Cursor.Position);
+    }
+
     protected override void OnMouseRightButtonUp(MouseButtonEventArgs e) { menu.Open(); }
 
     protected override void OnLostMouseCapture(System.Windows.Input.MouseEventArgs e)
@@ -119,33 +155,8 @@ sealed class Honeycomb : FrameworkElement
 
     protected override void OnRender(DrawingContext g)
     {
-        const double middle = Across / 2.0, step = 15.6, high = 16;     // from cell to cell, and one cell's height
-        var center = new System.Windows.Point(middle, middle);
-        g.DrawEllipse(Paint(System.Drawing.Color.FromArgb(225, 18, 20, 23)), new System.Windows.Media.Pen(Paint(Comb.HeatAt(.64, .55)), 1.5), center, middle - 2, middle - 2);
-        var warm = new RadialGradientBrush(Tint(Comb.HeatAt(.7, .45)), Tint(Comb.HeatAt(.5, 0)));
-        warm.Freeze();
-        g.DrawEllipse(warm, null, center, middle * .75, middle * .75);
-        for (int row = -Rings; row <= Rings; row++)
-            for (int col = -Rings; col <= Rings; col++)
-            {
-                int ring = (Math.Abs(row) + Math.Abs(col) + Math.Abs(row + col)) / 2;
-                if (ring > Rings) continue;
-                g.DrawGeometry(Paint(Comb.HeatAt(Heat[ring], ring == Rings ? .8 : 1)), null, Cell(middle + (col + row / 2.0) * step, middle + row * step * .866, high / 2));
-            }
+        var middle = new System.Windows.Point(Across / 2.0, Across / 2.0);
+        g.DrawEllipse(Ui.Cells.Frozen(System.Drawing.Color.FromArgb(232, 18, 20, 23)), new System.Windows.Media.Pen(Ui.Cells.Frozen(Comb.HeatAt(.64, .55)), 1.5), middle, Across / 2.0 - 1.5, Across / 2.0 - 1.5);
+        g.DrawEllipse(null, new System.Windows.Media.Pen(Ui.Cells.Frozen(System.Drawing.Color.FromArgb(30, Comb.Cell)), 1), middle, Cells / 2.0 + 1.5, Cells / 2.0 + 1.5);
     }
-
-    static Geometry Cell(double x, double y, double r)
-    {
-        var shape = new StreamGeometry();
-        using (StreamGeometryContext c = shape.Open())
-        {
-            c.BeginFigure(new System.Windows.Point(x, y - r), true, true);
-            for (int i = 1; i < 6; i++) c.LineTo(new System.Windows.Point(x + r * Math.Sin(i * Math.PI / 3), y - r * Math.Cos(i * Math.PI / 3)), false, false);
-        }
-        shape.Freeze();
-        return shape;
-    }
-
-    static System.Windows.Media.Color Tint(System.Drawing.Color c) { return System.Windows.Media.Color.FromArgb(c.A, c.R, c.G, c.B); }
-    static System.Windows.Media.SolidColorBrush Paint(System.Drawing.Color c) { return Ui.Cells.Frozen(c); }
 }

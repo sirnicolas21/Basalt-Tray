@@ -86,14 +86,14 @@ namespace Ui
         public void Fill(Comb comb, CombFill fill, System.Drawing.Color cell, Fills what, bool light)
         {
             System.Drawing.Color empty = CombFill.Empty(what, cell, light), full = CombFill.Full(what, cell, light);
-            for (int i = 0; i < comb.Rows * comb.Cols; i++) Add(fill.Has(comb, i) ? full : empty, comb.Center(i), comb.High / 2);
+            for (int i = 0; i < comb.Count; i++) Add(fill.Has(comb, i) ? full : empty, comb.Center(i), comb.High / 2);
         }
 
         // Its glow. The wide ones first, so that they lie under the others.
         public void Glow(Comb comb, CombFill fill, Fills what)
         {
             foreach (bool wide in new[] { true, false })
-                for (int i = 0; i < comb.Rows * comb.Cols; i++)
+                for (int i = 0; i < comb.Count; i++)
                 {
                     float glow = fill.Glow(comb, i);
                     if (glow <= (wide ? .5f : 0)) continue;

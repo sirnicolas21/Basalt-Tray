@@ -48,7 +48,7 @@ The icon is Basalt's own, or BasaltTray's honeycomb until Basalt is installed, w
 | **Free GPU now** | Unloads the model. The server stays up and loads it again at the next request. |
 | **Pause (keep GPU free)** | Unloads the model and keeps it unloaded until the pause is lifted. |
 | **Overlay** | Where and how the overlay is shown. See below. |
-| **Floating honeycomb** | Shows a small round honeycomb over the other windows. It can be dragged anywhere, and a right-click on it opens this menu. It does nothing else yet. |
+| **Floating honeycomb** | The overlay's bar as a round honeycomb that floats over the other windows. See [below](#floating-honeycomb). |
 | **Stop / Start**, **Restart** | The server. While an install or download runs, this entry is **Cancel**. |
 | **Servers…** | The servers window: this PC's Basalt and those on other PCs, and the servers for memory and web search. |
 | **Models…** | The models window. Always about this PC's own Basalt. |
@@ -84,6 +84,12 @@ The **Overlay** submenu of the tray menu sets it up:
 - **Two-line bar with expert map:** the bar with one line or two.
 - **Monitor:** any monitor, whatever its size and scaling.
 - **Opacity**, and **Lock (clicks go through)** for a panel that should not get in the way of the mouse.
+
+### Floating honeycomb
+
+**Floating honeycomb** in the tray menu shows all that the two-line bar shows as a round honeycomb, with the bar or without it. Its cells are the experts, and the light in the middle has the colour of the state. The figures stand on two circles around it. A model that loads or a file that comes fills the cells outward from the middle.
+
+It can be dragged to any place on any monitor, and stays there. A click on the GPU's figures lists the programs that hold its memory, and a right-click opens the tray menu. It moves only while experts are at work or something loads.
 
 ### Models
 
@@ -482,7 +488,8 @@ A value that is missing or makes no sense has its default, and a number outside 
 | `Ui/Speakers.cs` | The column beside Quick ask's conversation that says who talks. |
 | `Ui/Beside.cs` | A command on a card with its links beside it, or below it when it is long. |
 | `Ui/Cells.cs` | Draws the cells of a honeycomb. |
-| `Ui/MapView.cs` | The expert map, for any window. |
+| `Ui/MapView.cs` | The expert map, for any window, in rows or as a disc. |
+| `Ui/Arc.cs` | Text along a circle. |
 | `Ui/CombBar.cs` | The honeycomb as a progress bar, for any window. |
 | `Ui/CombRain.cs` | The falling honeycomb of the About window. |
 | `Ask/AskWindow.xaml` | The Quick ask window. |

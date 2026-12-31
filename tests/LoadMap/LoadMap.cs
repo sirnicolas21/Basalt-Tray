@@ -90,9 +90,9 @@ static class T
         // The share of the lookups stands before the map and takes room from it. Where the map fits only without it, each
         // must not make way for the other in turn: that never ended, and nothing else got its turn any more.
         float sc = Native.Scale(o.Bounds); Rectangle whole = o.Bounds; var share = Get<System.Windows.Controls.StackPanel>(o, "share"); int laid = 0; view.Placed += () => laid++;
-        Native.Put(o.Handle, new Rectangle(whole.X, whole.Y, (int)(700 * sc), whole.Height)); Pump(400); laid = 0; Pump(300);
+        Native.Put(o.Handle, new Rectangle(whole.X, whole.Y, (int)(790 * sc), whole.Height)); Pump(400); laid = 0; Pump(300);
         Check("a bar in which the map fits only without the share before it: the layout comes to rest, with neither", laid < 3 && view.Empty && share.Visibility == System.Windows.Visibility.Hidden, laid + " layouts, the share is " + share.Visibility);
-        Native.Put(o.Handle, new Rectangle(whole.X, whole.Y, (int)(800 * sc), whole.Height)); Pump(400);
+        Native.Put(o.Handle, new Rectangle(whole.X, whole.Y, (int)(890 * sc), whole.Height)); Pump(400);
         Check("        and a little wider it has both", !view.Empty && share.Visibility == System.Windows.Visibility.Visible, share.Visibility);
 
         // ---- the taskbar is made anew ----
