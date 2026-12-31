@@ -314,6 +314,8 @@ sealed partial class Overlay : UserControl, INotifyPropertyChanged
     public System.Windows.Input.Cursor Press { get { return CanPress ? Cursors.Hand : null; } }
     public string PressHint { get { return CanPress ? Lang.T("Click to see which programs hold the GPU's memory") : null; } }
 
+    // The list of the programs that hold the GPU's memory is open.
+    public bool Listing { get { return holders.IsOpen; } }
     public bool MayShow { get { return CanPress && !holders.IsOpen && Environment.TickCount64 - shut > 300; } }
 
     public void ShowHolders(Point at)
@@ -452,7 +454,7 @@ sealed partial class Overlay : UserControl, INotifyPropertyChanged
         if (on) Arrange();                  // follows monitors and the taskbar as they change
         // An open tray menu may lie under the overlay, so it stays in front.
         // Nothing is placed over a bar's reserved space, so it does not need this.
-        if (on && !IsBar && (Whole == null || !Whole.IsOpen)) Native.KeepOnTop(Handle);
+        if (on && !IsBar && (Whole == null || !Whole.IsOpen) && !holders.IsOpen) Native.KeepOnTop(Handle);
         if (polling) return;
         polling = true;
         bool wantMap = on && HasMap && !covered || also != null;

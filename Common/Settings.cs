@@ -51,6 +51,12 @@ class Settings
 
     public Remote Active { get { string use = Following; return use.Length == 0 ? null : Servers.FirstOrDefault(r => r.Address == use); } }
 
+    // The address of the server that has the tag for voice: it writes down what is said into the microphone. Basalt cannot, so
+    // this is a speech server, which may be on the same PC as a Basalt and then is one entry with both tags. Empty: this PC's
+    // own speech program, when it has one.
+    public string Hearing = "";
+    public Remote Heard { get { string use = Hearing; return use.Length == 0 ? null : Servers.FirstOrDefault(r => r.Address == use); } }
+
     // An address as it is typed, such as 192.168.1.20, pc:11434 or https://basalt.example.com, in the one form
     // that is kept. Null when it cannot be one. Without a port it is 11434, which is what the tray gives Basalt, or 443 for https.
     // Only what reads back as itself is kept: the settings file is read again at every start.
@@ -202,7 +208,7 @@ class Settings
         Place = s.Place; Opacity = s.Opacity; DragX = s.DragX; DragY = s.DragY; Monitor = s.Monitor;
         Comb = s.Comb; CombX = s.CombX; CombY = s.CombY; CombMonitor = s.CombMonitor;
         AskWidth = s.AskWidth; AskHeight = s.AskHeight; TermWidth = s.TermWidth; TermHeight = s.TermHeight; TermShell = s.TermShell;
-        if (Servers.Count == 0 && s.Servers.Count > 0) Servers = s.Servers;
+        if (Servers.Count == 0 && s.Servers.Count > 0) { Servers = s.Servers; Hearing = s.Hearing; }
         if (Memory == null) { Memory = s.Memory; Bots = s.Bots; }
         if (Search.Length == 0) Search = s.Search;
     }
@@ -253,6 +259,8 @@ class Settings
         string named = Get(far, "use", "").Trim(), use = Address(named) ?? "";
         Servers = all;
         Following = all.Any(r => r.Address == use) ? use : "";
+        string hears = Address(Get(far, "voice", "").Trim()) ?? "";
+        Hearing = all.Any(r => r.Address == hears) ? hears : "";
         Stray = named.Length > 0 && Following.Length == 0 ? named : null;
         var quick = d.TryGetValue("ask", out o) ? o as Dictionary<string, object> : null;
         quick = quick ?? new Dictionary<string, object>();
@@ -409,6 +417,7 @@ class Settings
             "  },",
             "  \"servers\": {",
             "    \"use\": " + Quote(Following) + ",",
+            "    \"voice\": " + Quote(Hearing) + ",",
             "    \"list\": [" + (servers.Count == 0 ? "]" : Environment.NewLine + string.Join(Environment.NewLine, servers) + Environment.NewLine + "    ]"),
             "  },",
             "  \"ask\": {",

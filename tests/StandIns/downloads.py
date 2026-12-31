@@ -4,7 +4,14 @@ import http.server, json, hashlib, os, re, sys, time, urllib.parse
 D = sys.argv[1]; PORT = int(sys.argv[2]); BASE = "http://127.0.0.1:%d" % PORT
 st = {"latest": "v9.8.0", "drops": "0", "model": "model1.bin", "lie": "0", "huge": "0", "off": "0"}
 log = []
-PACKS = {"own/repo": {"pack.basalt": None, "slow.basalt": "slow.bin"}, "own/repo2": {"other.basalt": "model2.bin"}, "own/extra": {"x.basalt": "model2.bin"}}
+PACKS = {"own/repo": {"pack.basalt": None, "slow.basalt": "slow.bin"}, "own/repo2": {"other.basalt": "model2.bin"}, "own/extra": {"x.basalt": "model2.bin"},
+         "ggerganov/whisper.cpp": {"ggml-large-v3-turbo-q5_0.bin": "model2.bin"}}
+# whisper.cpp's releases, the newest first: its files for Windows are not at every one. /set?speech=none: at none. =lie: with a checksum that is not the file's.
+def speech():
+    b = blob("whisper-bin-x64.zip"); how = st.get("speech", "ok")
+    files = [{"name": "whisper-bin-x64.zip", "size": len(b), "browser_download_url": BASE + "/dl/whisper-bin-x64.zip", "digest": "sha256:" + ("0" * 64 if how == "lie" else sha(b))},
+             {"name": "whisper-bin-Win32.zip", "size": 5, "browser_download_url": BASE + "/dl/x", "digest": "sha256:" + "4" * 64}]
+    return [{"tag_name": "v9.9.9", "assets": []}, {"tag_name": "b100", "assets": [] if how == "none" else files}]
 def blob(name): return open(os.path.join(D, name), "rb").read()
 def sha(b): return hashlib.sha256(b).hexdigest()
 def release(tag):
@@ -58,6 +65,7 @@ class H(http.server.BaseHTTPRequestHandler):
         if p == "/gh/releases/latest": return self.js(release(st["latest"]))
         if p.startswith("/gh/releases/tags/"): return self.js(release(p.rsplit("/", 1)[1]))
         if p == "/own/releases": return self.js(own())
+        if p == "/whisper/releases": return self.js(speech())
         if p == "/uv/latest":
             b = blob("uv-x86_64-pc-windows-msvc.zip")
             return self.js({"tag_name": "0.0.1", "assets": [
@@ -75,7 +83,7 @@ class H(http.server.BaseHTTPRequestHandler):
                 files.append({"type": "file", "path": name, "oid": "y", "size": 10 ** 15 if st.get("hugelist") == "1" and name == "x.basalt" else len(b), "lfs": {"oid": h, "size": len(b)}})
             return self.js(files)
         if p.startswith("/hf/"):
-            m = re.match(r"^/hf/(own/\w+)/resolve/main/([\w.-]+)$", p)
+            m = re.match(r"^/hf/([\w.-]+/[\w.-]+)/resolve/main/([\w.-]+)$", p)
             if not m or m.group(1) not in PACKS or m.group(2) not in PACKS[m.group(1)]: return self.out(404, b"not found")
             f = PACKS[m.group(1)][m.group(2)]
             if f:

@@ -39,6 +39,7 @@ sealed partial class AskWindow : Ui.Pane
     public Action Setup = () => { };
     public Action<string> Failed = t => { };        // tells the user after the window is gone
     public Func<Settings.Bot, bool> May = b => true;        // whether the window may go on to that bot
+    public string Spoken = "";      // what was said into the microphone for it: its first question
 
     public AskWindow(Settings settings, Server server, Settings.Bot bot, string text, IntPtr from)
     {
@@ -144,6 +145,7 @@ sealed partial class AskWindow : Ui.Pane
             if (ShowActivated) Native.SetForegroundWindow(Handle);
             input.Focus();
             if (this.bot.AtOnce && this.text.Length > 0) Send("", "", true);
+            else if (Spoken.Length > 0) Hear(Spoken, false);
         };
         // It stepped down for the window with the terminal, when that one was brought to the front: see Tray.Room.
         Activated += (s, e) => { if (!Terminal) Topmost = true; };
@@ -156,6 +158,19 @@ sealed partial class AskWindow : Ui.Pane
     }
 
     public Settings.Bot Bot { get { return bot; } }
+
+    // What was said into the microphone is the question, and is asked at once. Behind something that is typed in the box
+    // already, or while an answer is being written, it waits there for the user to send.
+    public void Hear(string words, bool bring = true)
+    {
+        if (gone) return;
+        if (bring) Bring();
+        string draft = input.Text.TrimEnd();
+        input.Text = draft.Length == 0 ? words : draft + " " + words;
+        input.CaretIndex = input.Text.Length;
+        input.Focus();
+        if (draft.Length == 0 && now == null && coming == 0) Typed();
+    }
 
     static Visibility Seen(bool yes) { return yes ? Visibility.Visible : Visibility.Collapsed; }
 

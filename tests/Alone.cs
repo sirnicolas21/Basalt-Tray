@@ -8,7 +8,7 @@ static class Alone
     [ModuleInitializer] internal static void Begin()
     {
         const string nobody = "http://127.0.0.1:9/";
-        Updater.Releases = Catalog.Source = Tools.UvRelease = ModelPack.Host = nobody;
+        Updater.Releases = Catalog.Source = Tools.UvRelease = ModelPack.Host = Ear.Releases = nobody;
         Place.Begin = (exe, words) => null; Place.Run = (exe, words) => -1; Place.Start = (exe, words) => { }; Service.Halt = root => { };
         CultureInfo.CurrentUICulture = CultureInfo.DefaultThreadCurrentUICulture = CultureInfo.GetCultureInfo("en-US");
     }

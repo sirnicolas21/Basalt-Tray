@@ -15,7 +15,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 WORK, RUN, FILES = (os.path.join(HERE, "work", *p) for p in ((), ("run",), ("files",)))
 STAND = os.path.join(HERE, "StandIns")
 CSC = os.path.expandvars(r"%WINDIR%\Microsoft.NET\Framework64\v4.0.30319\csc.exe")
-SUITES = ["Windows", "FirstStart", "Core", "LoadMap", "Models", "Install", "Questions", "Servers", "Ask", "Comb", "Stop", "Renewal", "Terminal"]
+SUITES = ["Windows", "FirstStart", "Core", "LoadMap", "Models", "Install", "Questions", "Servers", "Ask", "Comb", "Stop", "Renewal", "Terminal", "Voice"]
 failed = []
 
 join = os.path.join
@@ -76,6 +76,11 @@ def make_files():
             z.writestr(top + "VERSION", tag)
             if tag == "v9.9.6": z.writestr(top + "fail-doctor", "")
     with zipfile.ZipFile(join(FILES, "uv-x86_64-pc-windows-msvc.zip"), "w") as z: z.write(join(FILES, "uv.exe"), "uv.exe")
+    # whisper.cpp's archive for Windows, with a stand-in for its server and more beside it than the tray keeps
+    subprocess.run([CSC, "-nologo", "-out:" + join(FILES, "whisper-server.exe"), join(STAND, "whisper.cs")], check=True, stdout=subprocess.DEVNULL)
+    with zipfile.ZipFile(join(FILES, "whisper-bin-x64.zip"), "w", zipfile.ZIP_DEFLATED) as z:
+        z.write(join(FILES, "whisper-server.exe"), "Release/whisper-server.exe")
+        for name in ("whisper.dll", "ggml.dll", "ggml-cpu-x64.dll", "SDL2.dll", "whisper-cli.exe", "llama.dll"): z.writestr("Release/" + name, name)
     with zipfile.ZipFile(join(FILES, "evil.zip"), "w") as z: z.writestr("ok.txt", "fine"); z.writestr("../evil.txt", "out")
     for name, size in (("model1.bin", 40), ("model2.bin", 12), ("slow.bin", 48)):
         with open(join(FILES, name), "wb") as f: f.write(os.urandom(size << 20))
@@ -168,6 +173,11 @@ def core():
 
 def load_map():
     test("LoadMap", "LoadMap", folder("load")); test("LoadMap big", "LoadMap", folder("load-big"), "big")
+
+
+def voice():
+    with Downloads(18831) as d, StandIn("fakespeech.py", 18832, "speech-key"):
+        d.set(speech="ok"); test("Voice", "Voice", folder("voice"), d.at, "http://127.0.0.1:18832")
 
 
 def models():
@@ -307,7 +317,7 @@ if __name__ == "__main__":
     with concurrent.futures.ThreadPoolExecutor() as pool:       # side by side, each with ports of its own
         jobs = [pool.submit(lane, ("Core", core), ("FirstStart", lambda: first_start("Windows" not in chosen, True)), ("LoadMap", load_map)),
                 pool.submit(lane, ("Models", models), ("Install", install), ("Questions", questions)),
-                pool.submit(lane, ("Servers", servers))]        # the longest: it watches what the window does over minutes
+                pool.submit(lane, ("Servers", servers)), pool.submit(lane, ("Voice", voice))]        # the longest: it watches what the window does over minutes
     for j in jobs: j.result()
     lane(("Ask", ask), ("Renewal", renewal), ("Stop", stop), ("Terminal", terminal), ("Pictures", pictures))
     print("%s, %d s" % ("all fine" if not failed else "failed: " + ", ".join(failed), time.time() - began))

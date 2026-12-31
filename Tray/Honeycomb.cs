@@ -25,6 +25,12 @@ sealed class Honeycomb : Grid
     readonly Ui.TrayMenu menu;
     readonly HwndSource window;
     bool dragging, moved, pressed;      // pressed: the mouse went down on the GPU's figures
+    bool talking;                       // the light in the middle is held down, and the microphone is open
+    readonly System.Windows.Threading.DispatcherTimer hold = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(300) };
+
+    // The light in the middle, held down, is a microphone button. The tray is given how to tell whether it still is held,
+    // and says whether it listens.
+    public Func<Func<bool>, bool> Talk = held => false;
     System.Windows.Point grip;          // where the mouse took hold
 
     public Honeycomb(Settings settings, Ui.TrayMenu menu, Overlay figures)
@@ -37,6 +43,11 @@ sealed class Honeycomb : Grid
         UseLayoutRounding = true;
         foreach (UIElement e in new UIElement[] { map, state, speed, context, card }) Children.Add(e);
         figures.PropertyChanged += (s, e) => Tell();
+        hold.Tick += (s, e) =>
+        {
+            hold.Stop();
+            if (dragging && !moved && !talking) talking = Talk(() => talking);
+        };
         window = new HwndSource(new HwndSourceParameters("Basalt honeycomb")
         {
             WindowStyle = unchecked((int)0x80000000), ExtendedWindowStyle = 0x80 | 0x8000000 | 0x8,     // tool window, no focus on click, topmost
@@ -61,7 +72,7 @@ sealed class Honeycomb : Grid
         if (settings.Comb)
         {
             Arrange();
-            if (!menu.IsOpen) Native.KeepOnTop(Handle);       // an open menu may lie over it
+            if (!menu.IsOpen && !figures.Listing) Native.KeepOnTop(Handle);       // an open menu may lie over it
         }
         Visibility = settings.Comb ? Visibility.Visible : Visibility.Hidden;       // hidden, its map rests
         Native.Show(Handle, settings.Comb);
@@ -112,17 +123,19 @@ sealed class Honeycomb : Grid
         dragging = CaptureMouse();
         moved = false;
         grip = e.GetPosition(this);
+        if (Math.Abs(grip.X - Across / 2.0) < 14 && Math.Abs(grip.Y - Across / 2.0) < 14) hold.Start();
     }
 
     protected override void OnMouseMove(System.Windows.Input.MouseEventArgs e)
     {
-        if (!dragging) return;
+        if (!dragging || talking) return;
         Point at = System.Windows.Forms.Cursor.Position;
         double s = window.CompositionTarget.TransformToDevice.M11;      // the scale changes on the way to another monitor
         Rectangle b = Native.Area(Handle);
         var p = new Point(at.X - (int)(grip.X * s), at.Y - (int)(grip.Y * s));
         if (!moved && Math.Abs(p.X - b.X) + Math.Abs(p.Y - b.Y) < 4) return;    // a click, not a drag
         moved = true;
+        hold.Stop();
         Native.Put(Handle, new Rectangle(p, b.Size));
     }
 
@@ -138,6 +151,8 @@ sealed class Honeycomb : Grid
 
     protected override void OnLostMouseCapture(System.Windows.Input.MouseEventArgs e)
     {
+        hold.Stop();
+        talking = false;
         if (!dragging) return;
         dragging = false;
         if (!moved) return;

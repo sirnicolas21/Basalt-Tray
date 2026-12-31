@@ -24,6 +24,7 @@ BasaltTray is one file, `BasaltTray.exe`. The folder it is in is its *Basalt fol
 - **Servers window:** follow the Basalt of another PC in place of this one's. Every server on the list is shown live with its state, model and speed, the selected one also with its GPU memory, load, power draw and temperature, and its expert map. The tray menu and the overlay work on the one that is followed.
 - **Quick ask:** a shortcut opens a small window over any program and asks Basalt about the selected text, a picture, or anything else, and extracts the text from a picture. It can have several bots, such as one that only translates, each with its own instructions, shortcut and [Hindsight](https://github.com/vectorize-io/hindsight) memory bank. With a [SearXNG](https://github.com/searxng/searxng) server the model can search the web for its answer.
 - **Terminal bot:** one of Quick ask's bots has a real terminal beside it, with Windows PowerShell or Command Prompt. It writes the commands, a click puts one at the prompt, and you run it with Enter. Of what the terminal shows, it sees only what you give it. See [Terminal bot](#terminal-bot).
+- **Voice input:** hold a bot's shortcut, speak, and let go: what you said is the question. Basalt cannot take speech, so the tray downloads [whisper.cpp](https://github.com/ggml-org/whisper.cpp) and a speech model into its own folder, after asking, and runs it only while you talk. Or a speech server on another PC does it. See [Voice input](#voice-input).
 - **Tray menu:** start, stop, restart, free the GPU, pause, open the web page, show the log, copy the API key, start with Windows.
 - **Overlay:** a small panel, or a bar docked to the top or bottom of a monitor like the taskbar. It shows the state, tokens per second, requests, memory and, on the two-line bar, the expert map.
 - **About:** who made it, the versions, and links to the projects.
@@ -194,6 +195,23 @@ Pick *Terminal* in Quick ask, or give it a shortcut under **Bots…**. Beside th
 
 It is a small terminal for commands and what they show, and some things are not promised. `ssh` was not tried. It starts Windows PowerShell 5.1, not PowerShell 7. Lines do not wrap anew when the width changes, programs do not get the mouse, links cannot be clicked, and not every wide character has its exact width. After a program gave its console another size, as `mode con cols=100` does, lines can end in the wrong place until the window gets another size. Command Prompt does not say whether a command failed, so the bot is not told. On a Windows whose console does not pass on the marks that BasaltTray puts around the prompt, the cards have **Copy** alone, and the button gives the last 60 lines. After you gave the shell another prompt, as with `prompt $G`, the cards have **Copy** alone too, and all that follows counts as the output of that command, until **New shell**.
 
+### Voice input
+
+Hold a bot's shortcut for a moment in place of pressing it, speak, and let go. What you said is written down and asked as that bot's question. For as long as the microphone is open, a note at the foot of the screen says **Listening…**, and so do the overlay and the floating honeycomb. Holding the light in the middle of the honeycomb does the same for the first bot.
+
+- A selected text goes with the question as it does with a typed one: select a paragraph, hold the shortcut and say what to do with it. To a bot that does its one job at once, such as the translator, what you said is the text.
+- While that bot's window is open, what you say goes into the same conversation. Behind something that is typed in its box already, or while an answer is being written, it waits in the box for you to send.
+- Held and nothing said, the shortcut does what a press does.
+- The microphone is the one that Windows has as its default for recording. It is open only while the shortcut is held, and for a minute and a half at most. The recording is kept nowhere: it goes to the speech server and is gone.
+- When Windows does not open the microphone within four seconds, the tray says so and goes on without it.
+
+Basalt cannot take speech, so something else writes it down. **Servers…** has a button for that, which gives the selected server the tag **Voice**:
+
+- **This PC**, with **Set up voice…**: after asking, the tray downloads [whisper.cpp](https://github.com/ggml-org/whisper.cpp)'s program for Windows from its GitHub releases and the model `ggml-large-v3-turbo-q5_0` from Hugging Face, about 560 MB together, each checked against its published SHA-256. Nothing is installed in Windows: both lie in the folder `voice`, and deleting that folder removes them. The program is started without a window when you talk, for this PC alone and on the processor, so that it takes no GPU memory from Basalt. It is ended when nobody has talked for ten minutes, and with the tray. It hears by itself which language is spoken, Greek and English among many. On a fast processor a sentence takes a few seconds.
+- **Another PC**, with **Use for voice**: a speech server that takes recordings the way OpenAI's servers do, at `/v1/audio/transcriptions`, or whisper.cpp's own server. Add it to the list with its address and port, as a Basalt is added. It is asked first whether it takes speech. Its card then says *Speech server*.
+
+A server on the list is one address. The same entry can be followed and have the tag for voice when that one address answers as both. A speech server beside a Basalt on the same PC has another port, and so is an entry of its own.
+
 ### Settings
 
 ![The settings window](pics/settings.png)
@@ -352,6 +370,8 @@ In Program Files, `settings.json`, `basalt-args.txt`, `api-key.txt` and the tray
 | `logs\update.log` | What the last install, update or download did. |
 | `logs\overlay.log` | What the overlay got when it asked the server: one line each time that changes. Started anew when it is over 1 MB. |
 | `logs\tray-errors.log` | Errors in the tray's own windows, when there were any. The tray keeps running after one, so that Basalt does too. |
+| `voice\` | This PC's speech program, in `whisper\`, and its model. Only after voice input was set up here. In Program Files it is in `%LOCALAPPDATA%\BasaltTray`. |
+| `logs\voice.log` | The speech program's output since its last start. |
 | `logs\service.log` | Installing, removing and failed starts of the Windows service. |
 | `previous-version.txt`, `skipped-version.txt` | The version to go back to after an update, and the version that is skipped after going back. |
 | `settings.broken.json` | A `settings.json` that had a mistake in it, kept when the tray saved its own again. It is the file as you wrote it, so a key that you typed into it is readable there: delete the file once you have what you need from it. |
@@ -375,6 +395,7 @@ In Program Files, `settings.json`, `basalt-args.txt`, `api-key.txt` and the tray
   },
   "servers": {
     "use": "",
+    "voice": "",
     "list": []
   },
   "ask": {
@@ -434,6 +455,7 @@ In Program Files, `settings.json`, `basalt-args.txt`, `api-key.txt` and the tray
 - `model.folder`: empty means `models\` beside this file. Otherwise a folder with its whole path.
 - `network.share`: `true` starts the server for the whole network (`--host 0.0.0.0`) with the key in `api-key.txt`. `false` keeps it to this PC. The settings window makes the key; without `api-key.txt` the server stays on this PC.
 - `servers.list`: the Basalt servers on other PCs, each with a `name`, an `address` as `http://host:port`, and a `key`. The servers window writes the key, protected by Windows for your account. A key typed into the file by hand is taken, and the tray writes it back protected the next time it reads the file. A key that was protected for another Windows account or PC cannot be read here: it is left in the file as it is, and the server has no key until you give one with **Edit…**.
+- `servers.voice`: the address of the server on the list that has the tag for [voice](#voice-input). Empty means this PC's own speech program, when it has one.
 - `servers.use`: the address of the one that the tray follows, as it is on the list. Empty means this PC's own Basalt. An address that is not on the list is not followed, and the tray says so. Naming another PC here by hand stops the Basalt that the tray started on this PC without the question that the servers window asks.
 - `ask.width`, `ask.answerHeight`: the size that Quick ask's window was dragged to with any bot but *Terminal*, at 100% scale. The rest of its height follows from what is in it.
 - `ask.terminal`: for the *Terminal* bot. `width` is the width of its terminal, 420 to 3000, and `answerHeight` the height of the answer beside it, 260 to 5000, both at 100% scale. `shell` is `powershell` for Windows PowerShell or `cmd` for Command Prompt. It is one of these two names, never a path: anything else is `powershell`.
@@ -490,6 +512,7 @@ A value that is missing or makes no sense has its default, and a number outside 
 | `Ui/Cells.cs` | Draws the cells of a honeycomb. |
 | `Ui/MapView.cs` | The expert map, for any window, in rows or as a disc. |
 | `Ui/Arc.cs` | Text along a circle. |
+| `Ui/Toast.cs` | The note at the foot of the screen while the microphone is open. |
 | `Ui/CombBar.cs` | The honeycomb as a progress bar, for any window. |
 | `Ui/CombRain.cs` | The falling honeycomb of the About window. |
 | `Ask/AskWindow.xaml` | The Quick ask window. |
@@ -506,6 +529,7 @@ A value that is missing or makes no sense has its default, and a number outside 
 | `Terminal/Commands.cs` | The commands in an answer, the ones to warn about, and what the model is given of the terminal. |
 | `Server/Server.cs` | Starting and stopping `basalt serve`, as a process or as the service, and asking it. |
 | `Server/Crew.cs`, `Server/Probe.cs` | Asking the other servers how they are, and what one answer says. |
+| `Server/Speech.cs` | Sending a recording to a speech server, and what it wrote down. |
 | `Server/Figure.cs` | Reading one of Basalt's figures. |
 | `Server/Discover.cs` | The search for servers on the network. |
 | `Server/Service.cs` | The Windows service: running as it, installing and removing it, starting and stopping it. |
@@ -515,6 +539,7 @@ A value that is missing or makes no sense has its default, and a number outside 
 | `Models/Catalog.cs` | Basalt's own list of models, and what it recommends for each. |
 | `Setup/Updater.cs` | Installing Basalt, updating it, going back. |
 | `Setup/Renewal.cs` | A newer BasaltTray: finding it, and putting it in the place of the old one. |
+| `Setup/Ear.cs` | This PC's own speech program: downloading it, starting and ending it. |
 | `Setup/Download.cs` | Downloads that resume, checksums, GitHub release files. |
 | `Setup/Place.cs` | Which folder is for what, in Program Files and elsewhere, and asking for administrator rights. |
 | `Setup/Mover.cs` | The move to Program Files or to any other folder, and updates in Program Files. |
@@ -523,6 +548,7 @@ A value that is missing or makes no sense has its default, and a number outside 
 | `Drawing/Comb.cs` | The honeycomb: its cells and colours, and how it fills up. |
 | `Drawing/AppIcon.cs`, `Drawing/BasaltTray.ico` | The program's icon. |
 | `Native/Holders.cs` | Which programs hold the GPU's memory, from Windows' counters. |
+| `Native/Mic.cs` | Recording from the microphone. |
 | `Native/Hotkey.cs` | Shortcuts that work in every program, and fetching and replacing the selected text. |
 | `Native/Native.cs` | Windows functions: job objects, links, monitors, the bar's place on the desktop. |
 | `Native/Pty.cs` | Windows' console without a window, the pseudoconsole. |

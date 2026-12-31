@@ -205,7 +205,8 @@ class ExpertMap
             {
                 comb.SetRound(new PointF(space.X + space.Width / 2, space.Y + space.Height / 2), Math.Min(space.Width, space.Height) / 2, n, gap);
                 merge = m;
-                if (comb.Wide >= 3 * scale) break;
+                // The most that can be joined is drawn even when its cells are smaller than that: a disc is never left empty.
+                if (comb.Wide >= 3 * scale || m == 6 || !new[] { 2, 3, 4, 6 }.Any(x => x > m && count % x == 0)) break;
                 comb.Cols = 0;
                 continue;
             }

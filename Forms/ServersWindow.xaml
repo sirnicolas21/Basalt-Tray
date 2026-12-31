@@ -29,6 +29,7 @@
                 <ui:Dot Fill="{Binding Fill}" Busy="{Binding Busy}" HorizontalAlignment="Left" />
                 <DockPanel Grid.Column="1" Grid.ColumnSpan="2">
                     <ContentControl DockPanel.Dock="Right" Style="{DynamicResource Pill}" Content="{Binding Mark}" Foreground="{Binding MarkInk}" Background="{Binding MarkTint}" />
+                    <ContentControl DockPanel.Dock="Right" Style="{DynamicResource Pill}" Content="{Binding Ear}" Foreground="{Binding EarInk}" Background="{Binding EarTint}" />
                     <TextBlock Text="{Binding Name}" FontSize="15" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
                 </DockPanel>
                 <TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding Where}" Style="{DynamicResource Small}" VerticalAlignment="Center" />
@@ -78,6 +79,7 @@
             </StackPanel>
             <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
                 <Button x:Name="open" Content="{l:T 'Open web page'}" ToolTip="{l:T 'Opens the selected server\'s own chat page in your browser.'}" />
+                <Button x:Name="voice" MinWidth="100" Margin="8,0,0,0" ToolTip="{l:T 'Hold a bot\'s shortcut and speak: the selected server writes down what you say, and that is the question. Basalt cannot do that itself. This PC gets a small speech program of its own for it, and another PC needs a speech server.'}" />
                 <Button x:Name="follow" MinWidth="150" Margin="8,0,0,0" Style="{DynamicResource AccentButtonStyle}" ToolTip="{l:T 'The tray, the overlay and Quick ask then work with the selected server.'}" />
                 <Button x:Name="close" Content="{l:T 'Close'}" MinWidth="86" Margin="8,0,0,0" IsCancel="True" />
             </StackPanel>

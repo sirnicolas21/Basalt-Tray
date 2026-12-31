@@ -20,6 +20,8 @@ sealed partial class ServersWindow : Ui.Pane
 
     // Set by the tray.
     public Func<Settings.Remote, string> Follow = r => null;        // null for this PC. Returns what to say, or null after a no
+    public Func<Settings.Remote, string> Voice = r => null;         // gives that one the tag for voice, null for this PC. Returns what to say
+    public Func<bool> Hears = () => false;                          // this PC has a speech program of its own
     public Action Changed = () => { };                              // the list in the settings was changed here
     public Action Kept = () => { };                                 // another server for memory or web search is set up
 
@@ -34,7 +36,8 @@ sealed partial class ServersWindow : Ui.Pane
     readonly Crew crew = new Crew(8), slow = new Crew(4);
     readonly ObservableCollection<ServerCard> cards = new ObservableCollection<ServerCard>();
     List<Settings.Remote> seen;         // the settings' list that the cards were made from
-    string seenFollowing;
+    string seenFollowing, seenHearing;
+    bool seenHears, asking;         // asking: a server is being asked whether it takes speech
     ServerCard chosen;
     int tick, mapMissed;
     bool finding, building, gone;
@@ -82,12 +85,14 @@ sealed partial class ServersWindow : Ui.Pane
         remove.Click += (s, e) => Remove();
         open.Click += (s, e) => { if (chosen != null) Launch(chosen.Address + "/"); };
         follow.Click += (s, e) => Turn();
+        voice.Click += (s, e) => Hear();
         close.Click += (s, e) => Close();
         timer.Tick += (s, e) => Look();
         Loaded += (s, e) =>
         {
             Native.SetForegroundWindow(Handle);
             Enter();
+            Told(null);     // the tray has said by now whether this PC has a speech program
         };
         Closed += (s, e) => { gone = true; foreach (HelperCard c in helped) c.End(); timer.Stop(); crew.End(); slow.End(); };
 
@@ -102,7 +107,7 @@ sealed partial class ServersWindow : Ui.Pane
     {
         bool basalt = Page == 0;
         foreach (HelperPage p in helpers) p.Keep(false);
-        left.Visibility = open.Visibility = follow.Visibility = basalt ? Visibility.Visible : Visibility.Hidden;
+        left.Visibility = open.Visibility = voice.Visibility = follow.Visibility = basalt ? Visibility.Visible : Visibility.Hidden;
         // The keyboard goes along to the page, as when another window asked for it. On the tab itself it stays, for the arrow keys.
         // Later: what is on the page is not there yet.
         if (IsLoaded) Dispatcher.BeginInvoke(new Action(() => { if (gone || Keyboard.FocusedElement is TabItem) return; Enter(); }), DispatcherPriority.Loaded);
@@ -132,6 +137,8 @@ sealed partial class ServersWindow : Ui.Pane
     {
         seen = settings.Servers;
         seenFollowing = settings.Following;
+        seenHearing = settings.Hearing;
+        seenHears = Hears();
         ServerCard[] before = cards.ToArray();
         var now = new List<ServerCard> { before.FirstOrDefault(c => c.Here) ?? new ServerCard() };
         now[0].Name = Lang.T("This PC");
@@ -183,9 +190,12 @@ sealed partial class ServersWindow : Ui.Pane
 
     bool Followed(ServerCard c) { return c.Here ? settings.Following.Length == 0 : c.At != null && c.At.Address == settings.Following; }
 
+    // It has the tag for voice. This PC has it when no other has, once its speech program is here.
+    bool Heard(ServerCard c) { return c.Here ? settings.Hearing.Length == 0 && Hears() : c.At != null && c.At.Address == settings.Hearing; }
+
     void Show(ServerCard c)
     {
-        c.Show(Followed(c));
+        c.Show(Followed(c), Heard(c));
         if (c.Followed) first.Header = c;
         if (c == chosen) Board();
     }
@@ -207,6 +217,9 @@ sealed partial class ServersWindow : Ui.Pane
         open.IsEnabled = on && c.Health != null;
         follow.Content = followed ? Lang.T("Followed") : Lang.T("Follow this server");
         follow.IsEnabled = on && !c.Found && !followed;
+        bool heard = on && Heard(c);
+        voice.Content = heard ? Lang.T("Used for voice") : on && c.Here && !Hears() ? Lang.T("Set up voice…") : Lang.T("Use for voice");
+        voice.IsEnabled = on && !c.Found && !heard && !asking;
         find.IsEnabled = !finding;
     }
 
@@ -224,6 +237,8 @@ sealed partial class ServersWindow : Ui.Pane
         // The settings file was edited, or the tray followed another one.
         if (settings.Servers != seen) { Build(null); return; }
         if (settings.Following != seenFollowing) { seenFollowing = settings.Following; ShowAll(); }
+        // The tag for voice went elsewhere, or this PC's speech program has arrived.
+        if (settings.Hearing != seenHearing || Hears() != seenHears) { seenHearing = settings.Hearing; seenHears = Hears(); ShowAll(); }
         cards[0].Address = server.Here;
         tick++;
         foreach (ServerCard c in cards.ToArray())
@@ -307,6 +322,37 @@ sealed partial class ServersWindow : Ui.Pane
         ShowAll();
     }
 
+    // Gives the selected server the tag for voice. Another PC's is asked first whether it takes speech: Basalt does not.
+    void Hear()
+    {
+        ServerCard c = chosen;
+        if (c == null || c.Found || asking) return;
+        if (c.Here) { Told(Voice(null)); return; }
+        Settings.Remote at = c.At;
+        asking = true;
+        Sync();
+        line.Text = Lang.T("Asking {0}", at.Address);
+        crew.Do(() =>
+        {
+            string no = Speech.Cannot(at.Address, at.Key);
+            ui.Post(_ =>
+            {
+                if (gone) return;
+                asking = false;
+                if (no == null) Told(Voice(at)); else { line.Text = no; Sync(); }
+            }, null);
+        });
+    }
+
+    void Told(string said)
+    {
+        if (gone) return;
+        if (said != null) line.Text = said;
+        seenHearing = settings.Hearing;
+        seenHears = Hears();
+        ShowAll();
+    }
+
     // The button on the card of one that was found.
     void Add(object sender, RoutedEventArgs e)
     {
@@ -334,6 +380,7 @@ sealed partial class ServersWindow : Ui.Pane
         int at = old == null ? -1 : all.FindIndex(r => r.Address == old.Address);
         if (at >= 0) all[at] = made; else all.Add(made);
         if (old != null && settings.Following == old.Address) settings.Following = made.Address;
+        if (old != null && settings.Hearing == old.Address) settings.Hearing = made.Address;
         settings.Servers = all;
         settings.Save();
         // One that was only found, or that has another address now, starts anew: what its card knew was about another server.
@@ -366,6 +413,7 @@ sealed partial class ServersWindow : Ui.Pane
         var all = new List<Settings.Remote>(settings.Servers);
         all.RemoveAll(r => r.Address == c.Address);
         if (followed) settings.Following = "";
+        if (settings.Hearing == c.Address) settings.Hearing = "";
         settings.Servers = all;
         settings.Save();
         Changed();

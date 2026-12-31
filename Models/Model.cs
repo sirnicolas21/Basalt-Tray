@@ -28,6 +28,12 @@ class ModelPack
 
     ModelPack(Settings settings, string repo, string file, string where) : this(null, settings, repo, file) { this.where = where; }
 
+    // A file of a repository on Hugging Face that is not Basalt's model, in a folder of its own: the speech model.
+    public static ModelPack At(Settings settings, string repo, string file, string folder) { return new ModelPack(settings, repo, file, folder); }
+
+    // What Hugging Face has of it now: its size and its SHA-256.
+    public Published Offered() { return Remote(); }
+
     // The pack as the settings name it now. A job works on this, so that an edit of settings.json
     // while it downloads does not send the file to another name or folder.
     ModelPack Fixed() { return new ModelPack(settings, Repo, FileName, folder); }

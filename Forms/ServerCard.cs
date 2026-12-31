@@ -60,6 +60,8 @@ sealed class ServerCard : INotifyPropertyChanged
         colour = Grey;
         if (Down) return Absent ? Lang.T("Not set up") : Lang.T("Stopped");
         if (Look == null) return Lang.T("Connecting");
+        // A speech server is no Basalt, and is on the list for its voice.
+        if (Health == null && Voiced && !Here && !Look.Silent && !Look.Starting && !Look.Refused && !Look.Unsafe) { colour = Green; return Lang.T("Speech server"); }
         if (Health == null) { colour = Look.Silent ? Grey : Look.Starting ? Amber : Red; return Look.Why; }
         if (NoKey) { colour = Amber; return Lang.T("It asks for an API key"); }
         if (BadKey) { colour = Amber; return Lang.T("The API key is not accepted"); }
@@ -101,6 +103,10 @@ sealed class ServerCard : INotifyPropertyChanged
     public string Address { get; set; }
     public bool Busy { get { return Stat("requests_running") > 0; } }
     public bool Followed { get; private set; }
+    public bool Voiced { get; private set; }           // it has the tag for voice
+    public string Ear { get; private set; }             // that tag, as its card says it
+    public Brush EarInk { get; private set; }
+    public Brush EarTint { get; private set; }
     // Beside its state a card has its speed, and one that was only found the button that adds it.
     public System.Windows.Visibility Rated { get { return Stats != null && !Found ? System.Windows.Visibility.Visible : System.Windows.Visibility.Collapsed; } }
     public System.Windows.Visibility Addable { get { return Found ? System.Windows.Visibility.Visible : System.Windows.Visibility.Collapsed; } }
@@ -146,9 +152,13 @@ sealed class ServerCard : INotifyPropertyChanged
 
     static string Num(double v, string format) { return v.ToString(format, CultureInfo.InvariantCulture); }
 
-    // Works out all of that anew. followed: the tray follows this one.
-    public void Show(bool followed)
+    // Works out all of that anew. followed: the tray follows this one. voiced: it writes down what is said.
+    public void Show(bool followed, bool voiced = false)
     {
+        Voiced = voiced;
+        Ear = voiced ? Lang.T("Voice") : "";
+        EarInk = Ink(Purple);
+        EarTint = Tint(Purple);
         bool dark = Shell.Dark;
         Brush plain = Shell.Brush("TextFillColorPrimaryBrush"), dim = Shell.Brush("TextFillColorSecondaryBrush");
         Color colour;

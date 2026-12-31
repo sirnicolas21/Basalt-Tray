@@ -543,6 +543,15 @@ static class T
             }
             f.Close();
         }
+        // ---- what was said into the microphone ----
+        Func<int> micChats = () => Seen().GetProperty("chats").GetArrayLength(); Func<string> micLast = () => { var c = Seen().GetProperty("chats"); return c.GetArrayLength() == 0 ? "" : c[c.GetArrayLength() - 1].GetRawText(); };
+        int micBefore = micChats(); var micWin = new AskWindow(s, server, bot, "", IntPtr.Zero) { Spoken = "What time is it in Athens?" }; micWin.Show(); Until(3000, () => micWin.IsLoaded); Until(4000, () => micChats() > micBefore); Rest(micWin);
+        Check("a window that opens for what was said into the microphone asks that at once", micChats() > micBefore && micLast().Contains("What time is it in Athens?"), micChats() - micBefore);
+        micBefore = micChats(); micWin.Hear("And in Tokyo?"); Until(4000, () => micChats() > micBefore); Rest(micWin);
+        Check("        and what is said next goes into the same conversation", micChats() > micBefore && micLast().Contains("And in Tokyo?") && micLast().Contains("What time is it in Athens?"), micChats() - micBefore);
+        micBefore = micChats(); Get<WC.TextBox>(micWin, "input").Text = "Typed so far"; micWin.Hear("and then said"); Until(700, () => false);
+        Check("        behind something that is typed already it waits in the box, and nothing is sent", micChats() == micBefore && Get<WC.TextBox>(micWin, "input").Text == "Typed so far and then said", Get<WC.TextBox>(micWin, "input").Text);
+        Get<WC.TextBox>(micWin, "input").Text = ""; Get<WC.CheckBox>(micWin, "remember").On = false; micWin.Close();
         Console.WriteLine(bad + " failed"); return bad == 0 ? 0 : 1;
     }
 }
