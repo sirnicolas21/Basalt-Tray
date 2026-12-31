@@ -28,7 +28,7 @@
                 <TextBlock Margin="14,0,0,0" Text="{Binding Status}" Foreground="White" />
                 <TextBlock Grid.Row="1"><Run Text="{Binding Number, Mode=OneWay}" FontSize="25" FontWeight="Bold" Foreground="{Binding NumberInk}" /><Run Text=" " /><Run Text="{Binding NumberUnit, Mode=OneWay}" /></TextBlock>
                 <TextBlock Grid.Row="2" Text="{Binding Jobs}" Foreground="{Binding JobsInk}" />
-                <TextBlock Grid.Row="3" Text="{Binding Held}" />
+                <TextBlock x:Name="held" Grid.Row="3" HorizontalAlignment="Left" Text="{Binding Held}" Cursor="{Binding Press}" ToolTip="{Binding PressHint}" />
                 <TextBlock Grid.Row="4" Text="{Binding Work}" />
             </Grid>
         </Border>
@@ -52,7 +52,7 @@
             <ui:Fewer Grid.Column="4" Margin="0,0,12,0">
                 <TextBlock Text="{Binding Work}" />
                 <TextBlock Text="{Binding Context}" />
-                <TextBlock Text="{Binding Memory}" />
+                <TextBlock x:Name="memory" Text="{Binding Memory}" Cursor="{Binding Press}" ToolTip="{Binding PressHint}" />
                 <TextBlock Text="{Binding Heat}" />
             </ui:Fewer>
         </Grid>
@@ -83,7 +83,7 @@
             </StackPanel>
             <ui:MapView x:Name="map" Grid.Column="3" Grid.RowSpan="2" Margin="0,3,20,3" />
             <TextBlock Grid.Column="4" Margin="0,4,12,0" HorizontalAlignment="Right" Text="{Binding Context}" />
-            <TextBlock Grid.Row="1" Grid.Column="4" Margin="0,0,12,4" HorizontalAlignment="Right" Text="{Binding Card}" />
+            <TextBlock x:Name="card" Grid.Row="1" Grid.Column="4" Margin="0,0,12,4" HorizontalAlignment="Right" Text="{Binding Card}" Cursor="{Binding Press}" ToolTip="{Binding PressHint}" />
         </Grid>
     </Grid>
 </UserControl>

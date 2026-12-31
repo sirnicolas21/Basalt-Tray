@@ -72,6 +72,8 @@ It is either a small panel in a corner, or a bar along the top or bottom of a mo
 
 A model that downloads fills the same cells with green from the left. The check of the finished file fills them once more, in a lighter green. When a model runs meanwhile, its experts glow on top of the green, so both show at once.
 
+A click on the GPU memory lists the five programs that hold the most of it, and what the rest, Windows and the driver hold. The figures are what each program has on the card right now. Task Manager can show far more than that, because it counts in another way. For a Basalt on another PC there is no such list.
+
 A right-click on the overlay opens the tray menu, and the panel can be dragged to another place.
 
 The **Overlay** submenu of the tray menu sets it up:
@@ -504,6 +506,7 @@ A value that is missing or makes no sense has its default, and a number outside 
 | `Drawing/ExpertMap.cs` | The expert map: which experts glow, how much, and in what order it is drawn. |
 | `Drawing/Comb.cs` | The honeycomb: its cells and colours, and how it fills up. |
 | `Drawing/AppIcon.cs`, `Drawing/BasaltTray.ico` | The program's icon. |
+| `Native/Holders.cs` | Which programs hold the GPU's memory, from Windows' counters. |
 | `Native/Hotkey.cs` | Shortcuts that work in every program, and fetching and replacing the selected text. |
 | `Native/Native.cs` | Windows functions: job objects, links, monitors, the bar's place on the desktop. |
 | `Native/Pty.cs` | Windows' console without a window, the pseudoconsole. |

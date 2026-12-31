@@ -17,7 +17,7 @@ using Screen = System.Windows.Forms.Screen;
 
 // Live figures, as a small always-on-top panel or as a bar along the top or bottom of a monitor.
 // The panel can be dragged. The bar reserves its space like the taskbar, so maximized windows end at it.
-// Right-click for the tray menu. Locked, the mouse goes through to what is under it.
+// Click the GPU's memory for the programs that hold it, right-click for the tray menu. Locked, the mouse goes through to what is under it.
 sealed partial class Overlay : UserControl, INotifyPropertyChanged
 {
     // In English: each is shown through Lang.T.
@@ -32,6 +32,9 @@ sealed partial class Overlay : UserControl, INotifyPropertyChanged
 
     public readonly Ui.Entry Menu = new Ui.Entry();     // its part of the tray menu
     public Ui.TrayMenu Whole;                           // that menu, which a right click opens
+    readonly Ui.TrayMenu holders = new Ui.TrayMenu();   // the programs that hold the GPU's memory
+    bool pressed, asking;               // the mouse went down on the GPU's memory; its programs are being looked up
+    long shut;                          // when that list closed
     readonly Server server;
     readonly Settings settings;
     readonly HwndSource window;         // not one of WPF's own windows: those take the keyboard, and have a frame
@@ -67,6 +70,7 @@ sealed partial class Overlay : UserControl, INotifyPropertyChanged
         map.Placed += Beside;
         TakeSettings();
         timer.Tick += (s, e) => Poll();
+        holders.Closed += (s, e) => shut = Environment.TickCount64;
         Apply();
     }
 
@@ -269,9 +273,11 @@ sealed partial class Overlay : UserControl, INotifyPropertyChanged
 
     protected override void OnMouseLeftButtonDown(MouseButtonEventArgs e)
     {
+        moved = false;
+        // The click that closes the list does not open it again.
+        pressed = CanPress && OnMemory(e) && !holders.IsOpen && Environment.TickCount64 - shut > 300;
         if (IsBar) return;
         dragging = true;
-        moved = false;
         grip = e.GetPosition(this);
         CaptureMouse();
     }
@@ -288,9 +294,62 @@ sealed partial class Overlay : UserControl, INotifyPropertyChanged
         Native.Put(Handle, new Rectangle(p, b.Size));
     }
 
-    protected override void OnMouseLeftButtonUp(MouseButtonEventArgs e) { ReleaseMouseCapture(); }
+    protected override void OnMouseLeftButtonUp(MouseButtonEventArgs e)
+    {
+        bool click = pressed && !moved && (!IsBar || OnMemory(e));
+        pressed = false;
+        ReleaseMouseCapture();
+        if (click) ShowHolders(System.Windows.Forms.Cursor.Position);
+    }
+
     protected override void OnLostMouseCapture(MouseEventArgs e) { LetGo(); }
     protected override void OnMouseRightButtonUp(MouseButtonEventArgs e) { if (Whole != null) Whole.Open(); }
+
+    // ---- the programs on the GPU ----
+
+    // Not for another PC's Basalt: the programs would be this one's.
+    bool CanPress { get { return !server.Remote && Memory != ""; } }
+    bool OnMemory(MouseEventArgs e) { return new[] { held, memory, card }.Any(t => t.IsVisible && t.InputHitTest(e.GetPosition(t)) != null); }
+    public System.Windows.Input.Cursor Press { get { return CanPress ? Cursors.Hand : null; } }
+    public string PressHint { get { return CanPress ? Lang.T("Click to see which programs hold the GPU's memory") : null; } }
+
+    void ShowHolders(Point at)
+    {
+        if (asking) return;
+        asking = true;
+        double used = Get("gpu_memory_used_bytes"), total = Get("gpu_memory_total_bytes");
+        ThreadPool.QueueUserWorkItem(_ =>
+        {
+            Holders h = null;
+            try { h = Holders.Read(used); } catch (Exception) { }       // the list then says that there is none
+            ui.Post(x =>
+            {
+                asking = false;
+                if (!on || holders.IsOpen) return;
+                holders.Items.Clear();
+                if (h == null) holders.Items.Add(new Ui.Entry { Text = Lang.T("Windows does not tell which programs hold it."), IsEnabled = false });
+                else
+                {
+                    holders.Items.Add(Line(Lang.T("GPU memory in use"), 0, h.Used, total > 0 ? total : 0));
+                    holders.Items.Add(new Separator());
+                    foreach (Holders.Program p in h.Top) holders.Items.Add(Line(p.Name, p.Count, p.Bytes));
+                    holders.Items.Add(new Separator());
+                    if (h.Others.Count > 0) holders.Items.Add(Line(Lang.T("Other programs"), h.Others.Count, h.Others.Bytes));
+                    holders.Items.Add(Line(Lang.T("Windows and the driver"), 0, h.Rest));
+                }
+                holders.Open(at);
+            }, null);
+        });
+    }
+
+    static Ui.Entry Line(string name, int count, double bytes, double of = 0)
+    {
+        return new Ui.Entry
+        {
+            Text = name + (count > 1 ? " (" + count + ")" : ""),
+            InputGestureText = bytes < 1073741824 && of == 0 ? Num(bytes / 1048576, "0") + " MB" : Num(bytes / 1073741824, "0.0") + (of > 0 ? " / " + Num(of / 1073741824, "0.0") : "") + " GB"
+        };
+    }
 
     void LetGo()
     {
@@ -356,6 +415,7 @@ sealed partial class Overlay : UserControl, INotifyPropertyChanged
     {
         on = false;
         timer.Stop();
+        holders.IsOpen = false;
         Undock();                           // or the space would stay reserved
         window.Dispose();
     }
