@@ -101,6 +101,70 @@ static class P
         Console.WriteLine(shots + " pictures"); return 0;
     }
 
+    // Each is drawn by itself, at twice its size, so nothing of the screen is in the pictures.
+    static void Honey(string ov)
+    {
+        const int K = 2; Color ground = Color.FromArgb(22, 24, 28);
+        File.WriteAllText(ov + "settings.json", "{\"language\": \"en\", \"overlay\": {\"show\": false}}");
+        var s = new Settings(ov) { Comb = true, CombX = 5000, CombY = 5000, CombMonitor = Native.MonitorId(small.DeviceName) };
+        var menu = new Ui.TrayMenu(); var o = new Overlay(new Server(ov, s, new Fake(ov)), s) { Whole = menu }; var honey = new Honeycomb(s, menu, o);
+        o.SetStatus(Lang.T("Ready, model on GPU"), Color.FromArgb(60, 190, 90)); honey.Voices("whisper", 1, "Kokoro", 1); honey.Helps(true, true); Pump(7000);
+        using (Bitmap h = Wpf.Picture(honey, K)) using (var all = new Bitmap(h.Width + 80, h.Height + 80))
+        {
+            using (Graphics g = Graphics.FromImage(all)) { g.Clear(ground); g.DrawImage(h, 40, 40, h.Width, h.Height); }
+            all.Save(Path.Combine(outDir, "honey.png"), ImageFormat.Png); Console.WriteLine("honey.png " + all.Width + "x" + all.Height);
+        }
+        honey.Close(); o.Close();
+
+        var was = Ui.Pane.Mouse; Ui.Pane.Mouse = () => new Point(small.WorkingArea.X + 200, small.WorkingArea.Y + 200);
+        var note = new Ui.Toast(); var beats = Wording.Beats("A honeycomb has six sides because that shape wastes the least wax.", 4000, null);
+        note.Say("Honey is listening", Color.FromArgb(232, 72, 85)); Pump(400); Bitmap ear = Wpf.Picture(note, K);
+        note.Read(beats, 5, Comb.HeatAt(.64, .55)); Pump(400); Bitmap mouth = Wpf.Picture(note, K); note.Close(); Ui.Pane.Mouse = was;
+        using (ear) using (mouth) using (var all = new Bitmap(mouth.Width + 150, ear.Height + mouth.Height + 230))
+        {
+            using (Graphics g = Graphics.FromImage(all))
+            {
+                g.Clear(ground); g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+                int y = 30;
+                foreach (Bitmap b in new[] { ear, mouth })
+                {
+                    // The mouse, and the note below it and to its right, as far from it as on the screen.
+                    var arrow = new[] { new PointF(0, 0), new PointF(0, 17), new PointF(4, 13.2f), new PointF(6.7f, 19.3f), new PointF(9.2f, 18.2f), new PointF(6.6f, 12.3f), new PointF(12, 12) }.Select(p => new PointF(60 + p.X * K, y + p.Y * K)).ToArray();
+                    g.FillPolygon(Brushes.White, arrow); using (var pen = new Pen(Color.Black, K)) g.DrawPolygon(pen, arrow);
+                    g.DrawImage(b, 60 + 16 * K, y + 24 * K, b.Width, b.Height); y += 24 * K + b.Height + 50;
+                }
+            }
+            all.Save(Path.Combine(outDir, "voice-note.png"), ImageFormat.Png); Console.WriteLine("voice-note.png " + all.Width + "x" + all.Height);
+        }
+    }
+
+    // The screenshot tool, on a screen that has only the About window on it. What this PC's screen shows is not read.
+    static void Grabbed(string shown)
+    {
+        var desk = new Rectangle(small.WorkingArea.X + 100, small.WorkingArea.Y + 100, 900, 560); Func<int, int, Point> at = (x, y) => new Point(desk.X + x, desk.Y + y);
+        Func<Rectangle, System.Windows.Media.Imaging.BitmapSource> real = Grab.From; var parts = global::Shot.Desk; var mouse = Ui.Pane.Mouse;
+        Grab.From = r =>
+        {
+            using (var b = new Bitmap(r.Width, r.Height)) using (var of = new Bitmap(shown)) using (var m = new MemoryStream())
+            {
+                using (Graphics g = Graphics.FromImage(b)) { g.Clear(Color.FromArgb(22, 24, 28)); g.DrawImage(of, 110, 60, of.Width, of.Height); }
+                b.Save(m, ImageFormat.Png); m.Position = 0;
+                return System.Windows.Media.Imaging.BitmapFrame.Create(m, System.Windows.Media.Imaging.BitmapCreateOptions.None, System.Windows.Media.Imaging.BitmapCacheOption.OnLoad);
+            }
+        };
+        global::Shot.Desk = () => new List<global::Shot.Part> { new global::Shot.Part { Area = desk, Scale = Native.Scale(small.Bounds) } }; Ui.Pane.Mouse = () => at(450, 300);
+        global::Shot s = global::Shot.Take("#E84855");
+        try
+        {
+            Veil v = Veil.Open(s)[0]; Pump(300); s.Pick(new Rectangle(at(122, 72), new Size(654, 348)));
+            Action<global::Shot.Tool, int, int, int, int> draw = (tool, x1, y1, x2, y2) => { if (s.With != tool) s.Use(tool); s.Down(at(x1, y1)); s.Move(at((x1 + x2) / 2, (y1 + y2) / 2)); s.Move(at(x2, y2)); s.Up(at(x2, y2)); };
+            draw(global::Shot.Tool.Blur, 430, 158, 526, 194); draw(global::Shot.Tool.Box, 424, 314, 564, 362); draw(global::Shot.Tool.Arrow, 724, 316, 574, 337);
+            Pump(500);
+            using (Bitmap b = Wpf.Picture(v.Content as System.Windows.FrameworkElement, Native.Scale(small.Bounds))) { b.Save(Path.Combine(outDir, "screenshot.png"), ImageFormat.Png); Console.WriteLine("screenshot.png " + b.Width + "x" + b.Height); }
+        }
+        finally { s.Close(); Grab.From = real; global::Shot.Desk = parts; Ui.Pane.Mouse = mouse; }
+    }
+
     [STAThread] static int Main(string[] a)
     {
         if (a[0] == "watch") { outDir = a[3]; return Watch(a[1], a[2], int.Parse(a[4])); }
@@ -127,6 +191,10 @@ static class P
         o.Close(); Pump(300);
 
         }
+
+        // ---- Honey, and the note by the mouse while it listens and speaks. Needs tests/StandIns/figures.py 18794,
+        // and the README's picture of the About window, which the screenshot tool is shown with ----
+        if (a.Length > 4 && a[4] == "honey") { Honey(ov); Grabbed(a[5]); return bad; }
 
         // ---- the windows, in front of a plain backdrop ----
         back = new Form { FormBorderStyle = FormBorderStyle.None, StartPosition = FormStartPosition.Manual, Bounds = new Rectangle(small.WorkingArea.X, small.WorkingArea.Y, 10, 10), BackColor = Color.FromArgb(22, 24, 28), ShowInTaskbar = false, TopMost = true };

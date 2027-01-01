@@ -300,6 +300,11 @@ def pictures():
     menu = basalt_folder(join(RUN, "menu"), 18793, {"updateOnStart": False, "language": "en", "theme": "dark", "overlay": {"show": False}}, tag="v0.11.0")
     write(join(menu, "models", "Qwen4-35B-A3B-NVFP4.basalt"), "dummy"); write(join(bar, "basalt-args.txt"), "--port 18794")
     if subprocess.run([exe("Pictures"), demo, menu, bar, folder("pictures")]).returncode: failed.append("Pictures")
+    # Honey, the note by the mouse and the screenshot tool, with the figures of a stand-in for a busy Basalt.
+    busy = subprocess.Popen([sys.executable, join(HERE, "StandIns", "figures.py"), "18794"])
+    try:
+        if subprocess.run([exe("Pictures"), demo, menu, bar, folder("pictures"), "honey", join(HERE, "..", "pics", "about.png")]).returncode: failed.append("Pictures honey")
+    finally: busy.kill()
 
 
 # The About window shows the tray's own version and repository.

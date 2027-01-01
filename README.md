@@ -94,6 +94,8 @@ The **Overlay** submenu of the tray menu sets it up:
 
 **Honey** in the tray menu shows all that the two-line bar shows as a round honeycomb, with the bar or without it. Its cells are the experts, and the light in the middle has the colour of the state. The figures stand on two circles around it. A model that loads or a file that comes fills the cells from the rim to the middle, so that the last ones to come lie around the light.
 
+<img src="pics/honey.png" width="320" alt="Honey, the floating honeycomb">
+
 At its sides stand four signs, as icons. At the left a microphone for **Voice in**, and under it books for the **memory**. At the right a loudspeaker for **Voice out**, and under it a globe for the **web search**. Each is grey while it is not set up or switched off, and green when it is ready. The microphone is red while it listens, the loudspeaker orange while it speaks and crossed out while reading aloud is off. Their tooltips say what does each. A click on one of the two for the voice opens the Voice page, one on the others the page for the memory and the web search.
 
 It can be dragged by its rim, where the figures stand, to any place on any monitor, and stays there. The cells and the light do not move it: a click on them listens, see [Voice input](#voice-input). A click on the GPU's figures lists the programs that hold its memory, and a right-click opens the tray menu. It moves only while experts are at work or something loads.
@@ -205,6 +207,10 @@ It is a small terminal for commands and what they show, and some things are not 
 
 Hold a shortcut, speak, and let go. What you said is written down and asked as a bot's question. For as long as the microphone is open, a note by the mouse says **Honey is listening**, or the name that you gave it, and so do the overlay and [Honey](#honey). The note goes where the mouse goes. On the honeycomb it stands under that.
 
+<img src="pics/voice-note.png" width="558" alt="The note by the mouse: Honey is listening, and a sentence that is read aloud with the word that is said now in red">
+
+*Above while it listens, below while the answer of [the Voice chat](#the-voice-chat) is read aloud, with the word that is said now in red.*
+
 Three things listen:
 
 - **A shortcut of its own**, set on the Voice page: held down in any program, it listens until you let go. What you said goes to the bot that the page names.
@@ -261,6 +267,8 @@ The Voice bot is told to answer as one speaks: briefly, without lists, tables or
 ### Screenshots
 
 Press **PrintScreen** in any program, or pick **Screenshot** in the tray menu. The screen stands still as it was at that moment, a little darker, on every monitor. Drag over the part that you want: it shows as it was, with its size in pixels at its corner.
+
+![The screenshot tool: a part of the screen with a box, an arrow and a blur drawn on it, and the bars with Copy, Save and Explain](pics/screenshot.png)
 
 - The part can be moved by dragging in it, and sized by dragging its edges or corners. The arrow keys move it by a pixel, and by ten with Shift. Dragging beside it picks a new part. It can lie across two monitors, also ones with different scaling.
 - The bar at its side draws on it: **pen**, **line**, **arrow**, **rectangle**, **marker**, **text** and **blur**, in one of eight colours. **Undo**, or Ctrl+Z, takes back what was drawn last. A tool that is clicked a second time is put down, and the part can be moved again. Blur turns what is under it into squares of one colour each, for a name or a key that is not to be read.
