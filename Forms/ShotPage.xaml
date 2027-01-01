@@ -1,0 +1,60 @@
+<UserControl x:Class="ShotPage"
+         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+         xmlns:ui="clr-namespace:Ui"
+         xmlns:l="clr-namespace:Words"
+         x:ClassModifier="internal">
+    <DockPanel Margin="0,10,0,0">
+        <DockPanel DockPanel.Dock="Top" Margin="4,0,4,0">
+            <ui:Dot DockPanel.Dock="Left" Fill="{Binding Fill}" Busy="{Binding Busy}" Margin="0,0,8,0" />
+            <ContentControl DockPanel.Dock="Right" Style="{DynamicResource Pill}" Content="{Binding State}" Foreground="{Binding StateInk}" Background="{Binding StateTint}" />
+            <TextBlock Text="{Binding Name, Mode=OneWay}" Style="{DynamicResource Head}" FontSize="22" />
+        </DockPanel>
+        <TextBlock DockPanel.Dock="Top" Text="{Binding Facts}" TextWrapping="Wrap" MinHeight="18" Margin="28,3,4,0" />
+        <Grid Margin="4,14,0,0">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="500" />
+                <ColumnDefinition Width="32" />
+                <ColumnDefinition />
+            </Grid.ColumnDefinitions>
+            <ScrollViewer VerticalScrollBarVisibility="Auto">
+                <StackPanel>
+                    <TextBlock Text="{l:T 'Shortcut'}" Style="{DynamicResource Group}" />
+                    <DockPanel Style="{DynamicResource Row}">
+                        <TextBlock Text="{l:T 'Takes one'}" Style="{DynamicResource Label}" Width="130" />
+                        <Button x:Name="none" DockPanel.Dock="Right" MinWidth="80" Margin="8,0,0,0" Content="{l:T 'None'}" ToolTip="{l:T 'Takes the shortcut away.'}" />
+                        <Button x:Name="usual" DockPanel.Dock="Right" MinWidth="100" Margin="8,0,0,0" Content="PrintScreen" ToolTip="{l:T 'Makes it the PrintScreen key, which a program that has it does not let through to this box.'}" />
+                        <TextBox x:Name="hotkey" IsReadOnly="True" ToolTip="{l:T 'Click here and press the keys, such as Ctrl+Alt+S, or PrintScreen by itself. The other shortcuts rest while the keyboard is in this box.'}" />
+                    </DockPanel>
+                    <Button x:Name="windows" Style="{DynamicResource LinkButton}" HorizontalAlignment="Left" Margin="0,0,0,6" Content="{l:T 'Open the keyboard settings of Windows'}"
+                            ToolTip="{l:T 'Under Accessibility, Keyboard: “Use the Print screen key to open screen capture”. BasaltTray changes nothing there itself.'}" />
+                    <TextBlock Text="{l:T 'Save'}" Style="{DynamicResource Group}" Margin="0,8,0,8" />
+                    <DockPanel Style="{DynamicResource Row}">
+                        <TextBlock Text="{l:T 'Folder'}" Style="{DynamicResource Label}" Width="130" />
+                        <Button x:Name="show" DockPanel.Dock="Right" MinWidth="80" Margin="8,0,0,0" Content="{l:T 'Open'}" ToolTip="{l:T 'Shows the folder with the screenshots that were saved.'}" />
+                        <Button x:Name="browse" DockPanel.Dock="Right" MinWidth="80" Margin="8,0,0,0" Content="{l:T 'Browse…'}" />
+                        <TextBox x:Name="folder" ToolTip="{l:T 'Where Save puts a screenshot, as a PNG file named after the day and the time. Empty: Screenshots in your pictures.'}" />
+                    </DockPanel>
+                    <TextBlock Text="{l:T 'Explain'}" Style="{DynamicResource Group}" Margin="0,8,0,8" />
+                    <DockPanel Style="{DynamicResource Row}">
+                        <TextBlock Text="{l:T 'It asks'}" Style="{DynamicResource Label}" Width="130" />
+                        <ComboBox x:Name="bot" HorizontalAlignment="Stretch" ToolTip="{l:T 'The bot that gets the screenshot, in a Quick ask window. The model that Basalt runs has to take pictures.'}" />
+                    </DockPanel>
+                    <DockPanel Style="{DynamicResource Row}">
+                        <TextBlock Text="{l:T 'The question'}" Style="{DynamicResource Label}" Width="130" />
+                        <TextBox x:Name="ask" MaxLength="400" ToolTip="{l:T 'What the bot is asked about the screenshot, at once. Empty: to explain what the picture shows.'}" />
+                    </DockPanel>
+                    <Button x:Name="take" HorizontalAlignment="Left" MinWidth="130" Margin="0,10,0,0" Content="{l:T 'Take one now'}" />
+                    <TextBlock x:Name="says" TextWrapping="Wrap" MinHeight="36" Margin="0,8,0,0" />
+                </StackPanel>
+            </ScrollViewer>
+            <StackPanel Grid.Column="2" Margin="0,0,8,0">
+                <TextBlock Text="{l:T 'How it goes'}" Style="{DynamicResource Group}" />
+                <TextBlock TextWrapping="Wrap" Style="{DynamicResource Dim}" LineHeight="21"
+                           Text="{l:T 'The screen stands still as it was when you pressed the shortcut. Drag over the part that you want: it can be moved, and sized by its edges. The bar at its side draws on it: pen, line, arrow, rectangle, marker, text, and a blur for what is not to be read. The bar under it copies it to the clipboard, saves it as a PNG file, or shows it to a bot that explains it.'}" />
+                <TextBlock TextWrapping="Wrap" Style="{DynamicResource Dim}" LineHeight="21" Margin="0,10,0,0"
+                           Text="{l:T 'Ctrl+C copies, Ctrl+S saves, Ctrl+E explains, Ctrl+Z takes back what was drawn last, the arrow keys move the part by a pixel, and Esc closes. Nothing leaves this PC but what you show to a bot.'}" />
+            </StackPanel>
+        </Grid>
+    </DockPanel>
+</UserControl>

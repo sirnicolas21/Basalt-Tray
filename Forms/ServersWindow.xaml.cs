@@ -21,6 +21,7 @@ sealed partial class ServersWindow : Ui.Pane
     // Set by the tray.
     public Func<Settings.Remote, string> Follow = r => null;        // null for this PC. Returns what to say, or null after a no
     public VoicePage.Links Voice { set { talk.Use(value); } }       // what the page for voice input asks of the tray
+    public ShotPage.Links Shots { set { shots.Use(value); } }       // and the one for screenshots
     public Action Changed = () => { };                              // the list in the settings was changed here
     public Action Kept = () => { };                                 // another server for memory or web search is set up
 
@@ -37,11 +38,12 @@ sealed partial class ServersWindow : Ui.Pane
     List<Settings.Remote> seen;         // the settings' list that the cards were made from
     string seenFollowing;
     readonly VoicePage talk;            // the fourth page
+    readonly ShotPage shots;            // the fifth
     ServerCard chosen;
     int tick, mapMissed;
     bool finding, building, gone;
 
-    // page: 0 for the Basalt servers, 1 for the memory server, 2 for the web search, 3 for voice input.
+    // page: 0 for the Basalt servers, 1 for the memory server, 2 for the web search, 3 for voice input, 4 for screenshots.
     public ServersWindow(Settings settings, Server server, int page = 0)
     {
         InitializeComponent();
@@ -54,6 +56,8 @@ sealed partial class ServersWindow : Ui.Pane
         third.Content = helpers[1]; third.Header = helped[1];
         talk = new VoicePage(settings);
         fourth.Content = talk; fourth.Header = talk.Card;
+        shots = new ShotPage(settings);
+        fifth.Content = shots; fifth.Header = shots.Card;
         Start(1120, 720);
 
         list.ItemsSource = cards;
@@ -93,7 +97,7 @@ sealed partial class ServersWindow : Ui.Pane
             Native.SetForegroundWindow(Handle);
             Enter();
         };
-        Closed += (s, e) => { gone = true; foreach (HelperCard c in helped) c.End(); talk.End(); timer.Stop(); crew.End(); slow.End(); };
+        Closed += (s, e) => { gone = true; foreach (HelperCard c in helped) c.End(); talk.End(); shots.End(); timer.Stop(); crew.End(); slow.End(); };
 
         Build(settings.Following);
         timer.Start();
@@ -107,13 +111,14 @@ sealed partial class ServersWindow : Ui.Pane
         bool basalt = Page == 0;
         foreach (HelperPage p in helpers) p.Keep(false);
         talk.Keep();
+        shots.Keep();
         left.Visibility = open.Visibility = follow.Visibility = basalt ? Visibility.Visible : Visibility.Hidden;
         // The keyboard goes along to the page, as when another window asked for it. On the tab itself it stays, for the arrow keys.
         // Later: what is on the page is not there yet.
         if (IsLoaded) Dispatcher.BeginInvoke(new Action(() => { if (gone || Keyboard.FocusedElement is TabItem) return; Enter(); }), DispatcherPriority.Loaded);
     }
 
-    void Enter() { if (Page == 0) Hold(); else if (Page == 3) talk.Enter(); else helpers[Page - 1].Enter(); }
+    void Enter() { if (Page == 0) Hold(); else if (Page == 3) talk.Enter(); else if (Page == 4) shots.Enter(); else helpers[Page - 1].Enter(); }
 
     // The keyboard goes to the chosen card. The arrow keys go on from the card that has it, and from the first one when none has.
     void Hold()
@@ -127,6 +132,7 @@ sealed partial class ServersWindow : Ui.Pane
     {
         foreach (HelperPage p in helpers) p.Keep(false);
         talk.Keep();
+        shots.Keep();
         base.OnClosing(e);
     }
 
@@ -228,6 +234,7 @@ sealed partial class ServersWindow : Ui.Pane
     {
         foreach (HelperPage p in helpers) p.Look();
         talk.Look();
+        shots.Look();
         // The settings file was edited, or the tray followed another one.
         if (settings.Servers != seen) { Build(null); return; }
         if (settings.Following != seenFollowing) { seenFollowing = settings.Following; ShowAll(); }

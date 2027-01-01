@@ -168,6 +168,7 @@
             <TabItem x:Name="second" Style="{DynamicResource Page}" HeaderTemplate="{StaticResource Lit}" Tag="{l:T 'Memory'}" />
             <TabItem x:Name="third" Style="{DynamicResource Page}" HeaderTemplate="{StaticResource Lit}" Tag="{l:T 'Web search'}" />
             <TabItem x:Name="fourth" Style="{DynamicResource Page}" HeaderTemplate="{StaticResource Lit}" Tag="{l:T 'Voice'}" />
+            <TabItem x:Name="fifth" Style="{DynamicResource Page}" HeaderTemplate="{StaticResource Lit}" Tag="{l:T 'Screenshots'}" />
         </TabControl>
     </DockPanel>
 </ui:Pane>

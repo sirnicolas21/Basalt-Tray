@@ -12,6 +12,7 @@ namespace Ui
 {
     // A short note by the mouse, over all windows, that goes where the mouse goes. It takes neither the keyboard nor the mouse.
     // It says that the microphone is open, so that it is never open unseen, and what the voice says while no window shows that.
+    // One that a click does something with is the exception: it waits where it came up, and takes that click.
     sealed class Toast : Border
     {
         const int High = 40, Widest = 560;      // at 100% scale
@@ -28,6 +29,7 @@ namespace Ui
         bool shown;
         long raised;                    // when it was put over all windows last
         System.Drawing.Color ink;
+        Action does;                    // what a click on it does. Null: the mouse goes through it
 
         // What the mouse is on and the note is not to cover, in pixels, for a place of the mouse. Null: nothing, and it stands by the mouse.
         public Func<System.Drawing.Point, System.Drawing.Rectangle?> Beside = at => null;
@@ -55,19 +57,27 @@ namespace Ui
                 PositionX = 0, PositionY = 0, Width = 1, Height = 1, UsesPerPixelOpacity = true
             }) { SizeToContent = SizeToContent.Manual, RootVisual = this };
             follow.Tick += (s, e) => Place();
+            MouseLeftButtonUp += (s, e) => { Action d = does; if (d != null) d(); };
         }
 
         public IntPtr Handle { get { return window.Handle; } }
         public string Words { get { return words; } }
+        public bool Shown { get { return shown; } }
+        public bool Clicked { get { return does != null; } }
         // The word that is shown as the one said now. Empty: none.
         public string Said { get { return read != null && at >= 0 && at < read.Count ? read[at].Word : ""; } }
 
         // Shows it by the mouse, or changes what it says. colour: of its dot. more: what stands behind the words, less bright.
-        public void Say(string words, System.Drawing.Color colour, string more = null)
+        // does: what a click on it does.
+        public void Say(string words, System.Drawing.Color colour, string more = null, Action does = null)
         {
+            string whole = words + (string.IsNullOrEmpty(more) ? "" : "  " + more);
+            // It waits for its click where it is, however often it is said again.
+            if (shown && does != null && this.does != null && whole == this.words) { this.does = does; return; }
+            Take(does);
             read = null;
             line = at = -1;
-            this.words = words + (string.IsNullOrEmpty(more) ? "" : "  " + more);
+            this.words = whole;
             text.Inlines.Clear();
             text.Inlines.Add(new Run(words));
             if (!string.IsNullOrEmpty(more)) text.Inlines.Add(new Run("  " + more) { Foreground = Dim });
@@ -80,6 +90,7 @@ namespace Ui
         public void Read(IList<Wording.Beat> all, int now, System.Drawing.Color colour)
         {
             if (all == null || all.Count == 0) return;
+            Take(null);
             int at = Math.Max(0, Math.Min(now, all.Count - 1));
             if (all != read || all[at].Line != line)
             {
@@ -114,15 +125,26 @@ namespace Ui
             dot.Fill = Cells.Frozen(colour);
         }
 
+        // Whether it takes the mouse, for that click.
+        void Take(Action does)
+        {
+            if ((does == null) != (this.does == null))
+            {
+                Native.LetThrough(Handle, does == null);
+                Cursor = does == null ? null : System.Windows.Input.Cursors.Hand;
+            }
+            this.does = does;
+        }
+
         void Up()
         {
             Place();
+            if (does != null) follow.Stop(); else if (!follow.IsEnabled) follow.Start();
             if (shown) return;
             shown = true;
             Native.Show(Handle, true);
             Native.KeepOnTop(Handle);
             raised = Environment.TickCount64;
-            follow.Start();
         }
 
         // By the mouse, below it and to its right, where the screen has room for that. On the honeycomb that floats: under that.
@@ -161,6 +183,7 @@ namespace Ui
         public void Hide()
         {
             follow.Stop();
+            Take(null);
             shown = false;
             read = null;
             line = at = -1;

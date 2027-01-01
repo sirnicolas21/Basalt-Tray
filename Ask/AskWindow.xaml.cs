@@ -29,6 +29,7 @@ sealed partial class AskWindow : Ui.Pane
     const int Extract = 4;          // the job that is only there with a picture
     readonly ObservableCollection<Picture> pictures = new ObservableCollection<Picture>();      // for the next question
     int coming;                     // pictures that are being read
+    string shotAsk;                 // the question that a screenshot came with, until its picture is read
     readonly DispatcherTimer flow = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(40) }, wait = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(700) };
     // The words that show all of a long text, which stands there with its first lines.
     readonly List<Hyperlink> folds = new List<Hyperlink>();
@@ -86,11 +87,17 @@ sealed partial class AskWindow : Ui.Pane
             jobRow.Children.Insert(i == Extract ? 0 : i, jobs[i]);
         }
         speakers.Over(answer);
-        // When it gets less high, as with a longer question beside the terminal, its end stays in sight if it was.
         answer.AddHandler(ScrollViewer.ScrollChangedEvent, new ScrollChangedEventHandler((s, e) =>
         {
-            if (((FrameworkElement)e.OriginalSource).TemplatedParent == answer && e.ViewportHeightChange < 0 && answer.Selection.IsEmpty
-                && e.VerticalOffset - e.VerticalChange + e.ViewportHeight - e.ViewportHeightChange >= e.ExtentHeight - e.ExtentHeightChange - 1) answer.ScrollToEnd();
+            if (((FrameworkElement)e.OriginalSource).TemplatedParent != answer) return;
+            bool end = e.VerticalOffset + e.ViewportHeight >= e.ExtentHeight - 30, other = e.ExtentHeightChange != 0 || e.ViewportHeightChange != 0;
+            // Moved up, and not because there is less of it or more room for it: someone reads further up, and is left there.
+            if (e.VerticalChange < 0 && e.ExtentHeightChange >= 0 && e.ViewportHeightChange >= 0) follows = end;
+            // Back at its end: it is followed again.
+            else if (e.VerticalChange > 0 && end) follows = true;
+            // It grew, or its box got less high, as with a longer question beside the terminal. Here, where Windows has measured
+            // it anew: a move to the end from before that can stop short of it.
+            if (other) Follow();
         }));
         strip.ItemsSource = pictures;
         pictures.CollectionChanged += (s, e) => { Lay(); if (e.NewItems != null) shelf.ScrollToEnd(); };
@@ -458,8 +465,10 @@ sealed partial class AskWindow : Ui.Pane
         if (coming > 0) return;
         if (t.Length == 0 && pictures.Count > 0)
         {
-            string ask = pictures.Count == 1 ? Lang.T("What is in the picture?") : Lang.T("What is in the pictures?");
-            Send(bot.AtOnce ? "" : ask, bot.AtOnce ? "The text is in " + Those + "." : ask, false, null, true);
+            // Pictures that begin a conversation need a question. Later ones belong to what is talked about: they go as they are,
+            // and the model makes of them what the conversation asks for.
+            string ask = turns.Count > 0 ? "" : pictures.Count == 1 ? Lang.T("What is in the picture?") : Lang.T("What is in the pictures?");
+            Send(bot.AtOnce ? "" : ask, bot.AtOnce ? "The text is in " + Those + "." : ask.Length > 0 ? ask : pictures.Count == 1 ? "Here is the picture." : "Here are the pictures.", false, null, true);
             return;
         }
         if (t.Length == 0 && !(bot.AtOnce && text.Length > 0 && turns.Count == 0)) return;
@@ -484,6 +493,15 @@ sealed partial class AskWindow : Ui.Pane
     {
         var d = new Microsoft.Win32.OpenFileDialog { Multiselect = true, Filter = Lang.T("Pictures") + "|" + Picture.Pattern + "|" + Lang.T("All files") + "|*.*" };
         if (d.ShowDialog(this) == true) Add(() => Picture.From(d.FileNames));
+    }
+
+    // A screenshot comes with its question, which is asked as soon as the picture is read. png: makes the picture's file,
+    // beside the window.
+    public void Take(Func<byte[]> png, string ask)
+    {
+        if (gone || Terminal) return;
+        shotAsk = ask;
+        Add(() => new List<Func<Picture>> { () => Picture.From(png(), "") });
     }
 
     // They are read beside the window, as a large one takes a moment. No question goes out before that is done.
@@ -522,6 +540,11 @@ sealed partial class AskWindow : Ui.Pane
         Ready();
         if (now == null || wrong != null) Say(wrong ?? (bot.AtOnce ? Lang.T("Text for {0}", bot.Name) : Lang.T("Ask about the picture, or extract its text")));
         input.Focus();
+        // The question that it came with. What could not be read is not asked about.
+        string ask = shotAsk;
+        shotAsk = null;
+        // A bot that does its one job at once does it on the picture: the question would be a text to work on.
+        if (ask != null && wrong == null && pictures.Count > 0 && now == null && coming == 0) Send(bot.AtOnce ? "" : ask, bot.AtOnce ? "The text is in " + Those + "." : ask, false, null, true);
     }
 
     void Without(object of, RoutedEventArgs e) { pictures.Remove((Picture)((FrameworkElement)of).DataContext); input.Focus(); }
@@ -619,10 +642,9 @@ sealed partial class AskWindow : Ui.Pane
                 if (r.Other > 15 && r.Other * 3 > r.Latin) { r.Reads = false; Unheard(); break; }
                 foreach (string sentence in r.Heard.Add(!p.Code ? some : !within ? "\n" : some.Length <= 40 ? some : ", ")) Read(r, sentence);
             }
-        bool end = r.Shown == null ? answer.Selection.IsEmpty : AtEnd;
         if (r.Shown == null) Speaks(r.Model.Length > 0 ? r.Model : Lang.T("Model"));
         r.Shown = Print(r.Shown ?? Part("Answered", ""), all, parts);
-        if (end) answer.ScrollToEnd();
+        Follow();
     }
 
     // Puts parts of a text behind the run, what is code in the terminal's font. Returns the last run.
@@ -642,8 +664,16 @@ sealed partial class AskWindow : Ui.Pane
 
     static readonly FontFamily codeFont = new FontFamily("Cascadia Mono, Consolas");
 
-    // Who scrolled back to read, or selects something, is left there.
-    bool AtEnd { get { return answer.Selection.IsEmpty && answer.VerticalOffset + answer.ViewportHeight >= answer.ExtentHeight - 30; } }
+    // Whether the conversation is followed to its end as it grows. Who scrolled back to read is left there, until its end is in
+    // sight again or something is asked.
+    bool follows = true;
+
+    // The end of the conversation comes in sight, unless it is read further up. Not under a mouse that selects in it: the text
+    // would run away from it. What is selected stays so.
+    void Follow()
+    {
+        if (follows && !(System.Windows.Input.Mouse.LeftButton == MouseButtonState.Pressed && answer.IsMouseCaptureWithin)) answer.ScrollToEnd();
+    }
 
     Section message;                // what one of the two says, as it stands in the conversation. Null: the next part begins it
     string whose;                   // the one that says it: the model's name, or null for the user
@@ -661,7 +691,7 @@ sealed partial class AskWindow : Ui.Pane
             speakers.Add(message, whose ?? Lang.T("User"), whose == null);
         }
         message.Blocks.Add(p);
-        if (answer.Selection.IsEmpty) answer.ScrollToEnd();
+        Follow();
     }
 
     // A new paragraph of the message, in one of the theme's styles.
@@ -696,8 +726,44 @@ sealed partial class AskWindow : Ui.Pane
         var p = new Paragraph();
         p.SetResourceReference(StyleProperty, "Given");
         foreach (Picture x in seen)
-            p.Inlines.Add(new InlineUIContainer(new Image { Source = x.Small, Height = 72, MaxWidth = 300, Margin = new Thickness(0, 2, 8, 2), ToolTip = x.Name.Length > 0 ? x.Name : null }));
+        {
+            var shown = new Image { Source = x.Small, Height = 72, MaxWidth = 300, Margin = new Thickness(0, 2, 8, 2), Cursor = Cursors.Hand,
+                ToolTip = (x.Name.Length > 0 ? x.Name + "\n" : "") + Lang.T("Click to copy it, save it or ask about it again."), ContextMenu = Out(x) };
+            // A click opens the menu of the right button: nobody looks for it there. The press is taken too, or the box would
+            // begin to select text with it and keep the mouse.
+            shown.MouseLeftButtonDown += (s, e) => e.Handled = true;
+            shown.MouseLeftButtonUp += (s, e) => { shown.ContextMenu.PlacementTarget = shown; shown.ContextMenu.IsOpen = true; e.Handled = true; };
+            p.Inlines.Add(new InlineUIContainer(shown));
+        }
         Append(p);
+    }
+
+    // What can be done with a picture of the conversation. A screenshot that was sent to be explained is nowhere else.
+    ContextMenu Out(Picture x)
+    {
+        var menu = new ContextMenu();
+        Action<string, Action> add = (name, does) => { var one = new MenuItem { Header = name }; one.Click += (s, e) => does(); menu.Items.Add(one); };
+        add(Lang.T("Copy the picture"), () =>
+        {
+            try { Shot.Copy(x.Whole()); Say(Lang.T("Copied.")); }
+            catch (ExternalException) { Say(Lang.T("Another program holds the clipboard.")); }
+            catch (Exception e) when (e is NotSupportedException || e is System.IO.IOException || e is ArgumentException || e is InvalidOperationException) { Say(Unread(e)); }
+        });
+        // Into the folder of the screenshots, as the file that the model was given.
+        add(Lang.T("Save the picture"), () =>
+        {
+            try { Say(Lang.T("Saved {0} in {1}", System.IO.Path.GetFileName(Shot.Keep(x.Raw, settings.Shots, DateTime.Now, "Picture", x.Ending)), settings.Shots)); }
+            catch (Exception e) when (e is System.IO.IOException || e is UnauthorizedAccessException || e is NotSupportedException || e is ArgumentException) { Say(Lang.T("The picture could not be saved:") + " " + Cut(e.Message, 200)); }
+        });
+        // Back by the question, where the buttons work on it: its text can be extracted then.
+        add(Lang.T("Ask about it again"), () =>
+        {
+            if (gone || Terminal) return;
+            if (pictures.Count >= Picture.Most) Say(Lang.T("At most {0} pictures go with one question.", Picture.Most));
+            else if (!pictures.Contains(x)) { pictures.Add(x); Ready(); }
+            input.Focus();
+        });
+        return menu;
     }
 
     // A sentence of an answer goes to the voice. Where the answer is shown as it was written, its code comes too, between

@@ -22,7 +22,7 @@ class Tray : ApplicationContext
     readonly NotifyIcon icon = new NotifyIcon();
     readonly System.Windows.Forms.Timer timer = new System.Windows.Forms.Timer();
     readonly Ui.TrayMenu menu;
-    readonly Ui.Entry version, status, open, startStop, restart, free, pause, copyKey, autostart, asService, autoupdate, autorenew, configure, manage, combItem, farItem, askItem, voiceItem, botsItem, rollback, renew, log, about, exit;
+    readonly Ui.Entry version, status, open, startStop, restart, free, pause, copyKey, autostart, asService, autoupdate, autorenew, configure, manage, combItem, farItem, askItem, voiceItem, shotItem, botsItem, rollback, renew, log, about, exit;
     readonly System.Windows.Controls.Separator gap = new System.Windows.Controls.Separator();
     readonly SynchronizationContext ui;
     readonly Server server;
@@ -60,6 +60,12 @@ class Tray : ApplicationContext
     readonly Hotkey hotkeys;
     readonly Signals signals;
     string taken = "";      // the shortcuts that another program has, as they were last told
+    string untaken = "";    // and the one for a screenshot, when it is one of them
+    bool unshot;             // the shortcut for a screenshot is one of them
+    bool shooting;           // a screenshot is about to open
+    string told;             // what the note by the mouse says of a screenshot, for a moment
+    Color toldInk;
+    Action tells;            // and what a click on that does
     bool picking;            // the selected text is being fetched
     volatile Settings.Remote keyFine;       // the other PC whose key was taken
     bool quitting, repeating;
@@ -164,6 +170,7 @@ class Tray : ApplicationContext
         farItem = new Ui.Entry(() => ShowServers());
         askItem = new Ui.Entry(() => OpenAsk(settings.Bots[0], "", IntPtr.Zero));
         voiceItem = new Ui.Entry(() => ShowVoice(true));
+        shotItem = new Ui.Entry(() => Shoot(300));      // once the menu is gone from the screen
         // The bots, at the one that Quick ask shows now. Its window closes for that, as with its own link, unless a command runs in its terminal.
         botsItem = new Ui.Entry(() => { AskWindow seen = asks.LastOrDefault(w => w.IsVisible); Settings.Bot at = seen != null ? seen.Bot : settings.Bots[0]; if (Unasked()) ShowBots(at); });
         rollback = new Ui.Entry(() => { if (server.Remote) return; bool was = server.Running; Stop(); GoBack(null, was); });
@@ -173,7 +180,7 @@ class Tray : ApplicationContext
         // null: a line between two groups.
         foreach (System.Windows.Controls.Control c in new System.Windows.Controls.Control[] {
             version, status, renew, null,
-            open, askItem, voiceItem, copyKey, log, null,
+            open, askItem, voiceItem, shotItem, copyKey, log, null,
             free, pause, overlay.Menu, combItem, null,
             startStop, restart, gap,
             farItem, manage, botsItem, configure, autostart, asService, autoupdate, autorenew, rollback, null, about, exit }) menu.Items.Add(c ?? new System.Windows.Controls.Separator());
@@ -376,7 +383,9 @@ class Tray : ApplicationContext
             others.Activate();
             return;
         }
-        var w = others = new ServersWindow(settings, server, page) { Follow = Follow, Voice = new VoicePage.Links { Install = Voice, Installed = () => ear.Installed, Version = () => ear.Version, Running = () => ear.Running, Rekey = Rekey,
+        var w = others = new ServersWindow(settings, server, page) { Follow = Follow, Shots = new ShotPage.Links { Rekey = Rekey, Take = () => Shoot(), Held = () => settings.ShotKey.Length > 0 && !unshot,
+                Rest = on => { if (on) hotkeys.Use(new string[0]); else if (!quitting) Rekey(); } },
+            Voice = new VoicePage.Links { Install = Voice, Installed = () => ear.Installed, Version = () => ear.Version, Running = () => ear.Running, Rekey = Rekey,
             Speech = Speaker, Speaks = () => mouth.Installed, Said = () => mouth.Version, Try = mouth.Try, Named = Name }, Changed = Refollow, Kept = () => { if (botsWindow != null) botsWindow.Ask(); } };
         signals.Watch(w);
         w.Closed += (s, e) => others = null;
@@ -399,16 +408,26 @@ class Tray : ApplicationContext
     // Takes the shortcuts that the bots have. What another program holds already is told once.
     void Rekey()
     {
-        // After the bots' comes the one that only listens.
-        string not = string.Join(", ", hotkeys.Use(settings.Bots.Select(b => b.Hotkey).Concat(new[] { settings.VoiceKey }).ToArray()));
-        if (not != taken && not.Length > 0) Balloon(Lang.T("Another program has the shortcut {0}. Pick another one under Quick ask, Bots….", not), ToolTipIcon.Warning);
+        // After the bots' comes the one that only listens, and then the one that takes a screenshot.
+        List<string> lost = hotkeys.Use(settings.Bots.Select(b => b.Hotkey).Concat(new[] { settings.VoiceKey, settings.ShotKey }).ToArray());
+        unshot = settings.ShotKey.Length > 0 && lost.Remove(settings.ShotKey);
+        string not = string.Join(", ", lost), shot = unshot ? settings.ShotKey : "";
+        // Each of the two is told when it is new, and both in one where both are. PrintScreen is what every screenshot program
+        // wants, and only one can have it.
+        bool bots = not != taken && not.Length > 0, shots = shot != untaken && shot.Length > 0;
+        string say = (bots ? Lang.T("Another program has the shortcut {0}. Pick another one under Quick ask, Bots….", not) : "") + (bots && shots ? " " : "")
+            + (shots ? Lang.T("Another program has the shortcut {0}. Exit that program, or pick another shortcut under Servers, Screenshots.", shot) : "");
+        if (say.Length > 0) Balloon(say, ToolTipIcon.Warning, null, shots ? () => ShowServers(4) : (Action)null);
         taken = not;
+        untaken = shot;
         Name();
     }
 
     // A bot's shortcut, in any program. In front of the user the window is closed by it.
     async void Pressed(int which)
     {
+        // The one for a screenshot, which is taken whatever else goes on.
+        if (which == settings.Bots.Count + 1) { Shoot(); return; }
         if (picking || quitting || botsWindow != null || which > settings.Bots.Count) return;
         if (which == settings.Bots.Count) { if (Hears) Lit(KeysDown); else Unheard(); return; }      // the shortcut that only listens
         picking = true;
@@ -440,13 +459,16 @@ class Tray : ApplicationContext
     }
 
     // said: what was spoken into the microphone for it, which is its first question.
-    void OpenAsk(Settings.Bot bot, string text, IntPtr from, string said = "", bool voiced = false)
+    // shot: makes the screenshot that it is asked about, and ask: what it is asked.
+    void OpenAsk(Settings.Bot bot, string text, IntPtr from, string said = "", bool voiced = false, Func<byte[]> shot = null, string ask = null)
     {
         if (botsWindow != null) { botsWindow.Activate(); return; }
         // The Voice bot has one conversation, and that is there already.
         if (bot.Kind == Settings.Voice) { ShowVoice(true); return; }
         if (!Room(null, bot, text)) return;
-        Made(bot, text, from, said, voiced, false).Show();
+        AskWindow w = Made(bot, text, from, said, voiced, false);
+        if (shot != null) w.Take(shot, ask);
+        w.Show();
     }
 
     // kept: the conversation stays, and its window is only put away when it is closed.
@@ -521,10 +543,12 @@ class Tray : ApplicationContext
     // answer which no window shows, with the word that it is at. Then what becomes of a question there.
     void Noted()
     {
-        if (quitting) return;
+        // Not while a screenshot waits for the note to be gone from the screen.
+        if (quitting || shooting) return;
         Mouth.Heard said = hearing == null ? phrase : null;
         if (said == null || said.Beats == null || said.Beats.Count == 0) reading.Stop();
         if (hearing != null) Note.Say(hearing, hearingInk);
+        else if (told != null) Note.Say(told, toldInk, null, tells == null ? (Action)null : () => { Action does = tells; told = null; tells = null; Noted(); does(); });
         else if (said != null && said.Beats != null && said.Beats.Count > 0)
         {
             // The word that began last: it stays through the pause behind it. After the sound: all of them are said.
@@ -548,6 +572,91 @@ class Tray : ApplicationContext
                 toast = new Ui.Toast { Beside = at => { if (!settings.Comb) return null; Rectangle r = Native.Area(comb.Handle); return r.Contains(at) ? r : (Rectangle?)null; } };
             return toast;
         }
+    }
+
+    // A word by the mouse for a moment, on what became of a screenshot. does: what a click on it does, for which it waits
+    // where it is.
+    void Remark(string words, Color ink, Action does = null)
+    {
+        told = words;
+        toldInk = ink;
+        tells = does;
+        Noted();
+        // Back on the tray's own thread, from wherever the wait ends. What went wrong is there to be read for longer.
+        Task.Delay(does != null || ink == Red ? 6000 : 2000).ContinueWith(_ => Later(() => { if (told != words) return; told = null; tells = null; Noted(); }));
+    }
+
+    // ---- screenshots ----
+
+    // Takes one: the screen stands still as it is now, and a part of it is picked. after: ms to wait first.
+    void Shoot(int after = 0)
+    {
+        if (quitting || shooting || Shot.Now != null) return;
+        // The tray's own note is not what a picture is wanted of. Windows takes a moment to draw the screen without it.
+        if (toast != null && toast.Shown) { told = null; tells = null; toast.Hide(); after = Math.Max(after, 60); }
+        if (after == 0) { Stand(); return; }
+        shooting = true;
+        // Back on the tray's own thread, from wherever the wait ends.
+        Task.Delay(after).ContinueWith(_ => Later(() => { shooting = false; Stand(); }));
+    }
+
+    // Reads the screen and shows it standing still.
+    void Stand()
+    {
+        if (quitting || Shot.Now != null) return;
+        Shot s = Shot.Take(settings.ShotColour);
+        if (s == null) { Remark(Lang.T("Windows does not show the screen now."), Red); return; }
+        s.Done = Took;
+        // The colour that was drawn with is the one for the next time.
+        s.Ended += () => { string ink = Shot.Hex(s.Ink); if (ink != settings.ShotColour && !quitting) { settings.ShotColour = ink; settings.Save(true); } };
+        try { Veil.Open(s); }
+        catch { s.Close(); throw; }
+    }
+
+    // What becomes of the part that was picked.
+    void Took(Shot.Job job, System.Windows.Media.Imaging.BitmapSource picture)
+    {
+        if (picture == null || quitting) return;
+        Color fine = Color.FromArgb(112, 214, 138);
+        if (job == Shot.Job.Copy)
+        {
+            try { Shot.Copy(picture); Remark(Lang.T("Copied."), fine); }
+            catch (System.Runtime.InteropServices.ExternalException) { Remark(Lang.T("Another program holds the clipboard."), Red); }
+        }
+        else if (job == Shot.Job.Save)
+        {
+            string folder = settings.Shots;
+            DateTime at = DateTime.Now;
+            // A whole screen takes a moment to pack.
+            ThreadPool.QueueUserWorkItem(_ =>
+            {
+                string file = null, wrong = null;
+                try { file = Shot.Keep(Shot.Png(picture), folder, at); }
+                catch (Exception e) when (e is IOException || e is UnauthorizedAccessException || e is NotSupportedException || e is ArgumentException) { wrong = e.Message; }
+                Later(() =>
+                {
+                    if (file != null) { Remark(Lang.T("Saved {0}. Click to see it in its folder.", Path.GetFileName(file)), fine, () => Reveal(file)); return; }
+                    // The part that was picked is gone from the screen: the clipboard keeps it.
+                    bool kept = true;
+                    try { Shot.Copy(picture); } catch (System.Runtime.InteropServices.ExternalException) { kept = false; }
+                    Remark(Lang.T("The screenshot could not be saved:") + " " + wrong + (kept ? " " + Lang.T("It is on the clipboard.") : ""), Red);
+                });
+            });
+        }
+        else if (botsWindow != null)
+        {
+            // No bot is asked while the bots are being changed: the clipboard keeps the picture.
+            try { Shot.Copy(picture); Remark(Lang.T("The bots are being changed.") + " " + Lang.T("It is on the clipboard."), Red); }
+            catch (System.Runtime.InteropServices.ExternalException) { Remark(Lang.T("Another program holds the clipboard."), Red); }
+            botsWindow.Activate();
+        }
+        else OpenAsk(settings.Explainer, "", IntPtr.Zero, "", false, () => Shot.Png(picture), settings.ShotAsk.Length > 0 ? settings.ShotAsk : Lang.T("Explain what this picture shows."));
+    }
+
+    // Opens the folder of a file, with the file picked.
+    void Reveal(string file)
+    {
+        try { Process.Start(new ProcessStartInfo("explorer.exe", "/select,\"" + file + "\"") { UseShellExecute = true }); } catch (Exception e) { Balloon(e.Message, ToolTipIcon.Error); }
     }
 
     // ---- voice ----
@@ -882,6 +991,9 @@ class Tray : ApplicationContext
         voiceItem.Text = Lang.T("Voice chat…");
         voiceItem.Shown = settings.Spoken != null;
         voiceItem.InputGestureText = settings.Spoken != null ? settings.Spoken.Hotkey : "";
+        shotItem.Text = Lang.T("Screenshot");
+        shotItem.InputGestureText = settings.ShotKey;
+        shotItem.ToolTip = Lang.T("The screen stands still, and you pick the part to copy, save or have explained.");
         voiceItem.ToolTip = Lang.T("The conversation with what you speak to. It stays while BasaltTray runs, and answers without this window.");
         autostart.Text = Lang.T("Start with Windows");
         asService.Text = Lang.T("Run Basalt as a Windows service");
@@ -1117,6 +1229,7 @@ class Tray : ApplicationContext
             if (others != null) others.Close();
             if (botsWindow != null) botsWindow.Close();
             if (aboutWindow != null) aboutWindow.Close();
+            if (Shot.Now != null) Shot.Now.Close();
             reading.Stop();
             foreach (AskWindow w in asks.ToArray()) w.End();
             hotkeys.Dispose();

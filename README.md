@@ -26,6 +26,7 @@ BasaltTray is one file, `BasaltTray.exe`. The folder it is in is its *Basalt fol
 - **Terminal bot:** one of Quick ask's bots has a real terminal beside it, with Windows PowerShell or Command Prompt. It writes the commands, a click puts one at the prompt, and you run it with Enter. Of what the terminal shows, it sees only what you give it. See [Terminal bot](#terminal-bot).
 - **Voice input:** hold a shortcut, speak, and let go: what you said is the question. Basalt cannot take speech, so the tray downloads [whisper.cpp](https://github.com/ggml-org/whisper.cpp) and a speech model into its own folder, after asking, and runs it only while you talk. Or a speech server on another PC does it. See [Voice input](#voice-input).
 - **A voice:** the answer to a spoken question is read aloud, sentence by sentence while it is still written, by [Kokoro](https://huggingface.co/hexgrad/Kokoro-82M) through [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx), downloaded into the tray's own folder after asking. It has a name, Honey unless you give it another. What you say to it goes into one conversation that stays, with no window: a note by the mouse shows the sentence that it says, and the word that it is at. See [Spoken answers](#spoken-answers) and [The Voice chat](#the-voice-chat).
+- **Screenshots:** PrintScreen makes the screen stand still. You drag over a part of it, draw on it if you like, and copy it to the clipboard, save it as a PNG file, or have a bot explain it. Nothing is uploaded. See [Screenshots](#screenshots).
 - **Tray menu:** start, stop, restart, free the GPU, pause, open the web page, show the log, copy the API key, start with Windows.
 - **Overlay:** a small panel, or a bar docked to the top or bottom of a monitor like the taskbar. It shows the state, tokens per second, requests, memory and, on the two-line bar, the expert map.
 - **About:** who made it, the versions, and links to the projects.
@@ -46,6 +47,7 @@ The icon is Basalt's own, or BasaltTray's honeycomb until Basalt is installed, w
 | **Open web page** | Opens Basalt's own chat page in the browser. |
 | **Quick ask…** | Opens Quick ask with the first bot. The entry shows its shortcut. See below. |
 | **Voice chat…** | Opens the conversation with the bot that you speak to, which stays while BasaltTray runs. See [The Voice chat](#the-voice-chat). |
+| **Screenshot** | Takes a screenshot, as its shortcut does, which the entry shows. See [Screenshots](#screenshots). |
 | **Copy API key** | Shown when network sharing is on. Other devices need the key. While another PC is followed, it copies the key that is kept for that server. |
 | **Show log** | Opens `logs\basalt.log`, the server's output since its last start. |
 | **Free GPU now** | Unloads the model. The server stays up and loads it again at the next request. |
@@ -137,7 +139,7 @@ Select a text in any program and press **Ctrl+Alt+Q**. A small window opens with
 - Type a question and press Enter, or use **Translate**, **Fix spelling**, **Summarize** or **Explain**. They work on the selected text, or on what you typed, and put it into the conversation above the answer: of a long one the first lines, and **Show all** opens the rest. Shift+Enter starts a new line. A further question goes on with the same conversation. Esc closes the window.
 - The name beside each message says who wrote it: **User**, or the model that answered, as Basalt names it. While you scroll through a long answer its name stays in sight. What you select and copy there is the text without the names.
 - Drag the window's edges to resize it. The answer gets the extra height, and the window opens in that size the next time.
-- For a picture, paste it with Ctrl+V, drop its file on the window, or pick it with **Picture…**. A screenshot works too: press Win+Shift+S, then Ctrl+V in the window. **Extract text** then writes out the text in it, and the other buttons and your questions work on the picture as well. Up to 8 pictures go with one question. The model must be able to read pictures, and Basalt's `--vision` must not be off.
+- For a picture, paste it with Ctrl+V, drop its file on the window, or pick it with **Picture…**. A screenshot works too: take one with [PrintScreen](#screenshots) and pick **Explain** there, or copy it and press Ctrl+V in the window. **Extract text** then writes out the text in it, and the other buttons and your questions work on the picture as well. Up to 8 pictures go with one question. A picture in the conversation can be clicked: it is copied, saved into the folder of the screenshots, or put by the question again, where **Extract text** and the other buttons work on it. The model must be able to read pictures, and Basalt's `--vision` must not be off.
 - **Copy** copies the newest answer. **Replace** puts it where the text was selected.
 - The `` ` `` marks that a model writes around names and code are not shown, and what stands between them has the terminal's font. One that can belong to a command stays. **Copy** and **Replace** give the answer as the model wrote it, with its marks. All of them are shown in the answers to **Translate**, **Fix spelling** and **Extract text**, in those of a bot that does its one job at once, and in the rest of a conversation once you ask for Markdown in it.
 - When the model is not loaded, the first answer waits until it is, and the window says how far it is.
@@ -255,6 +257,27 @@ What you say to the honeycomb, or with the shortcut that only listens, goes to t
 - Saving changes in **Bots…** ends the conversation.
 
 The Voice bot is told to answer as one speaks: briefly, without lists, tables or code unless you ask for them. Like every bot's, its instructions can be changed in **Bots…**.
+
+### Screenshots
+
+Press **PrintScreen** in any program, or pick **Screenshot** in the tray menu. The screen stands still as it was at that moment, a little darker, on every monitor. Drag over the part that you want: it shows as it was, with its size in pixels at its corner.
+
+- The part can be moved by dragging in it, and sized by dragging its edges or corners. The arrow keys move it by a pixel, and by ten with Shift. Dragging beside it picks a new part. It can lie across two monitors, also ones with different scaling.
+- The bar at its side draws on it: **pen**, **line**, **arrow**, **rectangle**, **marker**, **text** and **blur**, in one of eight colours. **Undo**, or Ctrl+Z, takes back what was drawn last. A tool that is clicked a second time is put down, and the part can be moved again. Blur turns what is under it into squares of one colour each, for a name or a key that is not to be read.
+- The bar under it says what becomes of the part:
+  - **Copy**, or Ctrl+C, puts it on the clipboard.
+  - **Save**, or Ctrl+S, writes it as a PNG file into `Pictures\Screenshots`, or into the folder that you set, named after the day and the time. A note says so, and a click on the note shows the file in its folder.
+  - **Explain**, or Ctrl+E, opens [Quick ask](#quick-ask) with the screenshot and asks the bot at once what it shows. You can go on asking in that window. The model must be able to read pictures.
+- **Esc** closes it with nothing done. So does another program that comes to the front.
+
+The picture has one pixel for each pixel of the monitor, and shows what the screen showed, BasaltTray's own bar and honeycomb included. The mouse pointer is not in it. Bright HDR content can look pale in it, and protected video is black. Nothing leaves the PC, except that Explain sends the picture to the Basalt that the tray follows.
+
+**Servers…**, **Screenshots** sets the shortcut, the folder, the bot that explains and what it is asked.
+
+Only one program can have the PrintScreen key:
+
+- When another screenshot program has it, BasaltTray says so, and the page shows it. Exit that program, or pick another shortcut there, such as Ctrl+PrintScreen.
+- Windows 11 opens its own Snipping Tool with PrintScreen, unless "Use the Print screen key to open screen capture" is off in its settings under Accessibility, Keyboard. The page says when that is on, and has a button that opens those settings. BasaltTray changes nothing there itself.
 
 ### Settings
 
@@ -500,6 +523,13 @@ In Program Files, `settings.json`, `basalt-args.txt`, `api-key.txt` and the tray
     "readAloud": true,
     "readTyped": false
   },
+  "screenshot": {
+    "hotkey": "PrintScreen",
+    "folder": "",
+    "bot": "",
+    "ask": "",
+    "colour": "#E84855"
+  },
   "honeycomb": {
     "show": false,
     "monitor": "",
@@ -532,6 +562,7 @@ In Program Files, `settings.json`, `basalt-args.txt`, `api-key.txt` and the tray
 - `overlay.locked`: mouse clicks go through the panel.
 - `overlay.dragX`, `overlay.dragY`: where the panel was dragged to, in 1/10000 of the free width and height.
 - `voice`: what the Voice page of the servers window sets. `server`: the address of another PC's speech server, empty for this PC's own. `language`: the usual one, `auto` or a code such as `el`. `second`: another language that is spoken too, empty for none. `words`: names and terms to know. `hotkey`: the shortcut that only listens. `bot`: the name of the bot that it asks, empty for the first. `botHotkeys`: a bot's own shortcut listens while it is held. `microphone`, `output`: by name, empty for the ones that Windows uses. `sounds`: a short sound when the microphone opens and closes. `name`: what the voice is called, empty for Honey. `voice`: one of Kokoro's voices, such as `af_bella` or `bm_george`. `speed`: its pace in percent, 60 to 160. `readAloud`: the answer to a spoken question is read aloud. `readTyped`: the answer to a typed one too.
+- `screenshot`: what the Screenshots page of the servers window sets. `hotkey`: the shortcut that takes one, empty for none. `folder`: where Save writes, empty for `Screenshots` in your pictures. `bot`: the name of the bot that explains one, empty for the first that takes pictures. `ask`: what it is asked, empty for explaining the picture. `colour`: what was drawn with last.
 - `honeycomb.show`: Honey, the floating honeycomb, is shown. `monitor`, `x` and `y` say where, as for the overlay.
 
 A value that is missing or makes no sense has its default, and a number outside its range becomes the nearest one inside it. In a file without `network.share`, sharing is on when `api-key.txt` is there. A file with a mistake in it is not used, and is kept as `settings.broken.json` when the tray saves again.
@@ -553,6 +584,7 @@ A value that is missing or makes no sense has its default, and a number outside 
 | `Forms/ServerDialog.xaml` | The dialog to add a server or change one. |
 | `Forms/HelperPage.xaml` | Two more of its pages: the server for memory, and the one for web search. |
 | `Forms/VoicePage.xaml` | Its page for the voice: listening and its shortcuts, the microphone, speaking with its name and voice, and the sound output. |
+| `Forms/ShotPage.xaml` | Its page for screenshots: the shortcut, the folder, and the bot that explains one. |
 | `Forms/HelperCard.cs` | How those two servers are, with their figures. |
 | `Forms/Light.cs` | The colours of a server's state. |
 | `Forms/AboutWindow.xaml` | The About window. |
@@ -576,7 +608,7 @@ A value that is missing or makes no sense has its default, and a number outside 
 | `Ui/Cells.cs` | Draws the cells of a honeycomb. |
 | `Ui/MapView.cs` | The expert map, for any window, in rows or as a disc. |
 | `Ui/Arc.cs` | Text along a circle. |
-| `Ui/Toast.cs` | The note by the mouse: the microphone is open, or the voice says an answer that no window shows. |
+| `Ui/Toast.cs` | The note by the mouse: the microphone is open, the voice says an answer that no window shows, or a screenshot was copied or saved. |
 | `Ui/Sign.cs` | An icon on the ring of the honeycomb that floats. |
 | `Ui/CombBar.cs` | The honeycomb as a progress bar, for any window. |
 | `Ui/CombRain.cs` | The falling honeycomb of the About window. |
@@ -607,6 +639,10 @@ A value that is missing or makes no sense has its default, and a number outside 
 | `Setup/Ear.cs` | This PC's own speech program: downloading it, starting and ending it. |
 | `Setup/Mouth.cs` | This PC's own voice: downloading sherpa-onnx and Kokoro, keeping the program new, and reading sentences aloud one after the other. |
 | `Setup/Download.cs` | Downloads that resume, checksums, GitHub release files. |
+| `Shot/Shot.cs` | A screenshot while it is taken: the picked part, what is drawn on it, and the picture that is made of both. |
+| `Shot/Veil.cs` | A monitor's window meanwhile, which shows what the monitor showed. |
+| `Shot/Bars.cs` | The two bars by the picked part: the tools, and what to do with it. |
+| `Shot/Mark.cs` | What can be drawn on it: lines, arrows, rectangles, words and blur. |
 | `Setup/Place.cs` | Which folder is for what, in Program Files and elsewhere, and asking for administrator rights. |
 | `Setup/Mover.cs` | The move to Program Files or to any other folder, and updates in Program Files. |
 | `Setup/Tools.cs` | Running programs without a window, uv, unzip, and unpacking `.tar.bz2` with Windows' own tar. |
@@ -614,6 +650,7 @@ A value that is missing or makes no sense has its default, and a number outside 
 | `Drawing/Comb.cs` | The honeycomb: its cells and colours, and how it fills up. |
 | `Drawing/AppIcon.cs`, `Drawing/BasaltTray.ico` | The program's icon. |
 | `Native/Holders.cs` | Which programs hold the GPU's memory, from Windows' counters. |
+| `Native/Grab.cs` | Reading the screen as a picture. |
 | `Native/Mic.cs` | Recording from the microphone. |
 | `Native/Sound.cs` | Playing sound: the voice, the tests, and the short sounds around listening. |
 | `Native/Hotkey.cs` | Shortcuts that work in every program, and fetching and replacing the selected text. |

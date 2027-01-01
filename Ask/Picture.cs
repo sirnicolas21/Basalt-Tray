@@ -59,6 +59,22 @@ sealed class Picture
         })).ToList();
     }
 
+    // The file that the model was given, and what a file of it ends in.
+    public byte[] Raw { get { return Convert.FromBase64String(Address.Substring(Address.IndexOf(',') + 1)); } }
+    public string Ending { get { return Address.StartsWith("data:image/jpeg", StringComparison.Ordinal) ? ".jpg" : ".png"; } }
+
+    // All of it as a picture, upright. Throws what Of throws.
+    public BitmapSource Whole()
+    {
+        byte[] raw = Raw;
+        Rotation turn;
+        using (var s = new MemoryStream(raw)) turn = Turn(BitmapDecoder.Create(s, BitmapCreateOptions.DelayCreation | BitmapCreateOptions.IgnoreColorProfile, BitmapCacheOption.None).Frames[0]);
+        return Read(raw, turn, 0);
+    }
+
+    // From a picture that the tray made itself, as a PNG.
+    public static Picture From(byte[] png, string name) { return Of(png, name); }
+
     // From what a file holds. Throws when Windows cannot read that as a picture.
     static Picture Of(byte[] raw, string name)
     {

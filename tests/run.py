@@ -15,7 +15,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 WORK, RUN, FILES = (os.path.join(HERE, "work", *p) for p in ((), ("run",), ("files",)))
 STAND = os.path.join(HERE, "StandIns")
 CSC = os.path.expandvars(r"%WINDIR%\Microsoft.NET\Framework64\v4.0.30319\csc.exe")
-SUITES = ["Windows", "FirstStart", "Core", "LoadMap", "Models", "Install", "Questions", "Servers", "Ask", "Comb", "Stop", "Renewal", "Terminal", "Voice"]
+SUITES = ["Windows", "FirstStart", "Core", "LoadMap", "Models", "Install", "Questions", "Servers", "Ask", "Comb", "Stop", "Renewal", "Terminal", "Voice", "Shot"]
 failed = []
 
 join = os.path.join
@@ -196,6 +196,10 @@ def voice():
         d.set(speech="ok"); test("Voice", "Voice", folder("voice"), d.at, "http://127.0.0.1:18832")
 
 
+# A screen of its own, and the real one for one look at it. The PrintScreen key is not taken, and nothing goes to the real clipboard.
+def shot(): test("Shot", "Shot", folder("shot"))
+
+
 def models():
     d = basalt_folder(join(RUN, "models"), 18761, {"updateOnStart": False, "language": "en", "model": {"repo": "own/repo", "file": "pack.basalt", "folder": ""},
                       "network": {"share": False}, "overlay": {"show": False}}, docs=True)
@@ -329,7 +333,7 @@ if __name__ == "__main__":
     if wrong: sys.exit("\n".join(wrong))
     if not options.suites and subprocess.run([sys.executable, join(HERE, "texts.py")]).returncode: failed.append("texts")
     lane = lambda *steps: [f() for s, f in steps if s in chosen]
-    lane(("Windows", windows), ("Comb", comb))      # these read pixels of the screen, so nothing else may put a window there meanwhile
+    lane(("Windows", windows), ("Comb", comb), ("Shot", shot))      # these read pixels of the screen, so nothing else may put a window there meanwhile
     with concurrent.futures.ThreadPoolExecutor() as pool:       # side by side, each with ports of its own
         jobs = [pool.submit(lane, ("Core", core), ("FirstStart", lambda: first_start("Windows" not in chosen, True)), ("LoadMap", load_map)),
                 pool.submit(lane, ("Models", models), ("Install", install), ("Questions", questions)),

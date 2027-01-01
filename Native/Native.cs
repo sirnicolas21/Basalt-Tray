@@ -150,8 +150,11 @@ static class Native
         return EnumDisplayDevicesW(device, 0, ref d, 1) && !string.IsNullOrEmpty(d.Id) ? d.Id : device;
     }
 
+    // A screenshot is being taken: its windows show the screen as it was, and nothing of the tray's puts itself over them.
+    public static bool Still;
+
     // Above other windows, without moving, resizing or taking the focus.
-    public static void KeepOnTop(IntPtr window) { SetWindowPos(window, new IntPtr(-1), 0, 0, 0, 0, 0x13); }
+    public static void KeepOnTop(IntPtr window) { if (!Still) SetWindowPos(window, new IntPtr(-1), 0, 0, 0, 0, 0x13); }
 
     public static void KeepUnder(IntPtr window) { SetWindowPos(window, new IntPtr(1), 0, 0, 0, 0, 0x13); }
 

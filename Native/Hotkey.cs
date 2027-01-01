@@ -55,10 +55,12 @@ sealed class Hotkey : NativeWindow, IDisposable
             if (key != Keys.None) return false;
             if (p.Length == 1 && (p[0] >= 'A' && p[0] <= 'Z' || p[0] >= '0' && p[0] <= '9')) key = (Keys)p[0];
             else if (p == "SPACE") key = Keys.Space;
+            else if (p == "PRINTSCREEN") key = Keys.PrintScreen;
             else if (p.Length > 1 && p[0] == 'F' && int.TryParse(p.Substring(1), out f) && f >= 1 && f <= 24 && p == "F" + f) key = Keys.F1 + f - 1;
             else return false;
         }
-        return key != Keys.None && (mods & 11) != 0;        // with Shift alone it would be a letter that nobody can type any more
+        // With Shift alone it would be a letter that nobody can type any more. PrintScreen types nothing, and is a shortcut by itself.
+        return key != Keys.None && ((mods & 11) != 0 || key == Keys.PrintScreen);
     }
 
     // The shortcut in the one form that is kept, or null when it is none.
@@ -70,14 +72,15 @@ sealed class Hotkey : NativeWindow, IDisposable
 
     static string Name(uint mods, Keys key)
     {
-        string k = key == Keys.Space ? "Space" : key >= Keys.D0 && key <= Keys.D9 ? ((char)key).ToString() : key.ToString();
+        // PrintScreen has two names in Keys, and which of them ToString gives is not said.
+        string k = key == Keys.Space ? "Space" : key == Keys.PrintScreen ? "PrintScreen" : key >= Keys.D0 && key <= Keys.D9 ? ((char)key).ToString() : key.ToString();
         return ((mods & 2) != 0 ? "Ctrl+" : "") + ((mods & 1) != 0 ? "Alt+" : "") + ((mods & 4) != 0 ? "Shift+" : "") + ((mods & 8) != 0 ? "Win+" : "") + k;
     }
 
     // What was pressed in the box where a shortcut is set, or null while it is none yet.
     public static string From(KeyEventArgs e)
     {
-        return Normal((e.Control ? "Ctrl+" : "") + (e.Alt ? "Alt+" : "") + (e.Shift ? "Shift+" : "") + (e.KeyCode >= Keys.D0 && e.KeyCode <= Keys.D9 ? ((char)e.KeyCode).ToString() : e.KeyCode.ToString()));
+        return Normal((e.Control ? "Ctrl+" : "") + (e.Alt ? "Alt+" : "") + (e.Shift ? "Shift+" : "") + (e.KeyCode >= Keys.D0 && e.KeyCode <= Keys.D9 ? ((char)e.KeyCode).ToString() : e.KeyCode == Keys.PrintScreen ? "PrintScreen" : e.KeyCode.ToString()));
     }
 }
 
@@ -128,6 +131,9 @@ static class Selection
             }
             if (Clipboard.ContainsFileDropList()) { StringCollection files = Clipboard.GetFileDropList(); if (files.Count > 0) { kept.SetFileDropList(files); any = true; } }
             if (Clipboard.ContainsImage()) { Image picture = Clipboard.GetImage(); if (picture != null) { kept.SetImage(picture); any = true; } }
+            // A screenshot is there as a PNG too, which is the form that keeps it as it was.
+            var png = has.GetDataPresent("PNG", false) ? has.GetData("PNG", false) as MemoryStream : null;
+            if (png != null) { kept.SetData("PNG", false, new MemoryStream(png.ToArray())); any = true; }
             // It was there before: Windows' clipboard history does not need it a second time.
             kept.SetData("ExcludeClipboardContentFromMonitorProcessing", new MemoryStream(new byte[4]));
             return any;

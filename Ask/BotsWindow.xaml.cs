@@ -170,6 +170,7 @@ sealed partial class BotsWindow : Ui.Pane
             if (n.Length == 0 || n.Length > 60) return Lang.T("Give each bot a name of at most 60 characters.");
             if (bots.Any(o => o != d && string.Equals(o.Name.Trim(), n, StringComparison.CurrentCultureIgnoreCase))) return Lang.T("Two bots are named {0}.", n);
             if (d.Hotkey.Length > 0 && bots.Any(o => o != d && o.Hotkey == d.Hotkey)) return Lang.T("Two bots have the shortcut {0}.", d.Hotkey);
+            if (d.Hotkey.Length > 0 && d.Hotkey == settings.ShotKey) return Lang.T("The shortcut {0} takes a screenshot already.", d.Hotkey);
             if (d.Bank.Length > 0 && !Settings.BankName(d.Bank)) return Lang.T("The name of a memory bank has at most 120 characters.");
             if (d.Instructions.Length > Settings.LongestInstructions) return Lang.T("The instructions are longer than {0} characters.", Settings.LongestInstructions);
         }

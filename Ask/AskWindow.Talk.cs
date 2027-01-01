@@ -89,6 +89,8 @@ partial class AskWindow
     void Send(string shown, string order, bool quick, string given = null, bool alone = false, Gift beside = null, bool exact = false)
     {
         if (now != null) return;
+        // Who asks wants to see the answer, wherever the conversation was read.
+        follows = true;
         // A question that is the selected text itself has it already.
         bool about = text.Length > 0 && !alone && turns.All(t => t.Role != "user" || t.Alone) && !Same(order, text);
         // For the Terminal bot nothing but the button's own part can read like what the terminal showed.

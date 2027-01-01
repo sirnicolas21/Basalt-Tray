@@ -268,6 +268,7 @@ sealed partial class VoicePage : UserControl
     void Key(string keys)
     {
         if (keys.Length > 0 && settings.Bots.Any(b => b.Hotkey == keys)) { Say(Lang.T("A bot has the shortcut {0} already.", keys), true); return; }
+        if (keys.Length > 0 && settings.ShotKey == keys) { Say(Lang.T("The shortcut {0} takes a screenshot already.", keys), true); return; }
         hotkey.Text = keys;
         if (settings.VoiceKey == keys) return;
         settings.VoiceKey = keys;

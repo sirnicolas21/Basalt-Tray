@@ -70,6 +70,18 @@ class Settings
     public int VoicePace = 100;                 // how fast it speaks, in percent of the voice's own pace
     public bool VoiceAloud = true;              // the answer to a question that was spoken is read aloud
     public bool VoiceAloudAll;                  // and the answer to one that was typed
+    // Screenshots: see Shot.
+    public static string FirstShot = "PrintScreen";     // the shortcut that it has until another is set. The tests take no key of the user's
+    public string ShotKey = FirstShot;          // the shortcut that takes one, as Hotkey reads it. Empty: none
+    public string ShotFolder = "";              // where Save puts them. Empty: Screenshots in the user's pictures
+    public string ShotBot = "";                 // the bot that explains one. Empty: the first that takes pictures
+    public string ShotAsk = "";                 // what it is asked. Empty: to explain the picture, in the tray's language
+    public string ShotColour = "#E84855";       // what was drawn with last
+    public static string FirstShots { get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyPictures), "Screenshots"); } }
+    public string Shots { get { return ShotFolder.Length > 0 ? ShotFolder : FirstShots; } }
+    // The bot that a screenshot goes to. The one with the terminal takes no pictures, and the one that is spoken with has its own conversation.
+    public Bot Explainer { get { return Bots.FirstOrDefault(b => b.Name == ShotBot && Sees(b)) ?? Bots.FirstOrDefault(Sees) ?? Bots[0]; } }
+    public static bool Sees(Bot b) { return b.Kind != Terminal && b.Kind != Voice; }
     public string Called { get { return VoiceName.Length > 0 ? VoiceName : Lang.T("Honey"); } }
     public static readonly string[] VoiceLanguages = { "auto", "el", "en", "de", "fr", "es", "it", "pt", "nl", "pl", "tr", "ru", "uk", "bg", "ro", "sv", "ja", "zh" };
     public Bot Talked { get { return Bots.FirstOrDefault(b => b.Name == VoiceBot) ?? Spoken ?? Bots[0]; } }
@@ -386,6 +398,15 @@ class Settings
         VoicePace = Between(Get(voice, "speed", 100), 60, 160);
         VoiceAloud = Get(voice, "readAloud", true);
         VoiceAloudAll = Get(voice, "readTyped", false);
+        var shot = d.TryGetValue("screenshot", out o) ? o as Dictionary<string, object> : null;
+        shot = shot ?? new Dictionary<string, object>();
+        ShotKey = Hotkey.Normal(Get(shot, "hotkey", FirstShot)) ?? "";
+        ShotFolder = Get(shot, "folder", "").Trim();
+        if (!Rooted(ShotFolder)) ShotFolder = "";
+        ShotBot = Get(shot, "bot", "");
+        ShotAsk = Get(shot, "ask", "").Trim();
+        if (ShotAsk.Length > 400) ShotAsk = ShotAsk.Substring(0, 400);
+        ShotColour = Get(shot, "colour", "#E84855");
     }
 
     static T Get<T>(Dictionary<string, object> d, string key, T fallback)
@@ -522,6 +543,13 @@ class Settings
             "    \"speed\": " + VoicePace + ",",
             "    \"readAloud\": " + Bool(VoiceAloud) + ",",
             "    \"readTyped\": " + Bool(VoiceAloudAll),
+            "  },",
+            "  \"screenshot\": {",
+            "    \"hotkey\": " + Quote(ShotKey) + ",",
+            "    \"folder\": " + Quote(ShotFolder) + ",",
+            "    \"bot\": " + Quote(ShotBot) + ",",
+            "    \"ask\": " + Quote(ShotAsk) + ",",
+            "    \"colour\": " + Quote(ShotColour),
             "  },",
             "  \"honeycomb\": {",
             "    \"show\": " + Bool(Comb) + ",",

@@ -41,7 +41,7 @@ static class TrayChecks
     [DllImport("user32.dll")] static extern uint SendInput(uint count, byte[] inputs, int size);
     static void Hand() { SendInput(1, new byte[40], 40); }
     // The tray menu's way, and a bot's shortcut.
-    static void Open(Settings.Bot b, string text = "") { Hand(); T.Call(tray, "OpenAsk", b, text, IntPtr.Zero, "", false); Rest(200); }
+    static void Open(Settings.Bot b, string text = "") { Hand(); T.Call(tray, "OpenAsk", b, text, IntPtr.Zero, "", false, null, null); Rest(200); }
     static void Shortcut(Settings.Bot b) { Hand(); T.Call(tray, "Pressed", s.Bots.IndexOf(b)); T.Until(5000, () => !T.Get<bool>(tray, "picking")); Rest(200); }
 
     public static void Run()
@@ -116,6 +116,33 @@ static class TrayChecks
                 && notes.Contains("One two three four. [two]") && notes.IndexOf("One two three four. [two]") < notes.IndexOf("One two three four. [three]") && notes[notes.Count - 1] == "", all);
             using (var http = new System.Net.Http.HttpClient()) Task.Run(() => http.GetStringAsync(model + "/set?say=")).Wait();
             if (kept != null) { T.Get<CheckBox>(kept, "remember").IsChecked = false; kept.End(); } Rest(200);
+        }
+        {
+            // ---- a screenshot ----
+            // A part of the real monitor is the test's screen, all of one colour. The clipboard is the test's own.
+            Func<System.Drawing.Rectangle, System.Windows.Media.Imaging.BitmapSource> grab = Grab.From; Func<List<Shot.Part>> desk = Shot.Desk; Action<IDataObject> board = Shot.Board;
+            var on = System.Windows.Forms.Screen.FromPoint(Ui.Pane.Mouse()); var area = new System.Drawing.Rectangle(on.Bounds.X + 60, on.Bounds.Y + 60, 700, 500); var part = new System.Drawing.Rectangle(area.X + 100, area.Y + 100, 200, 120);
+            Grab.From = r => { var b = System.Windows.Media.Imaging.BitmapSource.Create(r.Width, r.Height, 96, 96, System.Windows.Media.PixelFormats.Bgr32, null, Enumerable.Repeat(new byte[] { 200, 120, 40, 0 }, r.Width * r.Height).SelectMany(x => x).ToArray(), r.Width * 4); b.Freeze(); return b; };
+            Shot.Desk = () => new List<Shot.Part> { new Shot.Part { Area = area, Scale = Native.Scale(on.Bounds) } }; IDataObject put = null; Shot.Board = d => put = d;
+            Action press = () => { T.Call(tray, "Pressed", s.Bots.Count + 1); Rest(500); };
+            press(); Shot first = Shot.Now; int veils = Application.Current.Windows.OfType<Veil>().Count(); press();
+            T.Check("the shortcut for a screenshot makes the screen stand still, and a second press is nothing more", first != null && veils == 1 && Shot.Now == first && Application.Current.Windows.OfType<Veil>().Count() == 1, veils);
+            if (first != null) { first.Pick(part); first.Act(Shot.Job.Copy); } Rest(300); Ui.Toast note = T.Get<Ui.Toast>(tray, "toast");
+            T.Check("Copy puts the picked part on the clipboard, and the note by the mouse says so", put != null && put.GetDataPresent("PNG") && Shot.Now == null && !Application.Current.Windows.OfType<Veil>().Any() && note != null && note.Words == Lang.T("Copied.") && !note.Clicked, note == null ? "" : note.Words);
+            s.ShotFolder = T.W + "tray\\shots"; press(); if (Shot.Now != null) { Shot.Now.Pick(part); Shot.Now.Use(Shot.Tool.Line); Shot.Now.Paint(Shot.Colour("#3B9CFF")); Shot.Now.Act(Shot.Job.Save); }
+            string[] files = new string[0]; T.Until(5000, () => Directory.Exists(s.ShotFolder) && (files = Directory.GetFiles(s.ShotFolder, "Screenshot *.png")).Length == 1 && note.Words.StartsWith("Saved")); Rest(100);
+            T.Check("Save writes it into the folder of the settings, and the note waits for a click that shows it there", files.Length == 1 && new FileInfo(files[0]).Length > 100 && note.Words == Lang.T("Saved {0}. Click to see it in its folder.", Path.GetFileName(files.FirstOrDefault() ?? "")) && note.Clicked, note.Words);
+            T.Check("        and the colour that was picked is the one for the next time", s.ShotColour == "#3B9CFF", s.ShotColour);
+            string model = Environment.GetEnvironmentVariable("BASALT_TEST_ASK"); Func<string> seen = () => { using (var http = new System.Net.Http.HttpClient()) return Task.Run(() => http.GetStringAsync(model + "/seen")).Result; };
+            Server far = T.Get<Server>(tray, "server"); T.Until(15000, () => far.Far != null && far.Answers(far.Far)); s.ShotAsk = "What went wrong here?"; press(); if (Shot.Now != null) { Shot.Now.Pick(part); Shot.Now.Act(Shot.Job.Explain); }
+            string went = ""; bool sent = T.Until(8000, () => (went = seen()).Contains("What went wrong here?")); AskWindow about = Note;
+            T.Check("Explain opens Quick ask with the bot for it, and asks its question about the picture at once", sent && went.Contains("data:image/png;base64,iVBOR") && about != null && about.Bot == s.Explainer && asks.Count == 1, sent + " " + asks.Count);
+            if (about != null) { T.Until(8000, () => !about.Answering); T.Get<CheckBox>(about, "remember").IsChecked = false; about.Close(); } Rest(200);
+            // A bot has the shortcut already: the tray cannot take it a second time, which is as if another program had it.
+            string was = s.Bots[0].Hotkey; s.Bots[0].Hotkey = "Ctrl+Alt+Shift+F23"; s.ShotKey = "Ctrl+Alt+Shift+F23"; T.Set(tray, "balloonDoes", null); T.Call(tray, "Rekey");
+            T.Check("a shortcut for screenshots that the tray does not get is told, with a click to its page", T.Get<bool>(tray, "unshot") && T.Get<Action>(tray, "balloonDoes") != null);
+            s.Bots[0].Hotkey = was; s.ShotKey = ""; s.ShotFolder = ""; s.ShotAsk = ""; T.Call(tray, "Rekey"); T.Set(tray, "balloonDoes", null);
+            Grab.From = grab; Shot.Desk = desk; Shot.Board = board;
         }
         Open(term); AskWindow t = Term; bool up = Up(t); int id = up ? Pid(t) : 0; Open(helper); AskWindow n = Note;
         T.Check("another bot gets a window of its own beside the one with the terminal, whose shell goes on", up && asks.Count == 2 && n != null && t.IsVisible && n.IsVisible && Term == t && Pid(t) == id && Alive(id), up + " " + asks.Count);

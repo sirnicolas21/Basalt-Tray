@@ -289,6 +289,18 @@ static class T
             int inBox = paste(Get<WC.TextBox>(w, "input")), onButton = paste(Get<WC.Button>(w, "pick")); on = office; int text2 = paste(Get<WC.Button>(w, "pick")); board.SetValue(null, real);
             Check("Ctrl+V takes the clipboard's picture, in the box and on a button, and leaves a text alone", inBox == 1 && onButton == 1 && text2 == 0, inBox + " " + onButton + " " + text2);
             Get<WC.CheckBox>(w, "remember").On = false; w.Close(); Web("/set?mode=ok");
+            w = show(bot, ""); from = Seen().GetProperty("chats").GetArrayLength(); byte[] taken = global::Shot.Png(paint(40, 30)); w.Take(() => taken, "What is this?"); Until(5000, () => Seen().GetProperty("chats").GetArrayLength() > from); Rest(w); var ask3 = went(0).Single();
+            Check("a screenshot comes with its question, which is asked as soon as the picture is read, the picture first", ask3.GetArrayLength() == 2 && ask3[0].GetProperty("image_url").GetProperty("url").GetString().StartsWith("data:image/png;base64,iVBOR") && ask3[1].GetProperty("text").GetString().StartsWith("What is this?") && count(w) == 0, ask3.GetArrayLength());
+            // The picture is in the conversation now, and can be taken out of it again.
+            Func<object, IEnumerable<WC.Image>> under = null; under = o => o is WC.Image i0 ? new[] { i0 } : o is System.Windows.DependencyObject d0 ? System.Windows.LogicalTreeHelper.GetChildren(d0).Cast<object>().SelectMany(under) : Enumerable.Empty<WC.Image>();
+            var inTalk = under(Get<WC.RichTextBox>(w, "answer").Document).LastOrDefault();
+            var outs = inTalk == null || inTalk.ContextMenu == null ? new List<WC.MenuItem>() : inTalk.ContextMenu.Items.OfType<WC.MenuItem>().ToList(); Action<int> pick = i => outs[i].RaiseEvent(new System.Windows.RoutedEventArgs(WC.MenuItem.ClickEvent));
+            var clip = global::Shot.Board; System.Windows.IDataObject copied = null; global::Shot.Board = d => copied = d; s.ShotFolder = folder + "kept";
+            if (outs.Count == 3) { pick(0); pick(1); pick(2); } global::Shot.Board = clip; string[] keptFiles = Directory.Exists(s.ShotFolder) ? Directory.GetFiles(s.ShotFolder, "Picture *.png") : new string[0];
+            Check("a picture in the conversation is copied, saved as the file that the model got, and put by the question again, where its text can be extracted", outs.Count == 3 && copied != null && copied.GetDataPresent("PNG") && keptFiles.Length == 1 && File.ReadAllBytes(keptFiles[0]).SequenceEqual(taken)
+                && Status(w) == Lang.T("Saved {0} in {1}", Path.GetFileName(keptFiles.FirstOrDefault() ?? ""), s.ShotFolder) && count(w) == 1 && Get<WC.Button[]>(w, "jobs")[4].Visible, outs.Count + " " + keptFiles.Length + " " + count(w) + " " + Status(w));
+            s.ShotFolder = "";
+            Get<WC.CheckBox>(w, "remember").On = false; w.Close();
         }
         w = show(bot, "Chosen text"); Click(w, "Translate"); Rest(w); Click(w, "Explain"); Rest(w); Check("a selected text is shown once for all its jobs", rich != null && Get<WC.RichTextBox>(w, "answer").Text.Split("Chosen text").Length == 2); Get<WC.CheckBox>(w, "remember").On = false; w.Close();
         w = show(bot, ""); Check("every button says what it does", Buttons(w).All(x => x.ToolTip is string s0 && s0.Length > 10) && ((string)Buttons(w).First(x => x.Text == Lang.T("Fix spelling")).ToolTip).StartsWith(Lang.T("Corrects spelling, grammar and punctuation. Language, meaning and tone stay as they are."))); w.Close();
@@ -339,6 +351,25 @@ static class T
             Web("/set?say=" + Uri.EscapeDataString("```\n    one\n    two\n```")); Ask(w, "Code?"); Rest(w); Until(200, () => false); Check("        code that begins an answer keeps the spaces of its first line", box.Text.EndsWith("\n    one\n    two"), box.Text.Substring(Math.Max(0, box.Text.Length - 40)));
             n1 = named(w).Count - 1; Call(w, "Speaks", "DeepSeek-V4.1-Flash"); var run1 = (System.Windows.Documents.Run)Call(w, "Part", "Answered", "One.\n"); Until(150, () => false); double one1 = at1(w, n1 + 1) - line1(w, n1 + 1); run1.ContentEnd.InsertTextInRun("Two."); Until(150, () => false); double two1 = at1(w, n1 + 1) - line1(w, n1 + 1);
             Check("        a name of two lines goes to its place when the second line of the answer comes", one1 < 0 && Math.Abs(two1 - 2) < 1.1, one1 + " " + two1);
+            {
+                // A long answer is followed to its end while it is written.
+                Func<double> below = () => box.ExtentHeight - box.VerticalOffset - box.ViewportHeight; Func<int, string> lot = n => string.Join("\n\n", Enumerable.Range(1, n).Select(i => "Paragraph " + i + " of an answer that goes on and on for a while."));
+                Web("/set?say=" + Uri.EscapeDataString(lot(24))); Ask(w, "A long one"); Rest(w); Until(300, () => false); double end1 = below();
+                box.Selection.Select(box.Document.ContentStart, box.Document.ContentStart.GetPositionAtOffset(12)); bool picked = !box.Selection.IsEmpty; Ask(w, "Another long one"); Rest(w); Until(300, () => false); double end2 = below(); bool stands = !box.Selection.IsEmpty;
+                Check("a long answer is followed to its end while it is written, also with something selected from before", end1 < 2 && picked && end2 < 2 && stands, end1 + " " + end2 + " " + stands);
+                Ask(w, "One to read back in"); double tall = box.ExtentHeight; Until(6000, () => box.ExtentHeight > tall + 150); box.ScrollToVerticalOffset(5); Rest(w); Until(300, () => false); double read2 = box.VerticalOffset;
+                Ask(w, "And on"); Rest(w); Until(300, () => false); double end3 = below();
+                Check("        who scrolls back meanwhile is left there, and the next question is followed again", Math.Abs(read2 - 5) < 1 && end3 < 2, read2 + " " + end3);
+                box.Selection.Select(box.Document.ContentEnd, box.Document.ContentEnd); Web("/set?say=Yes.");
+                // Pictures alone, in a conversation that goes on: no question of the tray's own is put to them.
+                Func<JsonElement> last = () => { var chats = Seen().GetProperty("chats"); var all = chats[chats.GetArrayLength() - 1].GetProperty("messages"); return all[all.GetArrayLength() - 1].GetProperty("content"); };
+                int asked = Seen().GetProperty("chats").GetArrayLength(); some.Add(Picture.From(new[] { folder + "a.gif" })[0]()); Ask(w, ""); Until(5000, () => Seen().GetProperty("chats").GetArrayLength() > asked); Rest(w); var later = last(); string inBox = new System.Windows.Documents.TextRange(box.Document.ContentStart, box.Document.ContentEnd).Text;
+                Check("pictures alone in a conversation that goes on are sent as they are: the tray puts no question of its own to them, and shows none", later.ValueKind == JsonValueKind.Array && later.GetArrayLength() == 2 && later[1].GetProperty("text").GetString().StartsWith("Here is the picture.") && !inBox.Contains(Lang.T("What is in the picture?")) && some.Count == 0, later.ToString().Length + " " + inBox.Contains(Lang.T("What is in the picture?")));
+                Get<WC.CheckBox>(w, "remember").On = false; w.Close(); w = show(bot, ""); box = Get<WC.RichTextBox>(w, "answer"); some = Get<System.Collections.ObjectModel.ObservableCollection<Picture>>(w, "pictures"); asked = Seen().GetProperty("chats").GetArrayLength();
+                some.Add(Picture.From(new[] { folder + "a.gif" })[0]()); Ask(w, ""); Until(5000, () => Seen().GetProperty("chats").GetArrayLength() > asked); Rest(w); var opening = last(); inBox = new System.Windows.Documents.TextRange(box.Document.ContentStart, box.Document.ContentEnd).Text;
+                Check("        one that begins a conversation is asked about, in so many words", opening.ValueKind == JsonValueKind.Array && opening[1].GetProperty("text").GetString().StartsWith(Lang.T("What is in the picture?")) && inBox.Contains(Lang.T("What is in the picture?")), inBox.Length);
+                Web("/set?say=");
+            }
             using (var b = new Bitmap(1200, 300)) b.Save(folder + "wide.png");
             // On a low screen, with all that can stand there at once. Windows lets a window grow a little higher than its screen, and no more.
             Get<WC.CheckBox>(w, "remember").On = false; w.Close(); w = show(bot, string.Join(" ", Enumerable.Range(1, 90).Select(i => "word" + i))); Ask(w, "Well?"); Rest(w); some = Get<System.Collections.ObjectModel.ObservableCollection<Picture>>(w, "pictures"); var typed1 = Get<WC.TextBox>(w, "input");

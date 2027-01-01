@@ -486,7 +486,6 @@ partial class AskWindow
         Commands.Card lead = cards.FirstOrDefault(c => c.Lines.Length > 0 || c.Whole || c.Long);
         if (lead != null) { first = lead.Lines.FirstOrDefault(); toCopy = first == null; }
         var old = (Paragraph)r.Shown.Parent;
-        bool end = AtEnd;
         // What was said before a search stands before the answer, in the same paragraph.
         string said;
         lock (r) said = r.Text.ToString(0, r.From);
@@ -513,7 +512,7 @@ partial class AskWindow
         words(got.Substring(at), true);
         old.SiblingBlocks.Remove(old);
         r.Shown = null;
-        if (end) answer.ScrollToEnd();
+        Follow();
     }
 
     // What is selected in the conversation is copied. A card is no text for the box that shows it: it would leave the commands out
