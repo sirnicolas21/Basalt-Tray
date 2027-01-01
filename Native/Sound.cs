@@ -67,8 +67,9 @@ static class Sound
     }
 
     // Plays sound of one channel and 16 bits, and comes back when it is over. wanted: the name of the output; empty, or one that
-    // is not there: the one that Windows uses. Null: it was played, else why not, for the user.
-    public static string Play(byte[] pcm, int rate, string wanted)
+    // is not there: the one that Windows uses. cut: asked all the while; true ends it at once. Null: it was played or cut off,
+    // else why not, for the user.
+    public static string Play(byte[] pcm, int rate, string wanted, Func<bool> cut = null)
     {
         if (pcm == null || pcm.Length < 2) return null;
         int which = Array.IndexOf(Names(), wanted ?? "");
@@ -89,7 +90,7 @@ static class Sound
             if (e != 0) return Lang.T("The sound output could not be opened (Windows error {0}).", e);
             // Until Windows says that it is done with it, and no longer than it lasts and a little more.
             long end = Environment.TickCount64 + pcm.Length * 500L / rate + 1500;
-            while ((Marshal.PtrToStructure<Header>(header).Flags & 1) == 0 && Environment.TickCount64 < end) Thread.Sleep(15);
+            while ((Marshal.PtrToStructure<Header>(header).Flags & 1) == 0 && Environment.TickCount64 < end && (cut == null || !cut())) Thread.Sleep(15);
             return null;
         }
         catch (OutOfMemoryException) { return Lang.T("The sound output could not be opened (Windows error {0}).", 7); }
@@ -101,6 +102,36 @@ static class Sound
             if (header != IntPtr.Zero) Marshal.FreeHGlobal(header);
             if (data != IntPtr.Zero) Marshal.FreeHGlobal(data);
         }
+    }
+
+    // The sound in a WAV file of one channel and 16 bits, as a program writes it. Null: it is no such file.
+    public static byte[] Wave(byte[] file, out int rate)
+    {
+        rate = 0;
+        if (file == null || file.Length < 44 || file[0] != 'R' || file[1] != 'I' || file[8] != 'W' || file[9] != 'A') return null;
+        byte[] sound = null;
+        bool fits = false;
+        // Its parts, each with its name and its length: the one that says how the sound is kept, and the sound.
+        for (long at = 12; at + 8 <= file.Length; )
+        {
+            string name = System.Text.Encoding.ASCII.GetString(file, (int)at, 4);
+            long size = BitConverter.ToUInt32(file, (int)at + 4), from = at + 8;
+            if (name == "fmt " && size >= 16 && from + 16 <= file.Length)
+            {
+                rate = BitConverter.ToInt32(file, (int)from + 4);
+                fits = BitConverter.ToInt16(file, (int)from) == 1 && BitConverter.ToInt16(file, (int)from + 2) == 1 && BitConverter.ToInt16(file, (int)from + 14) == 16 && rate >= 8000 && rate <= 96000;
+            }
+            else if (name == "data")
+            {
+                // A program that writes the sound as it comes can leave the length empty: then it is all that follows.
+                size = Math.Min(size == 0 ? long.MaxValue : size, file.Length - from) & ~1L;
+                sound = new byte[size];
+                Array.Copy(file, from, sound, 0, size);
+                break;
+            }
+            at = from + size + (size & 1);
+        }
+        return fits ? sound : null;
     }
 
     // Notes one after the other, each swelling quickly and fading: hz and ms in turn.

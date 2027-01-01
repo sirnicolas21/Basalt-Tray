@@ -64,6 +64,13 @@ class Settings
     public bool VoiceHold = true;               // a bot's own shortcut listens too while it is held down
     public string VoiceMic = "", VoiceOut = ""; // the microphone and the loudspeaker by their names. Empty: the ones that Windows uses
     public bool VoiceSounds = true;             // a short sound when the microphone opens and when it closes
+    // Its own voice, which reads answers aloud: see Mouth.
+    public string VoiceName = "";               // what the user calls it. Empty: Honey, in the tray's language
+    public string VoiceVoice = Mouth.First;     // one of Mouth.Voices
+    public int VoicePace = 100;                 // how fast it speaks, in percent of the voice's own pace
+    public bool VoiceAloud = true;              // the answer to a question that was spoken is read aloud
+    public bool VoiceAloudAll;                  // and the answer to one that was typed
+    public string Called { get { return VoiceName.Length > 0 ? VoiceName : Lang.T("Honey"); } }
     public static readonly string[] VoiceLanguages = { "auto", "el", "en", "de", "fr", "es", "it", "pt", "nl", "pl", "tr", "ru", "uk", "bg", "ro", "sv", "ja", "zh" };
     public Bot Talked { get { return Bots.FirstOrDefault(b => b.Name == VoiceBot) ?? Bots[0]; } }
 
@@ -362,6 +369,13 @@ class Settings
         VoiceMic = Get(voice, "microphone", "");
         VoiceOut = Get(voice, "output", "");
         VoiceSounds = Get(voice, "sounds", true);
+        VoiceName = string.Join(" ", Get(voice, "name", "").Split((char[])null, StringSplitOptions.RemoveEmptyEntries));
+        if (VoiceName.Length > 40) VoiceName = VoiceName.Substring(0, 40);
+        VoiceVoice = Get(voice, "voice", Mouth.First);
+        if (Array.IndexOf(Mouth.Voices, VoiceVoice) < 0) VoiceVoice = Mouth.First;
+        VoicePace = Between(Get(voice, "speed", 100), 60, 160);
+        VoiceAloud = Get(voice, "readAloud", true);
+        VoiceAloudAll = Get(voice, "readTyped", false);
     }
 
     static T Get<T>(Dictionary<string, object> d, string key, T fallback)
@@ -492,7 +506,12 @@ class Settings
             "    \"botHotkeys\": " + Bool(VoiceHold) + ",",
             "    \"microphone\": " + Quote(VoiceMic) + ",",
             "    \"output\": " + Quote(VoiceOut) + ",",
-            "    \"sounds\": " + Bool(VoiceSounds),
+            "    \"sounds\": " + Bool(VoiceSounds) + ",",
+            "    \"name\": " + Quote(VoiceName) + ",",
+            "    \"voice\": " + Quote(VoiceVoice) + ",",
+            "    \"speed\": " + VoicePace + ",",
+            "    \"readAloud\": " + Bool(VoiceAloud) + ",",
+            "    \"readTyped\": " + Bool(VoiceAloudAll),
             "  },",
             "  \"honeycomb\": {",
             "    \"show\": " + Bool(Comb) + ",",

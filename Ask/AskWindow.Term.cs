@@ -333,6 +333,8 @@ partial class AskWindow
 
     // Esc closes the window, as every one of the tray's, but not at once while a command runs. F6 goes from the question to the
     // terminal and back: the terminal has every other key for its shell, also Tab and Esc.
+    bool stilled;       // the last Esc ended the voice
+
     protected override void OnKeyDown(KeyEventArgs e)
     {
         if (Terminal && e.Key == Key.F6 && !e.Handled)
@@ -341,6 +343,11 @@ partial class AskWindow
             if (term.IsKeyboardFocusWithin) input.Focus(); else term.Focus();
             return;
         }
+        // While an answer is read aloud, Esc ends that and the window stays.
+        // The key that is still held down after that closes nothing.
+        if (e.Key == Key.Escape && !e.Handled && e.IsRepeat && stilled) { e.Handled = true; return; }
+        if (e.Key == Key.Escape) stilled = false;
+        if (e.Key == Key.Escape && !e.Handled && Speaking()) { e.Handled = true; stilled = true; if (now != null) now.Reads = false; Hush(); return; }
         if (e.Key == Key.Escape && !e.Handled && (Terminal && e.IsRepeat || !MayClose())) { e.Handled = true; return; }
         base.OnKeyDown(e);
     }

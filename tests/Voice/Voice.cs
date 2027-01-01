@@ -1,4 +1,4 @@
-﻿using System; using System.Collections.Generic; using System.IO; using System.Linq; using System.Net.Http; using System.Text;
+﻿using System; using System.Collections.Generic; using System.IO; using System.Linq; using System.Net.Http; using System.Text; using System.Threading;
 // Voice input, without a microphone: a recording that is made here goes to a stand-in for a speech server, and this PC's own speech
 // program is downloaded from a stand-in for GitHub and Hugging Face, started, asked and ended. test <folder> <downloads> <speech server>
 static class T
@@ -107,16 +107,137 @@ static class T
         Check("the next time it is started anew", again != null && ear.Running && Speech.Hear(again, "", wav, 3, "auto", 5000) == "heard by the stand-in", again);
         ear.Stop();
 
+        // ---- a text as a voice can say it ----
+        string kA = Wording.Plain("It uses 2.5 GB of 16 GB at 140 tok/s, 35% more, for $1,250 at 14:30 in 2027.");
+        Check("figures and what stands behind them are written out for the voice, which says nothing but words", kA == "It uses two point five gigabytes of sixteen gigabytes at one hundred forty tokens per second, thirty five percent more, for one thousand two hundred fifty dollars at fourteen thirty in twenty twenty seven.", kA);
+        string kB = Wording.Plain("**Steps:**\n1. Open the [settings](https://x.example/a)\n2. Click *Install*\n- See https://example.com/page");
+        Check("        what marks a text up goes, a line is a sentence, and a link is only named", kB == "Steps. Open the settings. Click Install. See link.", kB);
+        string kC = Wording.Plain("The \"fast\" one (RTX 5080) isn't in D:/work/a.txt — use getUserName() & co."), kD = Wording.Plain("1 GB, 1 token, the 3rd of 21, v0.12.1, -5 °C, 007, e.g. 3-5 items.");
+        Check("        quotes and brackets go, and signs and names out of code are said as words", kC == "The fast one, RTX five thousand eighty, isn't in D: work slash a dot txt, use get User Name, and co.", kC);
+        Check("        one of a thing, a place in a row, a version, a figure below zero, digits, a span", kD == "one gigabyte, one token, the third of twenty one, v zero point twelve point one, minus five degrees Celsius, zero zero seven, for example three to five items.", kD);
+        Check("        a text in other letters than Latin ones is nothing that this voice can say", Wording.Plain("Καλημέρα, αυτό είναι ελληνικό κείμενο.") == "" && Wording.Plain("```") == "" && Wording.Plain(null) == "");
+        var kWords = new Dictionary<string, string> { { "it", "ɪ t" }, { "make", "m ˈ A k" }, { "token", "t ˈ O k ə n" }, { "and", "æ n d" }, { "load", "l ˈ O d" }, { "query", "k w ˈ ɪ ɹ i" }, { "while", "w ˈ I l" },
+            { "run", "ɹ ˈ ʌ n" }, { "on", "ɑ n" }, { "the", "ð i" }, { "with", "w ɪ ð" }, { "sear", "s ˈ ɪ ɹ" }, { "model", "m ˈ ɑ d ᵊ l" } };
+        foreach (char c in "abcdefghijklmnopqrstuvwxyz") kWords[c.ToString()] = c.ToString().ToUpperInvariant();
+        string kLack = Wording.Lacking("It makes tokens and loaded queries while running on the GPU with GPUs and searxng, the model's.", w => kWords.TryGetValue(w, out string snd) ? snd : null);
+        Check("a word that the voice's list lacks is given to it: with its ending, by its letters, or in pieces that the list has",
+            kLack == "makes m ˈ A k s\ntokens t ˈ O k ə n z\nloaded l ˈ O d ᵻ d\nqueries k w ˈ ɪ ɹ i z\nrunning ɹ ˈ ʌ n ɪ ŋ\ngpu ˈ G ˈ P ˈ U\ngpus ˈ G ˈ P ˈ U z\nsearxng s ˈ ɪ ɹ ˈ X ˈ N ˈ G\nmodel's m ˈ ɑ d ᵊ l z\n", kLack.Replace("\n", "|"));
+        Func<string, string> plain = Wording.Plain;
+        Check("a short form is written out only where it is one", plain("Is it safe? No. It took 100 ms. Then it stopped, see No. 5 w/o Ms. Smith.") == "Is it safe? No. It took one hundred milliseconds. Then it stopped, see number five without Miss Smith.",
+            plain("Is it safe? No. It took 100 ms. Then it stopped, see No. 5 w/o Ms. Smith."));
+        Check("        spans, a day, a sum, and figures that only stand beside each other in a name", plain("3–5 items, 2019-2024, 7 - 3 = 4 on 2026-12-31, gemma-2-9b, it was −5 °C.")
+            == "three to five items, twenty nineteen to twenty twenty four, seven minus three equals four on December thirty first, twenty twenty six, gemma two nine b, it was minus five degrees Celsius.", plain("3–5 items, 2019-2024, 7 - 3 = 4 on 2026-12-31, gemma-2-9b, it was −5 °C."));
+        Check("        money with what it is counted in, and a comma behind a figure stays a comma", plain("It costs $20, which is fine: $3.2 billion, $1 and 20 €. Set n to 10, k to 3.") == "It costs twenty dollars, which is fine: three point two billion dollars, one dollar and twenty euros. Set n to ten, k to three.",
+            plain("It costs $20, which is fine: $3.2 billion, $1 and 20 €. Set n to 10, k to 3."));
+        Check("        decades, comparisons and what is reckoned", plain("In the 1990s and the '80s: 3 * 4 = 12, 2^10, >100 items, a != b, C# and 1/2 cup.") == "In the nineteen nineties and the eighties: three times four equals twelve, two to the power of ten, more than one hundred items, a is not b, C sharp and one half cup.",
+            plain("In the 1990s and the '80s: 3 * 4 = 12, 2^10, >100 items, a != b, C# and 1/2 cup."));
+        Check("        letters that are said one by one, also where they read like a word", plain("The U.S. and the US use IT at 9 a.m. on macOS.") == "The qqqus and the qqqus use qqqit at nine qqqam on mac qqqos.", plain("The U.S. and the US use IT at 9 a.m. on macOS."));
+        string odd = null; try { odd = plain("Five is ٥ and １００ yen \ud83d here, 0x1F and ١.٣."); } catch (Exception e) { odd = e.GetType().Name; }
+        Check("        figures of other scripts and half a letter are nothing that stops it", odd == "Five is five and one hundred yen here, hex one qqqf and one point three.", odd);
+        string kMore = Wording.Lacking("The GPU's subtokens, tokenizers and qqqit on qqqid's plugin.", w => kWords.TryGetValue(w, out string snd) ? snd : w == "sub" ? "s ˈ ʌ b" : w == "plug" ? "p l ˈ ʌ ɡ" : w == "in" ? "ɪ n" : w == "tokenize" ? "t ˈ O k ə n ˌ I z" : null);
+        Check("        an ending on letters or on a word in pieces, and a word that two small ones make", kMore == "gpu's ˈ G ˈ P ˈ U z\nsubtokens s ˈ ʌ b t ˈ O k ə n z\ntokenizers t ˈ O k ə n ˌ I z ə ɹ z\nqqqit ˈ I ˈ T\nqqqid's ˈ I ˈ D z\nplugin p l ˈ ʌ ɡ ɪ n\n", kMore.Replace("\n", "|"));
+        string kNames = Wording.Lacking(plain("The Ryzen's Wi-Fi costs €9.99/month, on Main St. near St. Louis et al."), w => kWords.TryGetValue(w, out string snd) ? snd : null);
+        Check("        names that are said every day, and the short forms around them", plain("The Ryzen's Wi-Fi costs €9.99/month, on Main St. near St. Louis et al.") == "The Ryzen's wifi costs nine point nine nine euros per month, on Main Street near Saint Louis and others."
+            && kNames.Contains("ryzen's ɹ ˈ I z ə n z\n") && kNames.Contains("wifi w ˈ I f ˌ I\n"), plain("The Ryzen's Wi-Fi costs €9.99/month, on Main St. near St. Louis et al.") + " " + kNames.Replace("\n", "|"));
+        var kList = new Wording.Flow(); var kRows = new List<string>();
+        foreach (string piece in new[] { "Steps:\n1. Open the U.S. site at 9 a.m. Then\n2. Cl", "ick Install\n```\ndir /b\n```\nDone." }) kRows.AddRange(kList.Add(piece));
+        Check("the number of a line stays with its line, letters with points end no sentence, and the lines around code come too", string.Join("|", kRows) == "Steps:|1. Open the U.S. site at 9 a.m. Then|2. Click Install|```|dir /b|```" && kList.End() == "Done.", string.Join("|", kRows));
+        var kLong = new Wording.Flow(); var kClock = System.Diagnostics.Stopwatch.StartNew(); int kCut = 0; string kMuch = new string('x', 20000);
+        for (int kAt = 0; kAt < kMuch.Length; kAt += 4) kCut += kLong.Add(kMuch.Substring(kAt, 4)).Count;
+        Check("a long text without a space in it is cut where it is, and costs no time", kCut >= 60 && kClock.ElapsedMilliseconds < 1500, kCut + " " + kClock.ElapsedMilliseconds);
+        var kFlow = new Wording.Flow(); var kGot = new List<string>();
+        foreach (string piece in new[] { "Sure. It is e.g. the ", "RTX 5080. Dr. Smith said 2.5 is fi", "ne! Next:\n- one\n- two\nDone" }) kGot.AddRange(kFlow.Add(piece));
+        Check("an answer is given on in sentences as it is written, and a point in a figure or behind a title ends none",
+            string.Join("|", kGot) == "Sure.|It is e.g. the RTX 5080.|Dr. Smith said 2.5 is fine!|Next:|- one|- two" && kFlow.End() == "Done" && kFlow.End() == "", string.Join("|", kGot));
+        int kRate; byte[] kSound = Sound.Wave(Mic.Wav(new byte[] { 1, 2, 3, 4, 5, 6 }), out kRate);
+        Check("the sound in a WAV file is read, and a file that is none is not", kSound != null && kSound.SequenceEqual(new byte[] { 1, 2, 3, 4, 5, 6 }) && kRate == 16000 && Sound.Wave(new byte[60], out kRate) == null && Sound.Wave(null, out kRate) == null);
+
+        // ---- its own voice ----
+        Mouth.Hub = B + "/sherpa";
+        var mouth = new Mouth(data, settings); string kHome = Path.Combine(voice, "sherpa"), kModel = Path.Combine(voice, "kokoro"), kLog = Path.Combine(kModel, "said.log");
+        var played = new List<int>(); int cuts = 0, began = 0;
+        // In place of the loudspeakers: it takes as long as the sound is, and no sound comes out.
+        mouth.Player = (pcm, rate, wanted, cut) => { int ms = pcm.Length * 500 / rate; lock (played) played.Add(ms); for (int t = 0; t < ms; t += 10) { if (cut()) { Interlocked.Increment(ref cuts); break; } Thread.Sleep(10); } return null; };
+        mouth.Changed += () => Interlocked.Increment(ref began);
+        Func<int, bool> silent = ms => { for (var c = System.Diagnostics.Stopwatch.StartNew(); c.ElapsedMilliseconds < ms; Thread.Sleep(20)) if (!mouth.Speaking) return true; return false; };
+        Func<string[]> said = () => File.Exists(kLog) ? File.ReadAllLines(kLog) : new string[0];
+        Check("without a voice nothing is said", !mouth.Installed && mouth.Try("Hello.") == Lang.T("The voice is not set up on this PC.") && !mouth.Speaking);
+        int kBefore = Directory.GetFileSystemEntries(voice).Length; questions.Clear(); yes = false; o = mouth.Install(job());
+        Check("it asks before it downloads, with the size and what it is, and a no leaves the folder as it was", o.Declined && questions.Count == 1 && questions[0].Contains("It is 3 MB") && questions[0].Contains("sherpa-onnx") && questions[0].Contains("Kokoro")
+            && !Directory.Exists(kHome) && !Directory.Exists(kModel), questions.FirstOrDefault());
+        Get(B + "/set?voice=lie"); yes = true; o = mouth.Install(job());
+        Check("a program that does not match its checksum is not kept, and nothing of it is left", o.Error != null && !mouth.Installed && !Directory.Exists(kHome) && !string.Join(" ", Directory.GetFileSystemEntries(voice).Select(Path.GetFileName)).Contains("sherpa"), o.Error);
+        Get(B + "/set?voice=none"); o = mouth.Install(job());
+        Check("no release has the program for Windows: that is said", o.Error == Lang.T("GitHub has no voice program for Windows just now."), o.Error);
+        Get(B + "/set?voice=ok"); o = mouth.Install(job());
+        Func<string, string> inside = d => Directory.Exists(d) ? string.Join(" ", Directory.GetFileSystemEntries(d).Select(Path.GetFileName).OrderBy(x => x, StringComparer.Ordinal)) : "";
+        Check("with a yes the newest program and the voice come, each checked and unpacked", o.Error == null && o.Message == Lang.T("The voice is ready. Answers to what you ask by voice are read aloud.") && mouth.Installed && mouth.Version == "v9.9.9", o.Error);
+        Check("        of all that the two archives hold, what speaks is kept, and nothing else is left", inside(kHome) == "onnxruntime.dll onnxruntime_providers_shared.dll sherpa-onnx-offline-tts.exe version.txt"
+            && inside(kModel).Replace(" said.log", "") == "lexicon-gb-en.txt lexicon-us-en.txt model.onnx say tokens.txt voices.bin" && Directory.GetFileSystemEntries(voice).Length == kBefore + 2, inside(kHome) + " | " + inside(kModel) + " | " + inside(voice));
+        asked = questions.Count; o = mouth.Install(job());
+        Check("once it is here, nothing is asked or downloaded again", o.Error == null && questions.Count == asked);
+        Check("the program was tried with the voice before it was kept", said().Length == 1 && said()[0].Split('\t')[3] == "Hello.", said().Length);
+        File.Delete(kLog); settings.VoiceVoice = "af_bella"; settings.VoicePace = 100;
+        mouth.Say("It makes 2 tokens on the GPU slowly."); Thread.Sleep(300); mouth.Say("Hello."); mouth.Say("Hello again."); mouth.Say("Hello the model."); Thread.Sleep(200); silent(15000);
+        Check("a sentence is said by the program: as words, with the chosen voice at its pace, and with the words that its list lacks", said().Length > 0
+            && said()[0] == "2\t1\tlexicon-us-en.txt\tIt makes two tokens on the GPU slowly.\tmakes m ˈ A k s|tokens t ˈ O k ə n z|gpu ˈ G ˈ P ˈ U|", said().FirstOrDefault());
+        Check("        the first sentence alone, so that it begins soon, the second one while the first is still made, and what came meanwhile in one go",
+            said().Length == 3 && said()[1].Split('\t')[3] == "Hello." && said()[2].Split('\t')[3] == "Hello again. Hello the model." && began >= 2 && !mouth.Speaking, string.Join(" | ", said().Select(l => l.Split('\t')[3])) + " " + began);
+        Check("        each is heard in its place, whichever was made first", played.SequenceEqual(said().Select(l => l.Split('\t')[3].Length * 50)), string.Join(" ", played));
+        Check("        what it wrote for that is gone again", Directory.GetFiles(Path.Combine(kModel, "say")).Length == 0);
+        settings.VoiceVoice = "bm_george"; settings.VoicePace = 130; mouth.Say("Hello."); Thread.Sleep(200); silent(15000);
+        Check("a British voice has its own word list, and a faster pace is the program's", said().Last() == "26\t1.3\tlexicon-gb-en.txt\tHello.\t", said().Last());
+        settings.VoiceVoice = "af_bella"; settings.VoicePace = 100;
+        int kLines = said().Length; lock (played) played.Clear(); mouth.Say("Hello slowly."); mouth.Say("Hello."); mouth.Say("Hello again."); Thread.Sleep(900); bool kWas = mouth.Speaking; mouth.Hush(); bool kQuiet = silent(5000); Thread.Sleep(400);
+        Check("cut off while the program still makes it, it is silent: the program is ended, nothing of it is heard, and what waited is never made", kWas && kQuiet && played.Count == 0 && said().Length == kLines + 2
+            && System.Diagnostics.Process.GetProcessesByName("sherpa-onnx-offline-tts").Length == 0, kWas + " " + kQuiet + " " + played.Count + " " + (said().Length - kLines));
+        cuts = 0; mouth.Say("Hello hello hello hello hello hello hello hello hello hello hello hello."); for (int i = 0; i < 400 && played.Count == 0; i++) Thread.Sleep(20); Thread.Sleep(150); mouth.Hush(); kQuiet = silent(3000); Thread.Sleep(150);      // silent at once for the tray; the player hears of it a moment later
+        Check("        and cut off while it is heard, it ends in the middle", played.Count == 1 && cuts == 1 && kQuiet, played.Count + " " + cuts);
+        string kWrong = mouth.Try("Hello crash.");
+        Check("a program that fails is said, and why is written down", kWrong == Lang.T("The voice program could not say it. Details are in logs\\speak.log.") && File.ReadAllText(Place.Log(data, "speak.log")).Contains("the stand-in cannot say this"), kWrong);
+        lock (played) played.Clear();
+        Check("a text with nothing in it for the voice is not said, and one with something is", mouth.Try("Καλημέρα.") == Lang.T("There is nothing in it that the voice can say.") && played.Count == 0 && mouth.Try("Hello.") == null && played.Count == 1, played.Count);
+        Get(B + "/set?sherpa=v9.9.10"); asked = questions.Count; mouth.Renew(job());
+        Check("a newer program is fetched without a question, as Basalt's updates are, and speaks", mouth.Version == "v9.9.10" && questions.Count == asked && mouth.Installed && mouth.Try("Hello.") == null, mouth.Version);
+        Get(B + "/set?sherpa=v9.9.9"); mouth.Renew(job());
+        Check("        an older one is not", mouth.Version == "v9.9.10", mouth.Version);
+        Get(B + "/set?voice=lie&sherpa=v9.9.11"); mouth.Renew(job());
+        Check("        and one that does not match its checksum leaves the one that is here", mouth.Version == "v9.9.10" && mouth.Installed && inside(voice) == inside(voice).Replace(".part", ""), mouth.Version + " " + inside(voice));
+        Get(B + "/set?voice=bad&sherpa=v9.9.12"); mouth.Renew(job()); Get(B + "/log");
+        Check("        one that does not speak with the voice is not put in the place of the one that does", mouth.Version == "v9.9.10" && mouth.Installed && mouth.Try("Hello.") == null
+            && File.ReadAllText(Place.Log(data, "speak.log")).Contains("did not speak") && !Directory.Exists(kHome + ".new") && !Directory.Exists(kHome + ".old"), mouth.Version + " " + inside(voice));
+        mouth.Renew(job()); string asks2 = Get(B + "/log");
+        Check("        and is not downloaded a second time", !asks2.Contains("sherpa-bad") && mouth.Version == "v9.9.10", asks2);
+        Get(B + "/set?voice=ok&sherpa=v9.9.9");
+        // What goes wrong on its own threads must not end the tray.
+        var faults = new List<Exception>(); var whys = new List<string>(); mouth.Fault = e => { lock (faults) faults.Add(e); }; mouth.Wrong = w => { lock (whys) whys.Add(w); };
+        var usual = mouth.Player; int calls = 0;
+        mouth.Player = (pcm, rate, wanted, cut) => { if (Interlocked.Increment(ref calls) == 1) throw new InvalidOperationException("a mistake of the player"); return null; };
+        mouth.Say("Hello."); Thread.Sleep(200); bool over = silent(8000);
+        Check("a mistake while it plays is told and ends nothing", over && faults.Count == 1 && faults[0].Message == "a mistake of the player" && whys.Count == 1, faults.Count + " " + whys.Count);
+        mouth.Say("Hello again."); Thread.Sleep(200); silent(8000);
+        Check("        after it, it is silent until the next question, which cuts off what was", calls == 1, calls);
+        mouth.Hush(); mouth.Say("Hello again."); Thread.Sleep(200); silent(8000);
+        Check("        and then it speaks again", calls == 2 && faults.Count == 1, calls + " " + faults.Count);
+        mouth.Player = (pcm, rate, wanted, cut) => "No sound device."; whys.Clear(); mouth.Hush(); mouth.Say("Hello."); Thread.Sleep(200); silent(8000); mouth.Hush(); mouth.Say("Hello."); Thread.Sleep(200); silent(8000);
+        Check("where no sound comes out, the user is told why, once", whys.Count == 1 && whys[0] == "No sound device.", string.Join("|", whys));
+        mouth.Player = usual; mouth.Hush();
+
         // ---- what is set for it ----
         string other = settings.Bots[1].Name;
         settings.Hearing = "http://10.0.0.7:8080"; settings.VoiceLanguage = "el"; settings.VoiceSecond = "en"; settings.VoiceWords = "Basalt, Hindsight"; settings.VoiceKey = "Ctrl+Alt+V"; settings.VoiceBot = other;
-        settings.VoiceHold = false; settings.VoiceMic = "A microphone"; settings.VoiceOut = "A loudspeaker"; settings.VoiceSounds = false; settings.Save();
+        settings.VoiceHold = false; settings.VoiceMic = "A microphone"; settings.VoiceOut = "A loudspeaker"; settings.VoiceSounds = false;
+        settings.VoiceName = "Jarvis"; settings.VoiceVoice = "bm_george"; settings.VoicePace = 120; settings.VoiceAloud = false; settings.VoiceAloudAll = true; settings.Save();
         var read = new Settings(data);
         Check("what is set for voice is kept in settings.json", read.Hearing == "http://10.0.0.7:8080" && read.VoiceLanguage == "el" && read.VoiceSecond == "en" && read.VoiceWords == "Basalt, Hindsight" && read.VoiceKey == "Ctrl+Alt+V" && read.Talked.Name == other
-            && !read.VoiceHold && read.VoiceMic == "A microphone" && read.VoiceOut == "A loudspeaker" && !read.VoiceSounds);
+            && !read.VoiceHold && read.VoiceMic == "A microphone" && read.VoiceOut == "A loudspeaker" && !read.VoiceSounds
+            && read.VoiceName == "Jarvis" && read.Called == "Jarvis" && read.VoiceVoice == "bm_george" && read.VoicePace == 120 && !read.VoiceAloud && read.VoiceAloudAll);
         string file = Path.Combine(data, "settings.json");
         File.WriteAllText(file, File.ReadAllText(file).Replace("\"language\": \"el\"", "\"language\": \"klingon\"").Replace("\"second\": \"en\"", "\"second\": \"auto\"").Replace("\"bot\": \"" + other + "\"", "\"bot\": \"Nobody\"").Replace("\"hotkey\": \"Ctrl+Alt+V\"", "\"hotkey\": \"V\""));
+        File.WriteAllText(file, File.ReadAllText(file).Replace("\"name\": \"Jarvis\"", "\"name\": \"  \"").Replace("\"voice\": \"bm_george\"", "\"voice\": \"nobody\"").Replace("\"speed\": 120", "\"speed\": 999"));
         read = new Settings(data);
+        Check("        without a name it is Honey, a voice that is none is the first one, and the pace stays within what can be understood", read.VoiceName == "" && read.Called == Lang.T("Honey") && read.VoiceVoice == Mouth.First && read.VoicePace == 160,
+            read.Called + " " + read.VoiceVoice + " " + read.VoicePace);
         Check("        a language that is none is found out, a bot that is gone is the first one, and a shortcut that is none is none", read.VoiceLanguage == "auto" && read.VoiceSecond == "" && read.Talked == read.Bots[0] && read.VoiceKey == "", read.VoiceLanguage + " " + read.VoiceSecond + " " + read.VoiceKey);
         Mode("ok"); Speech.Hear(P, "speech-key", wav, 3, "el", 5000, "Basalt,\nHindsight"); f = (Dictionary<string, object>)Seen()["fields"];
         Check("the words to know go with a recording, in one line", f.ContainsKey("prompt") && (string)f["prompt"] == "Basalt, Hindsight", f.ContainsKey("prompt") ? f["prompt"] : "none");
@@ -127,9 +248,10 @@ static class T
         // ---- the page ----
         Shell.Ready();
         settings = new Settings(data); settings.Hearing = ""; settings.VoiceKey = ""; settings.VoiceLanguage = "auto"; settings.VoiceMic = ""; settings.VoiceOut = ""; settings.Save();
-        bool here = false; int rekeys = 0;
+        bool here = false, speaks = false; int rekeys = 0, named = 0; string tried = null;
         var page = new VoicePage(settings);
-        page.Use(new VoicePage.Links { Installed = () => here, Running = () => false, Version = () => "v9", Install = () => { here = true; return "It comes."; }, Rekey = () => rekeys++ });
+        page.Use(new VoicePage.Links { Installed = () => here, Running = () => false, Version = () => "v9", Install = () => { here = true; return "It comes."; }, Rekey = () => rekeys++,
+            Speaks = () => speaks, Said = () => "v9.9.9", Speech = () => { speaks = true; return "It comes too."; }, Try = t => { tried = t; return null; }, Named = () => named++ });
         var ground = new System.Windows.Controls.Border { Child = page, Padding = new System.Windows.Thickness(16, 8, 16, 12), Background = Ui.Cells.Frozen(Shell.Dark ? System.Drawing.Color.FromArgb(32, 32, 32) : System.Drawing.Color.FromArgb(243, 243, 243)) };
         var host = new System.Windows.Window { Content = ground, Width = 1120, Height = 640, ShowInTaskbar = false, ShowActivated = false, Left = -3000, Top = 0 };
         host.Show(); Pump(300);
@@ -167,11 +289,49 @@ static class T
         Check("        the one that Windows uses can be chosen in its place", settings.VoiceMic == "");
         Shot(page, "voice-far");
         settings.Hearing = ""; settings.Save(); page.Look(); Pump(100); Shot(page, "voice-ready");
+        Check("without a voice the page offers to get it, and there is nothing to test", page.voiceInstall.IsEnabled && !page.voiceTest.IsEnabled && page.there.Text == Lang.T("Not here yet.") && !page.Card.Facts.Contains("Kokoro"), page.there.Text);
+        Wpf.Click(page.voiceInstall); Pump(100);
+        Check("        once it is here the page says so, with the release of what says it", !page.voiceInstall.IsEnabled && page.voiceTest.IsEnabled && page.there.Text == Lang.T("It is here.") && page.Card.Facts.Contains("Kokoro") && page.Card.Facts.Contains("v9.9.9")
+            && page.outSays.Text == "It comes too.", page.Card.Facts);
+        settings.VoiceName = ""; settings.Save(); page.Look(); Pump(50); page.name.Text = "  Jarvis  the second "; page.Keep();
+        Check("the name that it is given is kept, and the tray is told", settings.VoiceName == "Jarvis the second" && new Settings(data).Called == "Jarvis the second" && named == 1, settings.VoiceName + " " + named);
+        page.voice.SelectedIndex = Array.IndexOf(Mouth.Voices, "bm_george"); page.pace.SelectedIndex = 5;
+        Check("the voice and its pace are kept as they are chosen, and a voice is listed by its name and how it speaks", new Settings(data).VoiceVoice == "bm_george" && new Settings(data).VoicePace == 120
+            && (string)page.voice.SelectedItem == "George, " + Lang.T("British man") && VoicePage.Voiced("af_bella") == "Bella, " + Lang.T("American woman"), page.voice.SelectedItem);
+        Wpf.Click(page.voiceTest); Pump(400);
+        Check("the test says who it is, by the name that it was given", tried == "Hi, this is Jarvis the second. This is how I sound when I read an answer to you." && page.outSays.Text == Lang.T("That is how it sounds.") && page.voiceTest.IsEnabled, tried);
+        Check("        a name in letters that it cannot read is left out of that", VoicePage.Sample("Μελένιος") == "Hi. This is how I sound when I read an answer to you.");
+        bool wasAloud = settings.VoiceAloud, wasAll = settings.VoiceAloudAll; foreach (var tick in new[] { page.aloud, page.aloudAll }) { tick.IsChecked = tick.IsChecked != true; tick.RaiseEvent(new System.Windows.RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent)); }
+        Check("whether answers are read aloud, and which, is kept as it is ticked", new Settings(data).VoiceAloud == !wasAloud && new Settings(data).VoiceAloudAll == !wasAll && page.aloud.IsChecked == !wasAloud, wasAloud + " " + wasAll);
+        Shot(page, "voice-speaks");
         page.End(); host.Close();
         Shell.Ready();
         var card = new ServerCard { At = new Settings.Remote("Speech PC", "http://10.0.0.7:8080", ""), Name = "Speech PC", Address = "http://10.0.0.7:8080", Look = new Server.Look() };
         card.Show(false);
         Check("a speech server on the list of Basalt servers is shown as what it is not", card.State == Lang.T("Not a Basalt server"), card.State);
+
+        // ---- the honeycomb as a microphone button ----
+        settings = new Settings(data); settings.Comb = true; settings.CombX = 5000; settings.CombY = 5000; settings.Save();
+        var trayMenu = new Ui.TrayMenu(); var basalt = new Server(data, settings); var bar = new Overlay(basalt, settings) { Whole = trayMenu }; var honey = new Honeycomb(settings, trayMenu, bar);
+        int talks = 0; Func<bool> listens = () => false; bool takes = true; honey.Talk = held => { talks++; listens = held; return takes; };
+        Pump(400);
+        System.Drawing.Rectangle spot = Native.Area(honey.Handle); System.Drawing.Point was = System.Windows.Forms.Cursor.Position;
+        Action<double> hover = share => { System.Windows.Forms.Cursor.Position = new System.Drawing.Point(spot.X + spot.Width / 2 + (int)(spot.Width * share), spot.Y + spot.Height / 2); Pump(150); };
+        Action<bool> mouse = down => typeof(Honeycomb).GetMethod(down ? "OnMouseLeftButtonDown" : "OnMouseLeftButtonUp", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic).Invoke(honey, new object[] {
+            new System.Windows.Input.MouseButtonEventArgs(System.Windows.Input.Mouse.PrimaryDevice, Environment.TickCount, System.Windows.Input.MouseButton.Left) { RoutedEvent = down ? System.Windows.UIElement.MouseLeftButtonDownEvent : System.Windows.UIElement.MouseLeftButtonUpEvent } });
+        hover(.2); mouse(true); bool atOnce = talks == 1 && listens(); Pump(80); mouse(false); Pump(300);
+        Check("a click anywhere on the honeycomb's cells listens, at once and on after the click", atOnce && talks == 1 && listens(), talks + " " + listens());
+        mouse(true); bool ended = !listens(); mouse(false); Pump(100);
+        Check("        the next click ends that, and does not begin anew", ended && talks == 1 && !listens(), talks + " " + listens());
+        mouse(true); Pump(600); bool during = listens(); mouse(false); Pump(100);
+        Check("held down, it listens until it is let go", talks == 2 && during && !listens(), talks + " " + during + " " + listens());
+        mouse(true); Pump(80); mouse(false); honey.Rested(); bool rested = !listens(); mouse(true); Pump(80); mouse(false);
+        Check("when the tray is done with what was said, the next click listens anew", rested && talks == 4 && listens(), talks + " " + rested + " " + listens());
+        honey.Rested(); takes = false; mouse(true); Pump(80); mouse(false);
+        Check("a tray that cannot listen just now is not held to be listening", talks == 5 && !listens(), talks + " " + listens());
+        takes = true; hover(.45); mouse(true); Pump(80); mouse(false);
+        Check("the rim moves it and does not listen", talks == 5 && !listens(), talks + " " + listens());
+        System.Windows.Forms.Cursor.Position = was; honey.Close(); bar.Close();
         Console.WriteLine(bad + " failed"); return bad;
     }
 }

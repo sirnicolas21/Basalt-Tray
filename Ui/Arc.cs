@@ -20,7 +20,8 @@ namespace Ui
             public Part(string text, SolidColorBrush ink, double size = 11, bool bold = false) { Text = text ?? ""; Ink = ink; Size = size; Bold = bold; }
         }
 
-        const double Widest = 166 * Math.PI / 180;      // of the circle, so that the upper and the lower text do not meet
+        public double Widest = 166 * Math.PI / 180;     // of the circle, so that the upper and the lower text do not meet
+        public double Middle;           // where the middle of a text over the circle is: so far to the right of the top. At the sides it runs up, or down
         static readonly Typeface plain = new Typeface("Segoe UI"), bold = new Typeface(new FontFamily("Segoe UI"), FontStyles.Normal, FontWeights.Bold, FontStretches.Normal);
 
         readonly double radius;         // of the line that the letters stand on
@@ -71,7 +72,7 @@ namespace Ui
             {
                 double w = l.WidthIncludingTrailingWhitespace, turn = at + w / 2 / radius;
                 Point p = On(x, y, radius, turn);
-                g.PushTransform(new RotateTransform((under ? -turn : turn) * 180 / Math.PI, p.X, p.Y));
+                g.PushTransform(new RotateTransform((under ? -turn : turn + Middle) * 180 / Math.PI, p.X, p.Y));
                 g.DrawText(l, new Point(p.X - w / 2, p.Y - l.Baseline));
                 g.Pop();
                 at += w / radius;
@@ -79,7 +80,10 @@ namespace Ui
         }
 
         // turn: from the middle of the text, to the right.
-        Point On(double x, double y, double r, double turn) { return new Point(x + r * Math.Sin(turn), under ? y + r * Math.Cos(turn) : y - r * Math.Cos(turn)); }
+        Point On(double x, double y, double r, double turn)
+        {
+            return under ? new Point(x + r * Math.Sin(turn), y + r * Math.Cos(turn)) : new Point(x + r * Math.Sin(turn + Middle), y - r * Math.Cos(turn + Middle));
+        }
 
         List<FormattedText> Letters(double size, double dpi)
         {

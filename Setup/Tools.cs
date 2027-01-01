@@ -133,6 +133,40 @@ static class Tools
         return found;
     }
 
+    // Unpacks files of a .tar.bz2 by their names, with the tar that Windows brings along: it knows that packing, and .NET does
+    // not. archive and folder lie in the same folder. strip: so many folders at the front of each name are left out.
+    public static void Untar(string archive, string folder, int strip, string[] wanted, Job job, bool must = true)
+    {
+        string tar = Path.Combine(Environment.SystemDirectory, "tar.exe"), name = Path.GetFileName(archive);
+        if (!File.Exists(tar)) throw new IOException(Lang.T("This Windows has no tar.exe to unpack {0} with.", name));
+        // By their names from the folder that both are in: tar reads what it is started with in the PC's own letters.
+        var info = new ProcessStartInfo(tar) { WorkingDirectory = Path.GetDirectoryName(Path.GetFullPath(archive)), UseShellExecute = false, CreateNoWindow = true, RedirectStandardError = true };
+        foreach (string word in new[] { "-xf", name, "-C", Path.GetFileName(folder.TrimEnd('\\')), "--strip-components", strip.ToString() }.Concat(wanted)) info.ArgumentList.Add(word);
+        var said = new StringBuilder();
+        using (var p = new Process { StartInfo = info })
+        {
+            p.ErrorDataReceived += (s, e) => { if (e.Data != null) lock (said) if (said.Length < 4000) said.AppendLine(e.Data); };
+            p.Start();
+            // It ends with this program, and does not go on unpacking when the tray is closed.
+            IntPtr children = Native.KillOnCloseJob(p.Handle, out int loose);
+            try
+            {
+            p.BeginErrorReadLine();
+            while (!p.WaitForExit(200))
+            {
+                if (!job.Cancelled) continue;
+                try { p.Kill(); } catch (Exception e) when (e is InvalidOperationException || e is System.ComponentModel.Win32Exception) { }
+                job.Check();
+            }
+            p.WaitForExit();
+            }
+            finally { if (children != IntPtr.Zero) Native.CloseHandle(children); }
+            // must false: what was wanted need not be in the archive, and the caller looks at what came out of it.
+            if (p.ExitCode == 0 || !must) return;
+            lock (said) throw new IOException((Lang.T("{0} could not be unpacked.", name) + " " + said.ToString().Trim()).Trim());
+        }
+    }
+
     // Files that are there already are replaced.
     public static void Unzip(string zip, string folder, Job job)
     {

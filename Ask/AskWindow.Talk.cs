@@ -45,6 +45,10 @@ partial class AskWindow
         public int Seen;                // how long the text was when the window looked last
         public Run Shown;               // where the answer is written in the window: its last piece
         public int From;                // where the answer begins in the text: before it is what was said before a search
+        public bool Reads;              // the answer is read aloud as it comes
+        public readonly Wording.Flow Heard = new Wording.Flow();        // what of it is no whole sentence yet
+        public int Latin, Other;        // letters of it so far, Latin ones and others: the voice reads only the first
+        public bool Fenced;             // what is read now lies between two lines that mark code
         public readonly List<object> Found = new List<object>();
     }
 
@@ -90,6 +94,10 @@ partial class AskWindow
         string kept = about ? (shown + "\nSelected text:\n" + Quoted(Cut(text, 4000))).Trim() : Cut(given != null && text.Length == 0 ? shown + "\nText:\n" + Quoted(given) : bot.AtOnce && shown.Length > 0 ? "Text:\n" + Quoted(shown) : shown, 8000);
         marked |= markdown.IsMatch(shown);
         var r = now = new Round { Typed = input.Text, Pictures = pictures.ToList(), Beside = beside, Place = placeKept, Asking = true, Marks = new Marks(exact || bot.AtOnce || marked) };
+        // A new question ends what is still read aloud of the last answer. Its own is read when it was spoken, or when all are.
+        Hush();
+        r.Reads = settings.VoiceAloud && (Voiced || settings.VoiceAloudAll);
+        Voiced = false;
         if (r.Pictures.Count > 0) kept = (kept + (r.Pictures.Count == 1 ? "\n(with a picture)" : "\n(with " + r.Pictures.Count + " pictures)")).Trim();
         // The Terminal bot is told the terminal's folder with every question. Of what the terminal shows it gets only what the user
         // gives, and that is remembered as a part of the conversation, like the selected text.

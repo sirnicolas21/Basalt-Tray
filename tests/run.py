@@ -9,7 +9,7 @@ Windows, a tray icon and an overlay bar come and go on the screen meanwhile. Sta
 no Basalt and no model is downloaded, and a Basalt that runs on this PC is left alone. Only Core also asks the real GitHub and Hugging Face,
 for their lists. What a run makes is in tests/work.
 """
-import argparse, concurrent.futures, ctypes, glob, json, os, re, shutil, struct, subprocess, sys, time, urllib.request, uuid, zipfile, zlib
+import argparse, concurrent.futures, ctypes, glob, io, json, os, re, shutil, struct, subprocess, sys, tarfile, time, urllib.request, uuid, zipfile, zlib
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 WORK, RUN, FILES = (os.path.join(HERE, "work", *p) for p in ((), ("run",), ("files",)))
@@ -81,6 +81,22 @@ def make_files():
     with zipfile.ZipFile(join(FILES, "whisper-bin-x64.zip"), "w", zipfile.ZIP_DEFLATED) as z:
         z.write(join(FILES, "whisper-server.exe"), "Release/whisper-server.exe")
         for name in ("whisper.dll", "ggml.dll", "ggml-cpu-x64.dll", "SDL2.dll", "whisper-cli.exe", "llama.dll"): z.writestr("Release/" + name, name)
+    # sherpa-onnx's archive for Windows and the voice Kokoro, packed as the project packs them: a stand-in for the program that
+    # speaks, a word list of a few words, and more beside both than the tray keeps
+    subprocess.run([CSC, "-nologo", "-out:" + join(FILES, "sherpa-onnx-offline-tts.exe"), join(STAND, "kokoro.cs")], check=True, stdout=subprocess.DEVNULL)
+    def tar(name, top, files):
+        with tarfile.open(join(FILES, name), "w:bz2") as t:
+            for path, b in files:
+                b = b if isinstance(b, bytes) else b.encode("utf-8"); i = tarfile.TarInfo(top + "/" + path); i.size = len(b); t.addfile(i, io.BytesIO(b))
+    tar("sherpa.tar.bz2", "sherpa-onnx-v9.9.9-win-x64-shared-MT-Release", [("bin/sherpa-onnx-offline-tts.exe", open(join(FILES, "sherpa-onnx-offline-tts.exe"), "rb").read()),
+        ("bin/onnxruntime.dll", "x"), ("bin/onnxruntime_providers_shared.dll", "y"), ("bin/sherpa-onnx.exe", "z"), ("lib/sherpa-onnx-c-api.dll", "z"), ("include/c-api.h", "z")])
+    # A program that does not speak: a newer release that wants to be started another way
+    tar("sherpa-bad.tar.bz2", "sherpa-onnx-v9.9.12-win-x64-shared-MT-Release", [("bin/sherpa-onnx-offline-tts.exe", open(join(FILES, "whisper-server.exe"), "rb").read()), ("bin/onnxruntime.dll", "x")])
+    known = [("it", "ɪ t"), ("make", "m ˈ A k"), ("token", "t ˈ O k ə n"), ("on", "ɑ n"), ("the", "ð i"), ("two", "t ˈ u"), ("hello", "h ə l ˈ O"), ("again", "ə ɡ ˈ ɛ n"), ("model", "m ˈ ɑ d ᵊ l"),
+        ("slowly", "s l ˈ O l i"), ("crash", "k ɹ ˈ æ ʃ"), ("hi", "h ˈ I"), ("this", "ð ˈ ɪ s"), ("is", "ɪ z")] + [(chr(c), chr(c).upper()) for c in range(97, 123)]
+    words = "".join("%s %s\n" % w for w in known)
+    tar("kokoro.tar.bz2", "kokoro-multi-lang-v1_0", [("model.onnx", os.urandom(3 << 20)), ("voices.bin", "v"), ("tokens.txt", "a 1\n"), ("lexicon-us-en.txt", words), ("lexicon-gb-en.txt", words),
+        ("lexicon-zh.txt", "x"), ("LICENSE", "Apache"), ("espeak-ng-data/en_dict", "e"), ("dict/jieba.dict", "d")])
     with zipfile.ZipFile(join(FILES, "evil.zip"), "w") as z: z.writestr("ok.txt", "fine"); z.writestr("../evil.txt", "out")
     for name, size in (("model1.bin", 40), ("model2.bin", 12), ("slow.bin", 48)):
         with open(join(FILES, name), "wb") as f: f.write(os.urandom(size << 20))

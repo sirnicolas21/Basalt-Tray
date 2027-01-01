@@ -25,6 +25,7 @@ BasaltTray is one file, `BasaltTray.exe`. The folder it is in is its *Basalt fol
 - **Quick ask:** a shortcut opens a small window over any program and asks Basalt about the selected text, a picture, or anything else, and extracts the text from a picture. It can have several bots, such as one that only translates, each with its own instructions, shortcut and [Hindsight](https://github.com/vectorize-io/hindsight) memory bank. With a [SearXNG](https://github.com/searxng/searxng) server the model can search the web for its answer.
 - **Terminal bot:** one of Quick ask's bots has a real terminal beside it, with Windows PowerShell or Command Prompt. It writes the commands, a click puts one at the prompt, and you run it with Enter. Of what the terminal shows, it sees only what you give it. See [Terminal bot](#terminal-bot).
 - **Voice input:** hold a shortcut, speak, and let go: what you said is the question. Basalt cannot take speech, so the tray downloads [whisper.cpp](https://github.com/ggml-org/whisper.cpp) and a speech model into its own folder, after asking, and runs it only while you talk. Or a speech server on another PC does it. See [Voice input](#voice-input).
+- **A voice:** the answer to a spoken question is read aloud, sentence by sentence while it is still written, by [Kokoro](https://huggingface.co/hexgrad/Kokoro-82M) through [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx), downloaded into the tray's own folder after asking. It has a name, Honey unless you give it another. See [Spoken answers](#spoken-answers).
 - **Tray menu:** start, stop, restart, free the GPU, pause, open the web page, show the log, copy the API key, start with Windows.
 - **Overlay:** a small panel, or a bar docked to the top or bottom of a monitor like the taskbar. It shows the state, tokens per second, requests, memory and, on the two-line bar, the expert map.
 - **About:** who made it, the versions, and links to the projects.
@@ -90,7 +91,9 @@ The **Overlay** submenu of the tray menu sets it up:
 
 **Honey** in the tray menu shows all that the two-line bar shows as a round honeycomb, with the bar or without it. Its cells are the experts, and the light in the middle has the colour of the state. The figures stand on two circles around it. A model that loads or a file that comes fills the cells from the rim to the middle, so that the last ones to come lie around the light.
 
-It can be dragged by its rim, where the figures stand, to any place on any monitor, and stays there. The cells and the light do not move it. A click on the GPU's figures lists the programs that hold its memory, and a right-click opens the tray menu. It moves only while experts are at work or something loads.
+At its left and right side stand two signs, **Voice in** and **Voice out**, with what does each: grey while it is not set up or switched off, green when it is ready, red while it listens and orange while it speaks. A click on one opens the Voice page.
+
+It can be dragged by its rim, where the figures stand, to any place on any monitor, and stays there. The cells and the light do not move it: a click on them listens, see [Voice input](#voice-input). A click on the GPU's figures lists the programs that hold its memory, and a right-click opens the tray menu. It moves only while experts are at work or something loads.
 
 ### Models
 
@@ -197,31 +200,46 @@ It is a small terminal for commands and what they show, and some things are not 
 
 ### Voice input
 
-Hold a shortcut, speak, and let go. What you said is written down and asked as a bot's question. For as long as the microphone is open, a note at the foot of the screen says **Listening…**, and so do the overlay and [Honey](#honey).
+Hold a shortcut, speak, and let go. What you said is written down and asked as a bot's question. For as long as the microphone is open, a note at the foot of the screen says **Honey is listening**, or the name that you gave it, and so do the overlay and [Honey](#honey).
 
 Three things listen:
 
 - **A shortcut of its own**, set on the Voice page: held down in any program, it listens until you let go. What you said goes to the bot that the page names.
 - **A bot's own shortcut**, held for a moment in place of pressed: what you said goes to that bot. Pressed, it opens the bot as before. The page can switch this off.
-- **The light in the middle of Honey**, held down with the mouse.
+- **Honey's honeycomb**, anywhere on its cells: a click, and it listens until the next click. Or held down, it listens until you let go.
 
 What happens with the words:
 
 - A selected text goes with the question as it does with a typed one: select a paragraph, hold the shortcut and say what to do with it. To a bot that does its one job at once, such as the translator, what you said is the text.
 - While that bot's window is open, what you say goes into the same conversation. Behind something that is typed in its box already, or while an answer is being written, it waits in the box for you to send.
-- Held and nothing said, a bot's shortcut does what a press does.
+- Held and nothing said, a bot's shortcut does what a press does. After the honeycomb or the shortcut of its own, a note says for a moment that nothing was heard.
 - The microphone is open only while the shortcut is held, and for a minute and a half at most. The recording is kept nowhere: it goes to the speech program and is gone.
 
-**Servers…** has the page **Voice** for all of it:
+**Servers…** has the page **Voice** for all of it. Under **Listening**:
 
-- **Speech program.** Basalt cannot take speech, so something else writes it down. **Install…** downloads, after asking, [whisper.cpp](https://github.com/ggml-org/whisper.cpp)'s program for Windows from its GitHub releases and the model `ggml-large-v3-turbo-q5_0` from Hugging Face, about 560 MB together, each checked against its published SHA-256. Nothing is installed in Windows: both lie in the folder `voice`, and deleting that folder removes them. The program is started without a window when you talk, for this PC alone and on the processor, so that it takes no GPU memory from Basalt. It is ended when nobody has talked for ten minutes, and with the tray. On a fast processor a sentence is written down in a few seconds.
+- **On this PC.** Basalt cannot take speech, so something else writes it down. **Install…** downloads, after asking, [whisper.cpp](https://github.com/ggml-org/whisper.cpp)'s program for Windows from its GitHub releases and the model `ggml-large-v3-turbo-q5_0` from Hugging Face, about 560 MB together, each checked against its published SHA-256. Nothing is installed in Windows: both lie in the folder `voice`, and deleting that folder removes them. The program is started without a window when you talk, for this PC alone and on the processor, so that it takes no GPU memory from Basalt. It is ended when nobody has talked for ten minutes, and with the tray. On a fast processor a sentence is written down in a few seconds.
 - **On another PC.** The address of a speech server that takes recordings the way OpenAI's servers do, at `/v1/audio/transcriptions`, or of whisper.cpp's own server. Empty: this PC does it.
 - **Usual language** and **Second language.** The language that you mostly speak, or found out by itself. Found out by itself, the model can take a word or two for any language on earth and write them down in that one. With a second language it finds out which of the two it hears, and what it takes for a third one is written down again as the usual one.
 - **Words to know.** Names and terms that it should know how to write.
 - **Microphone**, with a test that records three seconds and plays them back. The one that Windows uses, or one by name. When the chosen one does not open, a wireless headset that is switched off for one, another one records and the note says which.
-- **Sound output**, with a test that plays a sound there, and whether a short sound marks the moment the microphone opens and closes.
+- Whether a short sound marks the moment the microphone opens and closes. It stands under **Sound output**, in the other column.
 
 When Windows does not open the microphone within four seconds, the tray says so and goes on without it. What Windows said of each microphone is in `logs\microphone.log`. An error for every microphone and for the sound output at once means that the Windows Audio service itself is out of order. **Restart the Windows sound service** on the Voice page brings it back, after Windows asked for administrator rights, and so does restarting the PC.
+
+### Spoken answers
+
+The answer to a question that was spoken is read aloud, and with a tick on the Voice page the answer to a typed one too. It is read sentence by sentence while the answer is still being written, so that it begins after the first sentence and not after the last. Blocks of code are left out. **Esc**, a new question, the stop button or opening the microphone again ends it at once, and a first Esc ends only the voice and leaves the window open.
+
+Under **Speaking** the Voice page has:
+
+- **On this PC.** **Install…** downloads, after asking, the newest [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) for Windows and the voice model [Kokoro](https://huggingface.co/hexgrad/Kokoro-82M) from sherpa-onnx's GitHub releases, about 370 MB together, each checked against its published SHA-256. Nothing is installed in Windows: the program lies in `voice\sherpa` and the model in `voice\kokoro`, and deleting those folders removes them. The program runs without a window, on the processor, only while something is read aloud. When Basalt is checked for updates, a newer sherpa-onnx is fetched as well, without a question. It is tried once with the voice before it takes the place of the one that works, and one that does not speak here is left out.
+- **Name.** What it is called: in the tray menu, in the note while it listens, and when the test says who it is. Empty: Honey.
+- **Voice.** One of Kokoro's 28 English voices, American or British, women and men, with a test that says a sentence. Bella unless another is chosen.
+- **Speed**, from 70 to 150 percent.
+- Whether the answer to a spoken question is read aloud, and whether those to typed questions are too.
+- **Sound output**, with a test that plays a sound there.
+
+The voices speak English: an answer in another script, such as Greek, is not read aloud, and one in another language that is written in Latin letters is read as if it were English. The program says only words that stand in its word list, so the tray writes figures, units and signs out as words first, `2.5 GB` as *two point five gigabytes*, and gives it the sound of each word that the list lacks: a known word with its ending, an abbreviation by its letters, and a name in pieces that the list has. Such a name can sound odd. What the program said of a text that it could not say is in `logs\speak.log`.
 
 ### Settings
 
@@ -382,8 +400,10 @@ In Program Files, `settings.json`, `basalt-args.txt`, `api-key.txt` and the tray
 | `logs\overlay.log` | What the overlay got when it asked the server: one line each time that changes. Started anew when it is over 1 MB. |
 | `logs\tray-errors.log` | Errors in the tray's own windows, when there were any. The tray keeps running after one, so that Basalt does too. |
 | `voice\` | This PC's speech program, in `whisper\`, and its model. Only after voice input was set up here. In Program Files it is in `%LOCALAPPDATA%\BasaltTray`. |
+| `voice\sherpa\`, `voice\kokoro\` | The program that speaks and its voice model. Only after the voice was set up here. |
 | `logs\voice.log` | The speech program's output since its last start. |
 | `logs\microphone.log` | What Windows said of each microphone the last time one was opened. |
+| `logs\speak.log` | What the program that speaks said of a text that it could not say, and of its updates. |
 | `logs\service.log` | Installing, removing and failed starts of the Windows service. |
 | `previous-version.txt`, `skipped-version.txt` | The version to go back to after an update, and the version that is skipped after going back. |
 | `settings.broken.json` | A `settings.json` that had a mistake in it, kept when the tray saved its own again. It is the file as you wrote it, so a key that you typed into it is readable there: delete the file once you have what you need from it. |
@@ -458,7 +478,12 @@ In Program Files, `settings.json`, `basalt-args.txt`, `api-key.txt` and the tray
     "botHotkeys": true,
     "microphone": "",
     "output": "",
-    "sounds": true
+    "sounds": true,
+    "name": "",
+    "voice": "af_bella",
+    "speed": 100,
+    "readAloud": true,
+    "readTyped": false
   },
   "honeycomb": {
     "show": false,
@@ -491,7 +516,7 @@ In Program Files, `settings.json`, `basalt-args.txt`, `api-key.txt` and the tray
 - `overlay.opacity`: 25 to 100.
 - `overlay.locked`: mouse clicks go through the panel.
 - `overlay.dragX`, `overlay.dragY`: where the panel was dragged to, in 1/10000 of the free width and height.
-- `voice`: what the Voice page of the servers window sets. `server`: the address of another PC's speech server, empty for this PC's own. `language`: the usual one, `auto` or a code such as `el`. `second`: another language that is spoken too, empty for none. `words`: names and terms to know. `hotkey`: the shortcut that only listens. `bot`: the name of the bot that it asks, empty for the first. `botHotkeys`: a bot's own shortcut listens while it is held. `microphone`, `output`: by name, empty for the ones that Windows uses. `sounds`: a short sound when the microphone opens and closes.
+- `voice`: what the Voice page of the servers window sets. `server`: the address of another PC's speech server, empty for this PC's own. `language`: the usual one, `auto` or a code such as `el`. `second`: another language that is spoken too, empty for none. `words`: names and terms to know. `hotkey`: the shortcut that only listens. `bot`: the name of the bot that it asks, empty for the first. `botHotkeys`: a bot's own shortcut listens while it is held. `microphone`, `output`: by name, empty for the ones that Windows uses. `sounds`: a short sound when the microphone opens and closes. `name`: what the voice is called, empty for Honey. `voice`: one of Kokoro's voices, such as `af_bella` or `bm_george`. `speed`: its pace in percent, 60 to 160. `readAloud`: the answer to a spoken question is read aloud. `readTyped`: the answer to a typed one too.
 - `honeycomb.show`: Honey, the floating honeycomb, is shown. `monitor`, `x` and `y` say where, as for the overlay.
 
 A value that is missing or makes no sense has its default, and a number outside its range becomes the nearest one inside it. In a file without `network.share`, sharing is on when `api-key.txt` is there. A file with a mistake in it is not used, and is kept as `settings.broken.json` when the tray saves again.
@@ -512,7 +537,7 @@ A value that is missing or makes no sense has its default, and a number outside 
 | `Forms/ServerCard.cs` | One server in its list, with its figures. |
 | `Forms/ServerDialog.xaml` | The dialog to add a server or change one. |
 | `Forms/HelperPage.xaml` | Two more of its pages: the server for memory, and the one for web search. |
-| `Forms/VoicePage.xaml` | Its page for voice input: the speech program, the shortcuts, the microphone and the sound output. |
+| `Forms/VoicePage.xaml` | Its page for the voice: listening and its shortcuts, the microphone, speaking with its name and voice, and the sound output. |
 | `Forms/HelperCard.cs` | How those two servers are, with their figures. |
 | `Forms/Light.cs` | The colours of a server's state. |
 | `Forms/AboutWindow.xaml` | The About window. |
@@ -564,21 +589,23 @@ A value that is missing or makes no sense has its default, and a number outside 
 | `Setup/Updater.cs` | Installing Basalt, updating it, going back. |
 | `Setup/Renewal.cs` | A newer BasaltTray: finding it, and putting it in the place of the old one. |
 | `Setup/Ear.cs` | This PC's own speech program: downloading it, starting and ending it. |
+| `Setup/Mouth.cs` | This PC's own voice: downloading sherpa-onnx and Kokoro, keeping the program new, and reading sentences aloud one after the other. |
 | `Setup/Download.cs` | Downloads that resume, checksums, GitHub release files. |
 | `Setup/Place.cs` | Which folder is for what, in Program Files and elsewhere, and asking for administrator rights. |
 | `Setup/Mover.cs` | The move to Program Files or to any other folder, and updates in Program Files. |
-| `Setup/Tools.cs` | Running programs without a window, uv, unzip. |
+| `Setup/Tools.cs` | Running programs without a window, uv, unzip, and unpacking `.tar.bz2` with Windows' own tar. |
 | `Drawing/ExpertMap.cs` | The expert map: which experts glow, how much, and in what order it is drawn. |
 | `Drawing/Comb.cs` | The honeycomb: its cells and colours, and how it fills up. |
 | `Drawing/AppIcon.cs`, `Drawing/BasaltTray.ico` | The program's icon. |
 | `Native/Holders.cs` | Which programs hold the GPU's memory, from Windows' counters. |
 | `Native/Mic.cs` | Recording from the microphone. |
-| `Native/Sound.cs` | Playing sound: the tests, and the short sounds around listening. |
+| `Native/Sound.cs` | Playing sound: the voice, the tests, and the short sounds around listening. |
 | `Native/Hotkey.cs` | Shortcuts that work in every program, and fetching and replacing the selected text. |
 | `Native/Native.cs` | Windows functions: job objects, links, monitors, the bar's place on the desktop. |
 | `Native/Pty.cs` | Windows' console without a window, the pseudoconsole. |
 | `Common/Settings.cs` | `settings.json`. |
 | `Common/Json.cs` | Reading JSON. |
+| `Common/Wording.cs` | A text as a voice can say it: figures, units and signs as words, the sound of words that its word list lacks, and an answer cut into sentences as it comes. |
 | `Locale/Lang.cs` | Looking a text up in the language that is set. |
 | `Locale/Greek.cs` | The Greek texts. |
 

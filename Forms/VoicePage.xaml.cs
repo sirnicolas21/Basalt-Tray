@@ -12,7 +12,7 @@ using Brush = System.Windows.Media.SolidColorBrush;
 // Blue: another PC does that. Grey: nothing is set up.
 sealed class VoiceCard : INotifyPropertyChanged
 {
-    public string Name { get { return Lang.T("Voice input"); } }
+    public string Name { get { return Lang.T("Voice"); } }
     public string State { get; private set; }
     public string Facts { get; private set; }
     public Brush Fill { get; private set; }
@@ -23,10 +23,11 @@ sealed class VoiceCard : INotifyPropertyChanged
     public override string ToString() { return Name + ", " + State; }       // for screen readers
     string shown;
 
-    // far: the address of another PC's speech server, or empty. version: of this PC's speech program.
-    public void Show(string far, bool installed, bool running, string version)
+    // far: the address of another PC's speech server, or empty. version: of this PC's speech program. speaks: it has a voice,
+    // by the program of that release.
+    public void Show(string far, bool installed, bool running, string version, bool speaks = false, string voice = "")
     {
-        string mark = far + "\n" + installed + running + version + Shell.Dark;
+        string mark = far + "\n" + installed + running + version + speaks + voice + Shell.Dark;
         if (mark == shown) return;
         shown = mark;
         System.Drawing.Color c = far.Length > 0 ? Blue : installed ? Green : Grey;
@@ -34,6 +35,7 @@ sealed class VoiceCard : INotifyPropertyChanged
         Facts = far.Length > 0 ? Lang.T("What you say is sent to {0} and written down there.", far)
             : installed ? Lang.T("whisper.cpp {0} with the model large-v3-turbo writes it down on this PC's processor. It runs only while you talk, and ten minutes after.", version).Replace("  ", " ")
             : Lang.T("This PC has no speech program yet. Install… downloads it: about 560 MB.");
+        if (speaks) Facts += " " + Lang.T("Kokoro reads answers aloud, said by sherpa-onnx {0}.", voice).Replace(" .", ".");
         Fill = Ui.Cells.Frozen(c);
         StateInk = Ink(c);
         StateTint = Tint(c);
@@ -54,6 +56,11 @@ sealed partial class VoicePage : UserControl
         public Func<bool> Installed = () => false, Running = () => false;
         public Func<string> Version = () => "";
         public Action Rekey = () => { };                // the shortcuts were changed
+        public Func<string> Speech = () => null;        // gets this PC its voice. Returns what to say meanwhile
+        public Func<bool> Speaks = () => false;         // it has one
+        public Func<string> Said = () => "";            // the release of the program that says it
+        public Func<string, string> Try = text => null; // says a text and comes back after it. Null, or why it could not
+        public Action Named = () => { };                // it is called something else now
     }
 
     readonly Settings settings;
@@ -103,6 +110,13 @@ sealed partial class VoicePage : UserControl
             string keys = Hotkey.From(new System.Windows.Forms.KeyEventArgs(held | (System.Windows.Forms.Keys)KeyInterop.VirtualKeyFromKey(key)));
             if (keys != null) Key(keys);
         };
+        name.LostFocus += (s, e) => Keep();
+        voice.SelectionChanged += (s, e) => { if (filling || voice.SelectedIndex < 0) return; settings.VoiceVoice = Mouth.Voices[voice.SelectedIndex]; Save(); };
+        pace.SelectionChanged += (s, e) => { if (filling || pace.SelectedIndex < 0) return; settings.VoicePace = Paces[pace.SelectedIndex]; Save(); };
+        aloud.Click += (s, e) => { settings.VoiceAloud = aloud.IsChecked == true; aloudAll.IsEnabled = settings.VoiceAloud; Save(); };
+        aloudAll.Click += (s, e) => { settings.VoiceAloudAll = aloudAll.IsChecked == true; Save(); };
+        voiceInstall.Click += (s, e) => { Ui.Tone.Say(outSays, links.Speech() ?? "", false); Look(); };
+        voiceTest.Click += (s, e) => TestVoice();
         micTest.Click += (s, e) => TestMic();
         outTest.Click += (s, e) => TestOut();
         restart.Click += (s, e) => Restart();
@@ -125,9 +139,18 @@ sealed partial class VoicePage : UserControl
     {
         get
         {
-            return string.Join("\n", settings.Hearing, settings.VoiceLanguage, settings.VoiceSecond, settings.VoiceWords, settings.VoiceKey, settings.VoiceBot, settings.VoiceHold, settings.VoiceMic,
+            return string.Join("\n", settings.VoiceName, settings.VoiceVoice, settings.VoicePace, settings.VoiceAloud, settings.VoiceAloudAll, settings.Hearing, settings.VoiceLanguage, settings.VoiceSecond, settings.VoiceWords, settings.VoiceKey, settings.VoiceBot, settings.VoiceHold, settings.VoiceMic,
                 settings.VoiceOut, settings.VoiceSounds, string.Join("|", settings.Bots.Select(b => b.Name)), string.Join("|", mics), string.Join("|", outputs));
         }
+    }
+
+    static readonly int[] Paces = { 70, 80, 90, 100, 110, 120, 130, 140, 150 };
+
+    // A voice as it is listed: its name, and how it speaks. af_bella is Bella, an American woman.
+    public static string Voiced(string id)
+    {
+        string called = char.ToUpperInvariant(id[3]) + id.Substring(4);
+        return called + ", " + (id[0] == 'a' ? (id[1] == 'f' ? Lang.T("American woman") : Lang.T("American man")) : id[1] == 'f' ? Lang.T("British woman") : Lang.T("British man"));
     }
 
     static string Tongue(string code)
@@ -149,6 +172,14 @@ sealed partial class VoicePage : UserControl
         server.Text = settings.Hearing;
         words.Text = settings.VoiceWords;
         hotkey.Text = settings.VoiceKey;
+        name.Text = settings.VoiceName;
+        voice.ItemsSource = Mouth.Voices.Select(Voiced).ToArray();
+        voice.SelectedIndex = Math.Max(0, Array.IndexOf(Mouth.Voices, settings.VoiceVoice));
+        pace.ItemsSource = Paces.Select(p => p + " %").ToArray();
+        pace.SelectedIndex = Enumerable.Range(0, Paces.Length).OrderBy(i => Math.Abs(Paces[i] - settings.VoicePace)).First();
+        aloud.IsChecked = settings.VoiceAloud;
+        aloudAll.IsChecked = settings.VoiceAloudAll;
+        aloudAll.IsEnabled = settings.VoiceAloud;      // "also" is nothing by itself
         hold.IsChecked = settings.VoiceHold;
         sounds.IsChecked = settings.VoiceSounds;
         language.ItemsSource = Settings.VoiceLanguages.Select(Tongue).ToArray();
@@ -188,9 +219,13 @@ sealed partial class VoicePage : UserControl
     {
         if (gone) return;
         bool installed = links.Installed();
-        Card.Show(settings.Hearing, installed, installed && links.Running(), installed ? links.Version() : "");
+        bool speaks = links.Speaks();
+        Card.Show(settings.Hearing, installed, installed && links.Running(), installed ? links.Version() : "", speaks, speaks ? links.Said() : "");
         install.IsEnabled = !installed;
         here.Text = installed ? Lang.T("It is here.") : Lang.T("Not here yet.");
+        voiceInstall.IsEnabled = !speaks;
+        voiceTest.IsEnabled = speaks && !testing;
+        there.Text = speaks ? Lang.T("It is here.") : Lang.T("Not here yet.");
         // Windows is asked for its microphones and loudspeakers beside the window: while its audio service is stuck it does not answer.
         if (tick++ % 2 == 0 && !listing && !testing)
         {
@@ -209,7 +244,7 @@ sealed partial class VoicePage : UserControl
     // typed or a list is open.
     void Follow()
     {
-        if (seen == Mark || server.IsKeyboardFocused || words.IsKeyboardFocused || mic.IsDropDownOpen || output.IsDropDownOpen || bot.IsDropDownOpen || language.IsDropDownOpen || second.IsDropDownOpen) return;
+        if (seen == Mark || server.IsKeyboardFocused || words.IsKeyboardFocused || name.IsKeyboardFocused || voice.IsDropDownOpen || pace.IsDropDownOpen || mic.IsDropDownOpen || output.IsDropDownOpen || bot.IsDropDownOpen || language.IsDropDownOpen || second.IsDropDownOpen) return;
         Fill();
     }
 
@@ -218,6 +253,9 @@ sealed partial class VoicePage : UserControl
     {
         if (gone) return;
         string typed = server.Text.Trim(), at = typed.Length == 0 ? "" : Settings.Address(typed, 8080), known = words.Text.Trim();
+        string called = string.Join(" ", name.Text.Split((char[])null, StringSplitOptions.RemoveEmptyEntries));
+        if (called != settings.VoiceName) { settings.VoiceName = called; Save(); links.Named(); }
+        if (name.Text != called && !name.IsKeyboardFocused) name.Text = called;       // the box shows the name as it is kept
         if (at == null) { Say(Lang.T("Give the address like 192.168.1.20:8080."), true); return; }
         if (at == settings.Hearing && known == settings.VoiceWords) return;
         settings.Hearing = at;
@@ -243,12 +281,12 @@ sealed partial class VoicePage : UserControl
     {
         if (testing) return;
         testing = true;
-        micTest.IsEnabled = outTest.IsEnabled = false;
+        micTest.IsEnabled = outTest.IsEnabled = voiceTest.IsEnabled = false;
         level.Value = 0;
         string wanted = settings.VoiceMic, into = settings.VoiceOut, why = null, with = null, played = null;
         byte[] wav = null;
         int spoken = 0;
-        Ui.Tone.Say(micSays, Lang.T("Speak now: it records for three seconds."), false);
+        Ui.Tone.Say(says, Lang.T("Speak now: it records for three seconds."), false);
         Task work = Task.Run(() =>
         {
             string w;
@@ -261,7 +299,7 @@ sealed partial class VoicePage : UserControl
             wav = m.Stop(out seconds, out spoken);
             if (wav == null) return;
             int loud = Mic.Loudest(wav);
-            ui.Post(_ => { if (gone) return; level.Value = loud; Ui.Tone.Say(micSays, Lang.T("Playing it back"), false); }, null);
+            ui.Post(_ => { if (gone) return; level.Value = loud; Ui.Tone.Say(says, Lang.T("Playing it back"), false); }, null);
             played = Sound.Play(wav.Skip(44).ToArray(), Mic.Rate, into);
         });
         // Windows is waited for only so long: while its audio service is stuck, the call does not come back.
@@ -269,13 +307,14 @@ sealed partial class VoicePage : UserControl
         if (gone) return;
         testing = false;
         micTest.IsEnabled = outTest.IsEnabled = true;
+        voiceTest.IsEnabled = links.Speaks();
         string other = with == null ? "" : " " + Lang.T("Recorded with {0}: the chosen one did not open.", with);
-        if (stuck) Ui.Tone.Say(micSays, Lang.T("Windows does not open the microphone: its audio service does not answer."), true);
-        else if (why != null) Ui.Tone.Say(micSays, why, true);
-        else if (wav == null) Ui.Tone.Say(micSays, Lang.T("Nothing was recorded."), true);
-        else if (played != null) Ui.Tone.Say(micSays, played, true);
-        else if (spoken < 200) Ui.Tone.Say(micSays, Lang.T("Only silence came from it. Is it the right microphone, and is it switched on?") + other, true);
-        else Ui.Tone.Say(micSays, Lang.T("It hears you. The bar shows how loud the loudest moment was.") + other, false);
+        if (stuck) Ui.Tone.Say(says, Lang.T("Windows does not open the microphone: its audio service does not answer."), true);
+        else if (why != null) Ui.Tone.Say(says, why, true);
+        else if (wav == null) Ui.Tone.Say(says, Lang.T("Nothing was recorded."), true);
+        else if (played != null) Ui.Tone.Say(says, played, true);
+        else if (spoken < 200) Ui.Tone.Say(says, Lang.T("Only silence came from it. Is it the right microphone, and is it switched on?") + other, true);
+        else Ui.Tone.Say(says, Lang.T("It hears you. The bar shows how loud the loudest moment was.") + other, false);
     }
 
     // Windows asks for administrator rights itself. Said no to, nothing is restarted.
@@ -283,20 +322,51 @@ sealed partial class VoicePage : UserControl
     {
         if (testing) return;
         testing = true;
-        micTest.IsEnabled = outTest.IsEnabled = restart.IsEnabled = false;
+        micTest.IsEnabled = outTest.IsEnabled = restart.IsEnabled = voiceTest.IsEnabled = false;
         Ui.Tone.Say(outSays, Lang.T("Restarting the Windows sound service"), false);
         string wrong = await Task.Run(() => Sound.Restart());
         if (gone) return;
         testing = false;
         micTest.IsEnabled = outTest.IsEnabled = restart.IsEnabled = true;
         Ui.Tone.Say(outSays, wrong ?? Lang.T("The Windows sound service was restarted."), wrong != null);
+        Look();
+    }
+
+    // What the voice says of itself. A name in other letters than it can read is left out.
+    public static string Sample(string called)
+    {
+        return (Wording.Plain(called).Length > 0 ? "Hi, this is " + called + ". " : "Hi. ") + "This is how I sound when I read an answer to you.";
+    }
+
+    // Says a sentence with the chosen voice, at the chosen speed and on the chosen output.
+    void TestVoice()
+    {
+        if (testing) return;
+        Keep();
+        testing = true;
+        micTest.IsEnabled = outTest.IsEnabled = voiceTest.IsEnabled = false;
+        Ui.Tone.Say(outSays, Lang.T("Speaking…"), false);
+        string text = Sample(settings.Called);
+        Func<string, string> say = links.Try;
+        Task.Run(() =>
+        {
+            string wrong = say(text);
+            ui.Post(_ =>
+            {
+                if (gone) return;
+                testing = false;
+                micTest.IsEnabled = outTest.IsEnabled = true;
+                Ui.Tone.Say(outSays, wrong ?? Lang.T("That is how it sounds."), wrong != null);
+                Look();
+            }, null);
+        });
     }
 
     async void TestOut()
     {
         if (testing) return;
         testing = true;
-        micTest.IsEnabled = outTest.IsEnabled = false;
+        micTest.IsEnabled = outTest.IsEnabled = voiceTest.IsEnabled = false;
         string into = settings.VoiceOut, wrong = null;
         Ui.Tone.Say(outSays, Lang.T("Playing a sound"), false);
         Task work = Task.Run(() => { wrong = Sound.Play(Sound.Ding, Sound.Rate, into); });
@@ -304,6 +374,7 @@ sealed partial class VoicePage : UserControl
         if (gone) return;
         testing = false;
         micTest.IsEnabled = outTest.IsEnabled = true;
+        voiceTest.IsEnabled = links.Speaks();
         if (stuck) Ui.Tone.Say(outSays, Lang.T("Windows does not open the sound output: its audio service does not answer."), true);
         else if (wrong != null) Ui.Tone.Say(outSays, wrong, true);
         else Ui.Tone.Say(outSays, Lang.T("A sound was played there."), false);

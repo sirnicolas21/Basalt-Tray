@@ -20,18 +20,30 @@ sealed class Honeycomb : Grid
 
     readonly Overlay figures;
     readonly Ui.MapView map = new Ui.MapView { Round = true, Width = Cells, Height = Cells };
-    readonly Ui.Arc state = new Ui.Arc(105, false), speed = new Ui.Arc(88.5, false), context = new Ui.Arc(98, true), card = new Ui.Arc(113, true);
+    // The texts over and under the comb leave its sides free, for the two signs that say whether it hears and speaks.
+    const double Wide = 112 * Math.PI / 180, Side = 62 * Math.PI / 180;
+    readonly Ui.Arc state = new Ui.Arc(105, false) { Widest = Wide }, speed = new Ui.Arc(88.5, false) { Widest = Wide }, context = new Ui.Arc(98, true) { Widest = Wide },
+        card = new Ui.Arc(113, true) { Widest = Wide };
+    readonly Ui.Arc into = new Ui.Arc(99, false) { Middle = -Math.PI / 2, Widest = Side, Cursor = System.Windows.Input.Cursors.Hand },
+        outof = new Ui.Arc(99, false) { Middle = Math.PI / 2, Widest = Side, Cursor = System.Windows.Input.Cursors.Hand };
+    static readonly Brush Off = Ui.Cells.Frozen(System.Drawing.Color.FromArgb(105, 165, 172, 180)), Ready = Ui.Cells.Frozen(System.Drawing.Color.FromArgb(112, 214, 138)),
+        Listens = Ui.Cells.Frozen(System.Drawing.Color.FromArgb(232, 72, 85)), Speaks = Ui.Cells.Frozen(Comb.HeatAt(.64, .55));
     readonly Settings settings;
     readonly Ui.TrayMenu menu;
     readonly HwndSource window;
     bool dragging, moved, pressed;      // pressed: the mouse went down on the GPU's figures
+    bool signed;                        // or on one of the two signs for the voice
     bool rim;                           // the mouse went down outside the cells: only there it is taken hold of to be moved
-    bool talking;                       // the light in the middle is held down, and the microphone is open
-    readonly System.Windows.Threading.DispatcherTimer hold = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(300) };
+    bool talking;                       // the microphone is open for it
+    bool latched;                       // by a click: it stays open until the next one
+    bool ends;                          // this press ended the listening
+    long pressedAt;
+    const int Click = 400;              // ms: a press that is shorter is a click, a longer one holds the microphone button down
 
-    // The light in the middle, held down, is a microphone button. The tray is given how to tell whether it still is held,
-    // and says whether it listens.
+    // The comb is a microphone button. A click: it listens until the next click. Held down: it listens until it is let go.
+    // The tray is given how to tell whether it still is to listen, and says whether it does.
     public Func<Func<bool>, bool> Talk = held => false;
+    public Action Voice = () => { };    // a click on one of the signs for the voice: its settings
     System.Windows.Point grip;          // where the mouse took hold
 
     public Honeycomb(Settings settings, Ui.TrayMenu menu, Overlay figures)
@@ -40,15 +52,10 @@ sealed class Honeycomb : Grid
         this.settings = settings;
         this.menu = menu;
         Shell.Ready();
-        Cursor = System.Windows.Input.Cursors.SizeAll;
         UseLayoutRounding = true;
-        foreach (UIElement e in new UIElement[] { map, state, speed, context, card }) Children.Add(e);
+        foreach (UIElement e in new UIElement[] { map, state, speed, context, card, into, outof }) Children.Add(e);
+        Voices("", 0, "", 0);
         figures.PropertyChanged += (s, e) => Tell();
-        hold.Tick += (s, e) =>
-        {
-            hold.Stop();
-            if (dragging && !moved && !talking) talking = Talk(() => talking);
-        };
         window = new HwndSource(new HwndSourceParameters("Basalt honeycomb")
         {
             WindowStyle = unchecked((int)0x80000000), ExtendedWindowStyle = 0x80 | 0x8000000 | 0x8,     // tool window, no focus on click, topmost
@@ -95,7 +102,20 @@ sealed class Honeycomb : Grid
         card.ToolTip = figures.PressHint;
     }
 
+    // The two signs at its sides: what writes down what is said, and what reads answers aloud. 0: not set up, 1: ready,
+    // 2: at it now, -1: switched off.
+    public void Voices(string ear, int hears, string mouth, int speaks)
+    {
+        into.Say(new Ui.Arc.Part(Lang.T("Voice in"), hears == 2 ? Listens : hears == 1 ? Ready : Off, 10.5, hears > 0), new Ui.Arc.Part(hears > 0 && ear.Length > 0 ? "  " + ear : "", Dim, 9.5));
+        outof.Say(new Ui.Arc.Part(Lang.T("Voice out"), speaks == 2 ? Speaks : speaks == 1 ? Ready : Off, 10.5, speaks > 0), new Ui.Arc.Part(speaks > 0 && mouth.Length > 0 ? "  " + mouth : "", Dim, 9.5));
+        into.ToolTip = hears > 0 ? Lang.T("Click the honeycomb, speak, and click it again. Or hold it down while you speak. A click here opens the settings of the voice.") : Lang.T("It does not hear yet. A click here opens the settings of the voice.");
+        outof.ToolTip = speaks > 0 ? Lang.T("Answers to what you ask by voice are read aloud. A click here opens the settings of the voice.") : speaks < 0 ? Lang.T("Reading aloud is switched off. A click here opens the settings of the voice.") : Lang.T("It does not speak yet. A click here opens the settings of the voice.");
+    }
+
     static Ui.Arc.Part Gap(string before, string after) { return new Ui.Arc.Part(before == "" || after == "" ? "" : "   ", Dim); }
+
+    // The tray is done with what was said, or it could not listen: the next click listens anew.
+    public void Rested() { talking = latched = false; }
 
     public void Close() { window.Dispose(); }
 
@@ -118,20 +138,33 @@ sealed class Honeycomb : Grid
 
     // ---- mouse ----
 
+    // How far from the middle a point is.
+    static double Far(System.Windows.Point p) { return Math.Sqrt((p.X - Across / 2.0) * (p.X - Across / 2.0) + (p.Y - Across / 2.0) * (p.Y - Across / 2.0)); }
+
     protected override void OnMouseLeftButtonDown(MouseButtonEventArgs e)
     {
         pressed = card.IsMouseOver && figures.MayShow;
+        signed = into.IsMouseOver || outof.IsMouseOver;
         dragging = CaptureMouse();
         moved = false;
         grip = e.GetPosition(this);
-        // The cells and the light are not a handle: a hand that holds the light down to speak never moves it away.
-        double far = Math.Sqrt((grip.X - Across / 2.0) * (grip.X - Across / 2.0) + (grip.Y - Across / 2.0) * (grip.Y - Across / 2.0));
+        // The cells and the light are not a handle but the microphone button, all of them: held down there, it listens, and a hand
+        // that holds them down to speak never moves it away.
+        double far = Far(grip);
         rim = far > Cells / 2.0;
-        if (far < 20) hold.Start();
+        ends = false;
+        if (rim) return;
+        // While it listens, a click ends that. Else it listens from now on: the first word is not lost to a wait.
+        if (talking) { talking = latched = false; ends = true; return; }
+        pressedAt = Environment.TickCount64;
+        latched = false;
+        talking = Talk(() => talking);
     }
 
     protected override void OnMouseMove(System.Windows.Input.MouseEventArgs e)
     {
+        // The mouse shows that it can be moved only where it can: over the rim. While a button is held, the sign stays as it was.
+        if (!dragging) Cursor = Far(e.GetPosition(this)) > Cells / 2.0 ? System.Windows.Input.Cursors.SizeAll : System.Windows.Input.Cursors.Arrow;
         if (!dragging || !rim || talking) return;
         Point at = System.Windows.Forms.Cursor.Position;
         double s = window.CompositionTarget.TransformToDevice.M11;      // the scale changes on the way to another monitor
@@ -139,15 +172,17 @@ sealed class Honeycomb : Grid
         var p = new Point(at.X - (int)(grip.X * s), at.Y - (int)(grip.Y * s));
         if (!moved && Math.Abs(p.X - b.X) + Math.Abs(p.Y - b.Y) < 4) return;    // a click, not a drag
         moved = true;
-        hold.Stop();
         Native.Put(Handle, new Rectangle(p, b.Size));
     }
 
     protected override void OnMouseLeftButtonUp(MouseButtonEventArgs e)
     {
-        bool click = pressed && !moved;
-        pressed = false;
+        bool click = pressed && !moved, sign = signed && !moved;
+        pressed = signed = false;
+        // A click leaves it listening until the next one. Held down for longer, it was a microphone button that is let go now.
+        if (talking && !rim && !ends) { if (Environment.TickCount64 - pressedAt < Click) latched = true; else talking = false; }
         ReleaseMouseCapture();
+        if (sign) Voice();
         if (click) figures.ShowHolders(System.Windows.Forms.Cursor.Position);
     }
 
@@ -155,8 +190,7 @@ sealed class Honeycomb : Grid
 
     protected override void OnLostMouseCapture(System.Windows.Input.MouseEventArgs e)
     {
-        hold.Stop();
-        talking = false;
+        if (!latched) talking = false;
         if (!dragging) return;
         dragging = false;
         if (!moved) return;

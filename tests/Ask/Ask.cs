@@ -551,7 +551,27 @@ static class T
         Check("        and what is said next goes into the same conversation", micChats() > micBefore && micLast().Contains("And in Tokyo?") && micLast().Contains("What time is it in Athens?"), micChats() - micBefore);
         micBefore = micChats(); Get<WC.TextBox>(micWin, "input").Text = "Typed so far"; micWin.Hear("and then said"); Until(700, () => false);
         Check("        behind something that is typed already it waits in the box, and nothing is sent", micChats() == micBefore && Get<WC.TextBox>(micWin, "input").Text == "Typed so far and then said", Get<WC.TextBox>(micWin, "input").Text);
-        Get<WC.TextBox>(micWin, "input").Text = ""; Get<WC.CheckBox>(micWin, "remember").On = false; micWin.Close();
+        // ---- the answer, read aloud ----
+        var aloud = new List<string>(); int hushes = 0; bool speaks = false; micWin.Aloud = t => aloud.Add(t); micWin.Hush = () => hushes++; micWin.Speaking = () => speaks;
+        Get<WC.TextBox>(micWin, "input").Text = ""; s.VoiceAloud = true; s.VoiceAloudAll = false;
+        Web("/set?say=" + Uri.EscapeDataString("Sure. Run this:\n```\ndir /b\n```\nIt lists the files. Use `dir` again, it is 2.5 times as fast"));
+        micBefore = micChats(); micWin.Hear("List my files"); Until(4000, () => micChats() > micBefore); Rest(micWin);
+        Check("the answer to a spoken question is read aloud, sentence by sentence and without its code", string.Join("|", aloud) == "Sure.|Run this:|It lists the files.|Use dir again, it is 2.5 times as fast", string.Join("|", aloud));
+        aloud.Clear(); int hushed = hushes; Ask(micWin, "A typed one"); Rest(micWin);
+        Check("        the answer to a typed one is not, and a new question ends what was still being said", aloud.Count == 0 && hushes > hushed, aloud.Count + " " + (hushes - hushed));
+        s.VoiceAloudAll = true; Ask(micWin, "Another typed one"); Rest(micWin);
+        Check("        unless all answers are", aloud.Count == 4, aloud.Count);
+        s.VoiceAloud = false; s.VoiceAloudAll = false; aloud.Clear(); micBefore = micChats(); micWin.Hear("And again"); Until(4000, () => micChats() > micBefore); Rest(micWin);
+        Check("        and none is when that is switched off", aloud.Count == 0, aloud.Count);
+        s.VoiceAloud = true; aloud.Clear(); Web("/set?say=" + Uri.EscapeDataString("Ναι, φυσικά. Τρέξε docker compose up και μετά άνοιξε το localhost στο πρόγραμμα περιήγησης, μετά πάτησε Install. Είναι έτοιμο."));
+        micBefore = micChats(); micWin.Hear("Πώς το τρέχω;"); Until(4000, () => micChats() > micBefore); Rest(micWin);
+        Check("        an answer in Greek is not read: the voice would say the few English words in it, and no sense", aloud.All(a => Wording.Plain(a) == "") && aloud.Count <= 1, string.Join("|", aloud));
+        s.VoiceAloud = false;
+        speaks = true; hushed = hushes; Press(Get<WC.TextBox>(micWin, "input"), System.Windows.UIElement.KeyDownEvent, System.Windows.Input.Key.Escape); Until(300, () => false);
+        Check("while it speaks, Esc ends the voice and the window stays", hushes == hushed + 1 && micWin.IsVisible, (hushes - hushed) + " " + micWin.IsVisible);
+        speaks = false; s.VoiceAloud = true; Web("/set?say=");
+        Get<WC.TextBox>(micWin, "input").Text = ""; Get<WC.CheckBox>(micWin, "remember").On = false; hushed = hushes; micWin.Close();
+        Check("a window that closes is silent", hushes > hushed);
         Console.WriteLine(bad + " failed"); return bad == 0 ? 0 : 1;
     }
 }

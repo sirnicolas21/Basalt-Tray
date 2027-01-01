@@ -12,6 +12,21 @@ def speech():
     files = [{"name": "whisper-bin-x64.zip", "size": len(b), "browser_download_url": BASE + "/dl/whisper-bin-x64.zip", "digest": "sha256:" + ("0" * 64 if how == "lie" else sha(b))},
              {"name": "whisper-bin-Win32.zip", "size": 5, "browser_download_url": BASE + "/dl/x", "digest": "sha256:" + "4" * 64}]
     return [{"tag_name": "v9.9.9", "assets": []}, {"tag_name": "b100", "assets": [] if how == "none" else files}]
+# sherpa-onnx's tags and releases. Its models are releases too, and a tag can be without one. /set?sherpa=v9.9.10 names the newest program.
+# /set?voice=none: no release has the files for Windows. =lie: with a checksum that is not the file's. =bad: the program in it does not speak.
+def sherpa_tags(): return [{"name": n} for n in ("xcframework", "vocoder-models", st.get("sherpa", "v9.9.9"), "v9.9.8", "v1.12.0", "tts-models", "asr-models")]
+def sherpa(tag):
+    how = st.get("voice", "ok")
+    if tag == "tts-models":
+        b = blob("kokoro.tar.bz2")
+        return {"tag_name": tag, "assets": [{"name": "kokoro-multi-lang-v1_0.tar.bz2", "size": len(b), "browser_download_url": BASE + "/dl/kokoro.tar.bz2", "digest": "sha256:" + sha(b)},
+            {"name": "kokoro-int8-multi-lang-v1_0.tar.bz2", "size": 5, "browser_download_url": BASE + "/dl/x", "digest": "sha256:" + "5" * 64}]}
+    if tag == "v9.9.8": return {"tag_name": tag, "assets": []}
+    if tag != st.get("sherpa", "v9.9.9"): return None
+    pack = "sherpa-bad.tar.bz2" if how == "bad" else "sherpa.tar.bz2"; b = blob(pack)
+    return {"tag_name": tag, "assets": [] if how == "none" else [
+        {"name": "sherpa-onnx-%s-win-x64-shared-MT-Release.tar.bz2" % tag, "size": len(b), "browser_download_url": BASE + "/dl/" + pack, "digest": "sha256:" + ("0" * 64 if how == "lie" else sha(b))},
+        {"name": "sherpa-onnx-%s-win-x64-static-MT-Release.tar.bz2" % tag, "size": 5, "browser_download_url": BASE + "/dl/x", "digest": "sha256:" + "6" * 64}]}
 def blob(name): return open(os.path.join(D, name), "rb").read()
 def sha(b): return hashlib.sha256(b).hexdigest()
 def release(tag):
@@ -66,6 +81,8 @@ class H(http.server.BaseHTTPRequestHandler):
         if p.startswith("/gh/releases/tags/"): return self.js(release(p.rsplit("/", 1)[1]))
         if p == "/own/releases": return self.js(own())
         if p == "/whisper/releases": return self.js(speech())
+        if p == "/sherpa/tags": return self.js(sherpa_tags())
+        if p.startswith("/sherpa/releases/tags/"): return self.js(sherpa(p.rsplit("/", 1)[1]))
         if p == "/uv/latest":
             b = blob("uv-x86_64-pc-windows-msvc.zip")
             return self.js({"tag_name": "0.0.1", "assets": [

@@ -41,7 +41,7 @@ static class TrayChecks
     [DllImport("user32.dll")] static extern uint SendInput(uint count, byte[] inputs, int size);
     static void Hand() { SendInput(1, new byte[40], 40); }
     // The tray menu's way, and a bot's shortcut.
-    static void Open(Settings.Bot b, string text = "") { Hand(); T.Call(tray, "OpenAsk", b, text, IntPtr.Zero); Rest(200); }
+    static void Open(Settings.Bot b, string text = "") { Hand(); T.Call(tray, "OpenAsk", b, text, IntPtr.Zero, "", false); Rest(200); }
     static void Shortcut(Settings.Bot b) { Hand(); T.Call(tray, "Pressed", s.Bots.IndexOf(b)); T.Until(5000, () => !T.Get<bool>(tray, "picking")); Rest(200); }
 
     public static void Run()

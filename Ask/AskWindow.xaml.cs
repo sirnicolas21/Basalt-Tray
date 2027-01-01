@@ -40,6 +40,11 @@ sealed partial class AskWindow : Ui.Pane
     public Action<string> Failed = t => { };        // tells the user after the window is gone
     public Func<Settings.Bot, bool> May = b => true;        // whether the window may go on to that bot
     public string Spoken = "";      // what was said into the microphone for it: its first question
+    // The voice. Aloud: a sentence of an answer is to be read aloud. Hush: it is to be silent at once.
+    public Action<string> Aloud = t => { };
+    public Action Hush = () => { };
+    public Func<bool> Speaking = () => false;
+    public bool Voiced;             // the question that is sent next was spoken
 
     public AskWindow(Settings settings, Server server, Settings.Bot bot, string text, IntPtr from)
     {
@@ -136,6 +141,7 @@ sealed partial class AskWindow : Ui.Pane
             // another window already.
             if (!MayClose() || !May(mine[who.SelectedIndex])) { who.SelectedIndex = mine.IndexOf(this.bot); return; }
             Finish();
+            Hush();
             this.bot = mine[who.SelectedIndex];
             Anew();
         };
@@ -146,6 +152,7 @@ sealed partial class AskWindow : Ui.Pane
             input.Focus();
             if (this.bot.AtOnce && this.text.Length > 0) Send("", "", true);
             else if (Spoken.Length > 0) Hear(Spoken, false);
+            Voiced = false;     // only that first question was spoken
         };
         // It stepped down for the window with the terminal, when that one was brought to the front: see Tray.Room.
         Activated += (s, e) => { if (!Terminal) Topmost = true; };
@@ -154,7 +161,7 @@ sealed partial class AskWindow : Ui.Pane
         SizeChangedEventHandler settle = (s, e) => Dispatcher.BeginInvoke(new Action(() => { if (sizing || gone || WindowState == WindowState.Minimized) return; Fit(); Inside(); }));
         SizeChanged += settle;
         talk.SizeChanged += settle;
-        Closed += (s, e) => { Finish(); gone = true; Leave(); };
+        Closed += (s, e) => { Finish(); gone = true; Leave(); Hush(); };
     }
 
     public Settings.Bot Bot { get { return bot; } }
@@ -169,7 +176,7 @@ sealed partial class AskWindow : Ui.Pane
         input.Text = draft.Length == 0 ? words : draft + " " + words;
         input.CaretIndex = input.Text.Length;
         input.Focus();
-        if (draft.Length == 0 && now == null && coming == 0) Typed();
+        if (draft.Length == 0 && now == null && coming == 0) { Voiced = true; Typed(); Voiced = false; }
     }
 
     static Visibility Seen(bool yes) { return yes ? Visibility.Visible : Visibility.Collapsed; }
@@ -535,6 +542,18 @@ sealed partial class AskWindow : Ui.Pane
             break;
         }
         if (parts.Count == 0) return;
+        // Read aloud as it comes, in sentences. A block of code is not: a voice makes nothing of it. A name or a word of code
+        // within a sentence is, and that stands between two marks in its line; a long one is only a pause in the sentence.
+        if (r.Reads)
+            foreach (Marks.Part p in parts)
+            {
+                string some = all.Substring(p.From, p.To - p.From);
+                bool within = p.Code && some.IndexOf('\n') < 0 && p.From > 0 && all[p.From - 1] == '`';
+                if (!p.Code) foreach (char c in some) { if (c < 128 && char.IsLetter(c)) r.Latin++; else if (c >= 0x370 && char.IsLetter(c)) r.Other++; }
+                // An answer in another script is not this voice's: it would read the names and figures in it, and no sense.
+                if (r.Other > 15 && r.Other * 3 > r.Latin) { r.Reads = false; break; }
+                foreach (string sentence in r.Heard.Add(!p.Code ? some : !within ? "\n" : some.Length <= 40 ? some : ", ")) Read(r, sentence);
+            }
         bool end = r.Shown == null ? answer.Selection.IsEmpty : AtEnd;
         if (r.Shown == null) Speaks(r.Model.Length > 0 ? r.Model : Lang.T("Model"));
         r.Shown = Print(r.Shown ?? Part("Answered", ""), all, parts);
@@ -616,12 +635,27 @@ sealed partial class AskWindow : Ui.Pane
         Append(p);
     }
 
-    void Halt() { if (now != null) now.Stop.Cancel(); }
+    // A sentence of an answer goes to the voice. Where the answer is shown as it was written, its code comes too, between
+    // two lines that begin with three marks: that is left out.
+    void Read(Round r, string sentence)
+    {
+        if (sentence.Length == 0) return;
+        int marks = System.Text.RegularExpressions.Regex.Matches(sentence, "```").Count;
+        if (marks > 0) { if (marks % 2 == 1) r.Fenced = !r.Fenced; return; }
+        if (!r.Fenced) Aloud(sentence);
+    }
+
+    // Nothing more of the answer that is being written is read aloud: the microphone opens, or another window speaks.
+    public void Quiet() { if (now != null) now.Reads = false; }
+
+    // The answer is stopped, and the voice with it: what it had not said yet is not said after all.
+    void Halt() { if (now != null) { now.Reads = false; now.Stop.Cancel(); } Hush(); }
 
     void Done(Round r, string wrong, string trouble)
     {
         if (now != r || gone) return;
         Pour(false);
+        if (r.Reads) foreach (string rest in r.Heard.End().Split('\n')) Read(r, rest);
         now = null;
         flow.Stop();
         wait.Stop();
