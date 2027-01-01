@@ -77,14 +77,12 @@ sealed partial class ServerDialog : Ui.Pane
         ThreadPool.QueueUserWorkItem(_ =>
         {
             Probe r = Probe.Safe(a, k, true, false);
-            // Something that is no Basalt answers there: a speech server can be on the list too, for voice. It is asked without the key.
-            bool speech = r.Look.Health == null && !r.Look.Silent && !r.Look.Starting && !r.Look.Refused && !r.Look.Unsafe && Speech.Cannot(a, "") == null;
-            ui.Post(x => Tested(r, speech), null);
+            ui.Post(x => Tested(r), null);
         });
     }
 
     // What the test brought, on the dialog's own thread.
-    void Tested(Probe r, bool speech)
+    void Tested(Probe r)
     {
         if (gone) return;
         testing = false;
@@ -92,7 +90,6 @@ sealed partial class ServerDialog : Ui.Pane
         Dictionary<string, object> h = r.Look.Health;
         // Its own words for turning the address away are shown as it sent them, cut to what fits here.
         string said = r.Look.Said == null ? "" : " " + (r.Look.Said.Length > 150 ? r.Look.Said.Substring(0, 150) + "…" : r.Look.Said);
-        if (h == null && speech) { Say(Lang.T("A speech server answers there. It can be given the tag for voice."), false); return; }
         if (h == null) { Say(r.Look.Why + "." + said, true); return; }
         string model = Probe.Word(h, "model");
         string runs = model.Length > 0 ? Lang.T("Basalt answers in {0} ms, with {1}.", r.Look.Ms, model) : Lang.T("Basalt answers in {0} ms.", r.Look.Ms);

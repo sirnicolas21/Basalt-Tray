@@ -1,0 +1,83 @@
+<UserControl x:Class="VoicePage"
+         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+         xmlns:ui="clr-namespace:Ui"
+         xmlns:l="clr-namespace:Words"
+         x:ClassModifier="internal">
+    <DockPanel Margin="0,10,0,0">
+        <TextBlock DockPanel.Dock="Top" Style="{DynamicResource Dim}" Margin="2,0,2,10" TextWrapping="Wrap"
+                   Text="{l:T 'Hold a shortcut, speak, and let go: what you said is the bot\'s question. Basalt cannot listen itself, so a small speech program writes it down.'}" />
+        <DockPanel DockPanel.Dock="Top" Margin="4,0,4,0">
+            <ui:Dot DockPanel.Dock="Left" Fill="{Binding Fill}" Busy="{Binding Busy}" Margin="0,0,8,0" />
+            <ContentControl DockPanel.Dock="Right" Style="{DynamicResource Pill}" Content="{Binding State}" Foreground="{Binding StateInk}" Background="{Binding StateTint}" />
+            <TextBlock Text="{Binding Name, Mode=OneWay}" Style="{DynamicResource Head}" FontSize="22" />
+        </DockPanel>
+        <TextBlock DockPanel.Dock="Top" Text="{Binding Facts}" TextWrapping="Wrap" MinHeight="18" Margin="28,3,4,0" />
+        <Grid Margin="4,16,0,0">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="500" />
+                <ColumnDefinition Width="32" />
+                <ColumnDefinition />
+            </Grid.ColumnDefinitions>
+            <ScrollViewer VerticalScrollBarVisibility="Auto">
+                <StackPanel>
+                    <TextBlock Text="{l:T 'Speech program'}" Style="{DynamicResource Group}" />
+                    <DockPanel Style="{DynamicResource Row}">
+                        <TextBlock Text="{l:T 'On this PC'}" Style="{DynamicResource Label}" Width="130" />
+                        <Button x:Name="install" DockPanel.Dock="Right" MinWidth="110" Margin="8,0,0,0" Content="{l:T 'Install…'}"
+                                ToolTip="{l:T 'Downloads whisper.cpp and its model into the folder voice, after a question. Nothing is installed in Windows.'}" />
+                        <TextBlock x:Name="here" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                    </DockPanel>
+                    <DockPanel Style="{DynamicResource Row}">
+                        <TextBlock Text="{l:T 'On another PC'}" Style="{DynamicResource Label}" Width="130" />
+                        <TextBox x:Name="server" ToolTip="{l:T 'Empty: this PC writes it down. Else the address of a speech server, like 192.168.1.20:8080, that takes recordings the way OpenAI\'s servers do.'}" />
+                    </DockPanel>
+                    <DockPanel Style="{DynamicResource Row}">
+                        <TextBlock Text="{l:T 'Usual language'}" Style="{DynamicResource Label}" Width="130" />
+                        <ComboBox x:Name="language" HorizontalAlignment="Stretch" ToolTip="{l:T 'The language that you mostly speak. Found out by itself, a word or two can be taken for any language.'}" />
+                    </DockPanel>
+                    <DockPanel Style="{DynamicResource Row}">
+                        <TextBlock Text="{l:T 'Second language'}" Style="{DynamicResource Label}" Width="130" />
+                        <ComboBox x:Name="second" HorizontalAlignment="Stretch" ToolTip="{l:T 'Another language that you speak too. It then finds out which of the two it hears, and what it takes for a third one is written down as the usual one.'}" />
+                    </DockPanel>
+                    <DockPanel Style="{DynamicResource Row}">
+                        <TextBlock Text="{l:T 'Words to know'}" Style="{DynamicResource Label}" Width="130" />
+                        <TextBox x:Name="words" MaxLength="400" ToolTip="{l:T 'Names and terms that it should know how to write, such as Basalt, Hindsight, SearXNG.'}" />
+                    </DockPanel>
+                    <TextBlock Text="{l:T 'Shortcuts'}" Style="{DynamicResource Group}" Margin="0,10,0,8" />
+                    <DockPanel Style="{DynamicResource Row}">
+                        <TextBlock Text="{l:T 'Hold to speak'}" Style="{DynamicResource Label}" Width="130" />
+                        <Button x:Name="none" DockPanel.Dock="Right" MinWidth="80" Margin="8,0,0,0" Content="{l:T 'None'}" ToolTip="{l:T 'Takes the shortcut away.'}" />
+                        <TextBox x:Name="hotkey" IsReadOnly="True" ToolTip="{l:T 'Click here and press the keys, such as Ctrl+Alt+V. Held down in any program, it listens until you let go.'}" />
+                    </DockPanel>
+                    <DockPanel Style="{DynamicResource Row}">
+                        <TextBlock Text="{l:T 'It asks'}" Style="{DynamicResource Label}" Width="130" />
+                        <ComboBox x:Name="bot" HorizontalAlignment="Stretch" ToolTip="{l:T 'The bot that gets what you said with this shortcut, and with the light in the middle of Honey.'}" />
+                    </DockPanel>
+                    <CheckBox x:Name="hold" Content="{l:T 'A bot\'s own shortcut listens too while it is held down'}" ToolTip="{l:T 'Pressed, a bot\'s shortcut opens it as before. Held down, it listens, and what you said goes to that bot.'}" />
+                    <TextBlock x:Name="says" TextWrapping="Wrap" MinHeight="36" Margin="0,8,0,0" />
+                </StackPanel>
+            </ScrollViewer>
+            <ScrollViewer Grid.Column="2" VerticalScrollBarVisibility="Auto">
+                <StackPanel Margin="0,0,8,0">
+                    <TextBlock Text="{l:T 'Microphone'}" Style="{DynamicResource Group}" />
+                    <DockPanel Style="{DynamicResource Row}">
+                        <Button x:Name="micTest" DockPanel.Dock="Right" MinWidth="110" Margin="8,0,0,0" Content="{l:T 'Test'}" ToolTip="{l:T 'Records three seconds and plays them back, so that you hear what the microphone hears.'}" />
+                        <ComboBox x:Name="mic" HorizontalAlignment="Stretch" />
+                    </DockPanel>
+                    <ProgressBar x:Name="level" Style="{DynamicResource Meter}" Maximum="100" Margin="0,0,0,6" />
+                    <TextBlock x:Name="micSays" TextWrapping="Wrap" MinHeight="36" />
+                    <TextBlock Text="{l:T 'Sound output'}" Style="{DynamicResource Group}" Margin="0,10,0,8" />
+                    <DockPanel Style="{DynamicResource Row}">
+                        <Button x:Name="outTest" DockPanel.Dock="Right" MinWidth="110" Margin="8,0,0,0" Content="{l:T 'Test'}" ToolTip="{l:T 'Plays a short sound there.'}" />
+                        <ComboBox x:Name="output" HorizontalAlignment="Stretch" />
+                    </DockPanel>
+                    <CheckBox x:Name="sounds" Content="{l:T 'A short sound when the microphone opens and closes'}" />
+                    <Button x:Name="restart" HorizontalAlignment="Left" Margin="0,10,0,0" Content="{l:T 'Restart the Windows sound service'}"
+                            ToolTip="{l:T 'For when no microphone and no sound output opens (Windows error 1). Windows asks for administrator rights, and the sound of every program stops for a moment.'}" />
+                    <TextBlock x:Name="outSays" TextWrapping="Wrap" MinHeight="36" Margin="0,8,0,0" />
+                </StackPanel>
+            </ScrollViewer>
+        </Grid>
+    </DockPanel>
+</UserControl>

@@ -1,0 +1,135 @@
+using System;
+using System.ComponentModel;
+using System.Diagnostics;
+using System.IO;
+using System.Linq;
+using System.Runtime.InteropServices;
+using System.Threading;
+
+// Sound out of the PC's loudspeakers: what the microphone test recorded, and the short sounds around listening.
+// All of it is called on a worker thread: Windows does not answer while its audio service is stuck.
+static class Sound
+{
+    [StructLayout(LayoutKind.Sequential, Pack = 2)]
+    struct Format { public ushort Tag, Channels; public uint Rate, Bytes; public ushort Block, Bits, Extra; }
+
+    // WAVEHDR. Windows keeps its address while it plays, so it lies outside of what .NET moves around.
+    [StructLayout(LayoutKind.Sequential)]
+    struct Header { public IntPtr Data; public uint Length, Recorded; public IntPtr User; public uint Flags, Loops; public IntPtr Next, Reserved; }
+
+    // WAVEOUTCAPSW, 84 bytes.
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode, Pack = 1)]
+    struct Caps { public ushort Maker, Product; public uint Driver; [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string Name; public uint Formats; public ushort Channels, Reserved; public uint Support; }
+
+    [DllImport("winmm.dll")] static extern uint waveOutGetNumDevs();
+    [DllImport("winmm.dll", CharSet = CharSet.Unicode)] static extern int waveOutGetDevCapsW(UIntPtr which, ref Caps caps, int size);
+    [DllImport("winmm.dll")] static extern int waveOutOpen(out IntPtr device, uint which, ref Format format, IntPtr callback, IntPtr instance, uint flags);
+    [DllImport("winmm.dll")] static extern int waveOutPrepareHeader(IntPtr device, IntPtr header, int size);
+    [DllImport("winmm.dll")] static extern int waveOutUnprepareHeader(IntPtr device, IntPtr header, int size);
+    [DllImport("winmm.dll")] static extern int waveOutWrite(IntPtr device, IntPtr header, int size);
+    [DllImport("winmm.dll")] static extern int waveOutReset(IntPtr device);
+    [DllImport("winmm.dll")] static extern int waveOutClose(IntPtr device);
+
+    static readonly int HeaderSize = Marshal.SizeOf<Header>();
+
+    // What restarts the Windows sound service: stopping the one that lists the devices stops the audio service with it, and
+    // starting the audio service starts both.
+    public static string RestartCommand
+    {
+        get { string net = "\"" + Path.Combine(Environment.SystemDirectory, "net.exe") + "\""; return "/c \"" + net + " stop AudioEndpointBuilder /y & " + net + " start Audiosrv\""; }
+    }
+
+    // For when Windows opens no microphone and no loudspeaker. Windows asks the user for administrator rights. Null: it runs
+    // again, else why not. On a worker thread.
+    public static string Restart()
+    {
+        try
+        {
+            var info = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "cmd.exe"), RestartCommand) { Verb = "runas", UseShellExecute = true, WindowStyle = ProcessWindowStyle.Hidden };
+            using (Process p = Process.Start(info))
+            {
+                if (p == null || !p.WaitForExit(60000)) return Lang.T("The Windows sound service did not come back within a minute.");
+                return p.ExitCode == 0 ? null : Lang.T("The Windows sound service could not be restarted.");
+            }
+        }
+        catch (Win32Exception) { return Lang.T("Not restarted: the administrator rights were not given."); }
+    }
+    public const int Rate = 48000;      // of the sounds that are made here
+
+    // The loudspeakers and headphones that Windows lists now, by name.
+    public static string[] Names()
+    {
+        return Enumerable.Range(0, (int)waveOutGetNumDevs()).Select(i =>
+        {
+            var c = new Caps();
+            return waveOutGetDevCapsW((UIntPtr)(uint)i, ref c, Marshal.SizeOf<Caps>()) == 0 ? c.Name : "number " + i;
+        }).ToArray();
+    }
+
+    // Plays sound of one channel and 16 bits, and comes back when it is over. wanted: the name of the output; empty, or one that
+    // is not there: the one that Windows uses. Null: it was played, else why not, for the user.
+    public static string Play(byte[] pcm, int rate, string wanted)
+    {
+        if (pcm == null || pcm.Length < 2) return null;
+        int which = Array.IndexOf(Names(), wanted ?? "");
+        var f = new Format { Tag = 1, Channels = 1, Rate = (uint)rate, Bytes = (uint)rate * 2, Block = 2, Bits = 16 };
+        IntPtr device;
+        int e = waveOutOpen(out device, unchecked((uint)which), ref f, IntPtr.Zero, IntPtr.Zero, 0);
+        if (e != 0 && which >= 0) e = waveOutOpen(out device, uint.MaxValue, ref f, IntPtr.Zero, IntPtr.Zero, 0);
+        if (e != 0) return Lang.T("The sound output could not be opened (Windows error {0}).", e);
+        IntPtr data = IntPtr.Zero, header = IntPtr.Zero;
+        try
+        {
+            data = Marshal.AllocHGlobal(pcm.Length);
+            header = Marshal.AllocHGlobal(HeaderSize);
+            Marshal.Copy(pcm, 0, data, pcm.Length);
+            Marshal.StructureToPtr(new Header { Data = data, Length = (uint)pcm.Length }, header, false);
+            e = waveOutPrepareHeader(device, header, HeaderSize);
+            if (e == 0) e = waveOutWrite(device, header, HeaderSize);
+            if (e != 0) return Lang.T("The sound output could not be opened (Windows error {0}).", e);
+            // Until Windows says that it is done with it, and no longer than it lasts and a little more.
+            long end = Environment.TickCount64 + pcm.Length * 500L / rate + 1500;
+            while ((Marshal.PtrToStructure<Header>(header).Flags & 1) == 0 && Environment.TickCount64 < end) Thread.Sleep(15);
+            return null;
+        }
+        catch (OutOfMemoryException) { return Lang.T("The sound output could not be opened (Windows error {0}).", 7); }
+        finally
+        {
+            waveOutReset(device);
+            if (header != IntPtr.Zero) waveOutUnprepareHeader(device, header, HeaderSize);
+            waveOutClose(device);
+            if (header != IntPtr.Zero) Marshal.FreeHGlobal(header);
+            if (data != IntPtr.Zero) Marshal.FreeHGlobal(data);
+        }
+    }
+
+    // Notes one after the other, each swelling quickly and fading: hz and ms in turn.
+    public static byte[] Notes(params int[] hzAndMs)
+    {
+        int total = 0;
+        for (int i = 1; i < hzAndMs.Length; i += 2) total += Rate * hzAndMs[i] / 1000;
+        var pcm = new byte[total * 2];
+        int at = 0;
+        for (int n = 0; n + 1 < hzAndMs.Length; n += 2)
+        {
+            int count = Rate * hzAndMs[n + 1] / 1000;
+            for (int i = 0; i < count; i++, at++)
+            {
+                double rise = Math.Min(1, i / (Rate * .006)), fade = Math.Exp(-4.0 * i / count);
+                short v = (short)(Math.Sin(2 * Math.PI * hzAndMs[n] * i / Rate) * rise * fade * 7000);
+                pcm[at * 2] = (byte)v; pcm[at * 2 + 1] = (byte)(v >> 8);
+            }
+        }
+        return pcm;
+    }
+
+    // The sound of the test: one clear note that rings out.
+    public static byte[] Ding { get { return Notes(1320, 600); } }
+
+    // The microphone opens, or closes: two short notes, up or down. Nobody waits for it.
+    public static void Cue(bool opens, string wanted)
+    {
+        byte[] pcm = opens ? Notes(660, 70, 990, 90) : Notes(990, 70, 660, 90);
+        ThreadPool.QueueUserWorkItem(_ => Play(pcm, Rate, wanted));
+    }
+}

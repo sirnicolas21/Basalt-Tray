@@ -20,13 +20,40 @@ static class Speech
         { Timeout = Timeout.InfiniteTimeSpan, MaxResponseContentBufferSize = 1024 * 1024 };
 
     // The words in a recording, as one line. Empty: there were none. seconds: how long it is. language: "auto", or as in "el".
-    // wait: in ms. On a worker thread. What goes wrong is thrown as Server's requests throw it, and Why has the words for it.
-    public static string Hear(string at, string key, byte[] wav, double seconds, string language, int wait)
+    // words: names and terms that the model should know how to write. second: another language that is spoken too, or empty.
+    // wait: in ms, for each time it is sent. On a worker thread. What goes wrong is thrown as Server's requests throw it, and
+    // Why has the words for it.
+    public static string Hear(string at, string key, byte[] wav, double seconds, string language, int wait, string words = "", string second = "")
+    {
+        // With two languages the model finds out which one it hears. A word or two it can take for any language on earth, and
+        // writes them down in that one: then it is asked again, for the usual one.
+        bool two = language != "auto" && second.Length > 0 && second != "auto" && second != language;
+        string answer = Ask(at, key, wav, seconds, two ? "auto" : language, wait, words, two);
+        string heard = two ? Tongue(answer) : "";
+        if (heard.Length > 0 && !Is(heard, language) && !Is(heard, second)) answer = Ask(at, key, wav, seconds, language, wait, words, false);
+        return Words(answer);
+    }
+
+    // The languages as whisper names them in its answers. Other servers give the code.
+    static readonly Dictionary<string, string> Names = new Dictionary<string, string> { { "el", "greek" }, { "en", "english" }, { "de", "german" }, { "fr", "french" },
+        { "es", "spanish" }, { "it", "italian" }, { "pt", "portuguese" }, { "nl", "dutch" }, { "pl", "polish" }, { "tr", "turkish" }, { "ru", "russian" }, { "uk", "ukrainian" },
+        { "bg", "bulgarian" }, { "ro", "romanian" }, { "sv", "swedish" }, { "ja", "japanese" }, { "zh", "chinese" } };
+
+    static bool Is(string heard, string code) { string name; return heard == code || Names.TryGetValue(code, out name) && heard == name; }
+
+    // The language that the answer says was spoken. Empty: it does not say.
+    static string Tongue(string answer)
+    {
+        object v;
+        return Json.Object(answer).TryGetValue("language", out v) ? (v as string ?? "").Trim().ToLowerInvariant() : "";
+    }
+
+    static string Ask(string at, string key, byte[] wav, double seconds, string language, int wait, string words, bool which)
     {
         HttpRequestException last = null;
         foreach (string path in Paths)
         {
-            try { return Words(Send(at + path, key, wav, seconds, language, wait)); }
+            try { return Send(at + path, key, wav, seconds, language, wait, words, which); }
             catch (HttpRequestException e) when (e.StatusCode == System.Net.HttpStatusCode.NotFound) { last = e; }      // not at this path
         }
         throw last;
@@ -39,10 +66,15 @@ static class Speech
         catch (Exception e) when (e is HttpRequestException || e is TimeoutException || e is IOException || e is System.Text.Json.JsonException) { return Why(e); }
     }
 
-    static string Send(string url, string key, byte[] wav, double seconds, string language, int wait)
+    // which: the answer is to say which language was spoken. whisper.cpp would work out how likely each one is, which takes a
+    // second more and is not needed.
+    static string Send(string url, string key, byte[] wav, double seconds, string language, int wait, string words, bool which)
     {
-        var fields = new Dictionary<string, string> { { "model", "whisper-1" }, { "response_format", "json" }, { "temperature", "0" } };
+        var fields = new Dictionary<string, string> { { "model", "whisper-1" }, { "response_format", which ? "verbose_json" : "json" }, { "temperature", "0" } };
+        if (which) fields["no_language_probabilities"] = "true";
         if (language != "auto") fields["language"] = language;
+        words = new string((words ?? "").Select(c => char.IsControl(c) ? ' ' : c).ToArray()).Trim();
+        if (words.Length > 0) fields["prompt"] = words;
         // Whisper listens to half a minute at a time, however short the recording is. whisper.cpp can be told to listen to less,
         // which is faster. Less than two thirds makes it mishear. Other servers do not know this word, and leave it.
         if (seconds <= 12) fields["audio_ctx"] = "1000";

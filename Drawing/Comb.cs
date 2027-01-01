@@ -27,7 +27,7 @@ class Comb
     sealed class Disc
     {
         public PointF[] Cells, Hole;        // row by row, and the ones that are left out in the middle
-        public float[] Turn;                // where each comes when the comb fills up, from 0 to 1: outward
+        public float[] Turn;                // where each comes when the comb fills up, from 0 to 1: from the rim inward
         public float Reach;                 // how far out the farthest is
         static readonly Dictionary<int, Disc> known = new Dictionary<int, Disc>();
 
@@ -56,7 +56,8 @@ class Comb
             int hole = Enumerable.Range(7, Math.Max(1, count / 8)).FirstOrDefault(h => whole(h) && whole(h + count));
             if (hole == 0) hole = 7;
             Hole = all.Take(hole).Select(At).ToArray();
-            var used = all.Skip(hole).Take(count).Select((c, i) => (c, Turn: (i + 1f) / count)).OrderBy(c => c.c.Row).ThenBy(c => c.c.Col).ToArray();
+            // From the rim to the middle: the last cells to come lie around the light, where it shows that some are still missing.
+            var used = all.Skip(hole).Take(count).Select((c, i) => (c, Turn: (float)(count - i) / count)).OrderBy(c => c.c.Row).ThenBy(c => c.c.Col).ToArray();
             Cells = used.Select(c => At(c.c)).ToArray();
             Turn = used.Select(c => c.Turn).ToArray();
             Reach = (float)Math.Sqrt(all[hole + count - 1].Far);
@@ -82,7 +83,7 @@ class Comb
     public IEnumerable<PointF> Hole { get { return disc == null ? new PointF[0] : disc.Hole.Select(OnDisc); } }
     PointF OnDisc(PointF c) { return new PointF(Block.Width / 2 + c.X * (Wide + Gap), Block.Height / 2 + c.Y * (Wide + Gap)); }
 
-    // Where a cell comes in the order of filling, in columns: a column is full when its last row is. A round one fills outward.
+    // Where a cell comes in the order of filling, in columns: a column is full when its last row is. A round one fills from its rim to its middle.
     public float Turn(int i) { return disc != null ? disc.Turn[i] * Cols : i % Cols + (i / Cols + 1f) / Rows; }
 
     // The widest cell with which this many fit in the space.

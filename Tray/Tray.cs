@@ -108,7 +108,13 @@ class Tray : ApplicationContext
         overlay = new Overlay(server, settings) { Whole = menu };
         comb = new Honeycomb(settings, menu, overlay);
         ear = new Ear(data, settings);
-        comb.Talk = held => { if (!Hears || picking || quitting || botsWindow != null) return false; Lit(held); return true; };
+        comb.Talk = held =>
+        {
+            if (picking || quitting || botsWindow != null) return false;
+            if (!Hears) { Unheard(); return false; }
+            Lit(held);
+            return true;
+        };
         server.Exited += line => Later(() => OnCrash(line));
 
         version = new Ui.Entry { Text = "Basalt", IsEnabled = false };
@@ -345,7 +351,7 @@ class Tray : ApplicationContext
             others.Activate();
             return;
         }
-        var w = others = new ServersWindow(settings, server, page) { Follow = Follow, Voice = Voice, Hears = () => ear.Installed, Changed = Refollow, Kept = () => { if (botsWindow != null) botsWindow.Ask(); } };
+        var w = others = new ServersWindow(settings, server, page) { Follow = Follow, Voice = new VoicePage.Links { Install = Voice, Installed = () => ear.Installed, Version = () => ear.Version, Running = () => ear.Running, Rekey = Rekey }, Changed = Refollow, Kept = () => { if (botsWindow != null) botsWindow.Ask(); } };
         signals.Watch(w);
         w.Closed += (s, e) => others = null;
         w.Show();
@@ -367,7 +373,8 @@ class Tray : ApplicationContext
     // Takes the shortcuts that the bots have. What another program holds already is told once.
     void Rekey()
     {
-        string not = string.Join(", ", hotkeys.Use(settings.Bots.Select(b => b.Hotkey).ToArray()));
+        // After the bots' comes the one that only listens.
+        string not = string.Join(", ", hotkeys.Use(settings.Bots.Select(b => b.Hotkey).Concat(new[] { settings.VoiceKey }).ToArray()));
         if (not != taken && not.Length > 0) Balloon(Lang.T("Another program has the shortcut {0}. Pick another one under Quick ask, Bots….", not), ToolTipIcon.Warning);
         taken = not;
         Name();
@@ -376,14 +383,15 @@ class Tray : ApplicationContext
     // A bot's shortcut, in any program. In front of the user the window is closed by it.
     async void Pressed(int which)
     {
-        if (picking || quitting || botsWindow != null || which >= settings.Bots.Count) return;
+        if (picking || quitting || botsWindow != null || which > settings.Bots.Count) return;
+        if (which == settings.Bots.Count) { if (Hears) Lit(KeysDown); else Unheard(); return; }      // the shortcut that only listens
         picking = true;
         try
         {
             Settings.Bot bot = settings.Bots[which];
             IntPtr from = Native.GetForegroundWindow();
             // Held down, the shortcut is a microphone button. Pressed, or held with nothing said, it is what it was.
-            string said = await Listen(KeysDown, 350);
+            string said = settings.VoiceHold ? await Listen(KeysDown, 350) : null;
             if (quitting) return;
             if (said != null) { if (said.Length > 0) await Spoken(bot, said, from); return; }
             AskWindow open = Asked(bot);
@@ -425,8 +433,10 @@ class Tray : ApplicationContext
     static readonly int[] holdKeys = { 0x10, 0x11, 0x12, 0x5B, 0x5C };      // Shift, Ctrl, Alt and the two Windows keys
     static bool KeysDown() { return holdKeys.Any(Native.Held); }
 
-    // Something writes down what is said: a server that has the tag for voice, or this PC's own speech program.
-    bool Hears { get { return settings.Heard != null || ear.Installed; } }
+    // Something writes down what is said: a speech server on another PC, or this PC's own speech program.
+    bool Hears { get { return settings.Hearing.Length > 0 || ear.Installed; } }
+
+    void Unheard() { Balloon(Lang.T("Voice input is not set up yet. Click here to set it up."), ToolTipIcon.Info, null, () => ShowServers(3)); }
 
     // What the bar, the honeycomb and a note at the foot of the screen say while the microphone is open. Null: no longer.
     void Hearing(string text, Color ink)
@@ -451,13 +461,23 @@ class Tray : ApplicationContext
         if (!Hears) return null;
         for (long end = Environment.TickCount64 + wait; Environment.TickCount64 < end; await Task.Delay(20)) if (!held()) return null;
         if (quitting) return null;
-        Settings.Remote far = settings.Heard;
+        string far = settings.Hearing, wanted = settings.VoiceMic, known = settings.VoiceWords, tongue = settings.VoiceLanguage, also = settings.VoiceSecond, output = settings.VoiceOut;
+        bool sounds = settings.VoiceSounds;
         // Windows opens and closes the microphone on another thread, and is waited for only so long: while its audio service is
         // stuck, such a call does not come back, and the tray must not wait with it. One that is still out is not followed by a second.
         string stuck = Lang.T("Windows does not open the microphone: its audio service does not answer.");
         if (opening != null && !opening.IsCompleted) { Balloon(stuck, ToolTipIcon.Warning); return null; }
         string why = null;
-        Task<Mic> open = opening = Task.Run(() => { string w; Mic m = Mic.Start(out w); why = w; return m; });
+        Task<Mic> open = opening = Task.Run(() =>
+        {
+            // What Windows said of each microphone is kept, for when none opens or another than the default records.
+            var log = new List<string>();
+            string w;
+            Mic m = Mic.Start(out w, s => log.Add(DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + " " + s), wanted);
+            why = w;
+            try { File.WriteAllLines(Place.Ready(Place.Log(data, "microphone.log")), log); } catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) { }
+            return m;
+        });
         if (await Task.WhenAny(open, Task.Delay(4000)) != open)
         {
             _ = open.ContinueWith(t => { if (t.Status == TaskStatus.RanToCompletion && t.Result != null) t.Result.Dispose(); });      // should it open after all
@@ -473,11 +493,12 @@ class Tray : ApplicationContext
         Task closing;
         try
         {
-            if (far == null) ThreadPool.QueueUserWorkItem(_ => ear.Start());        // it reads its model meanwhile
-            if (!quitting) Hearing(Lang.T("Listening… let go to ask"), Red);
+            if (far.Length == 0) ThreadPool.QueueUserWorkItem(_ => ear.Start());        // it reads its model meanwhile
+            if (sounds) Sound.Cue(true, output);
+            if (!quitting) Hearing(mic.Name == null ? Lang.T("Listening… let go to ask") : Lang.T("Listening with {0}… let go to ask", mic.Name), Red);
             while (held() && !quitting && mic.Seconds < Mic.Longest) await Task.Delay(30);
         }
-        finally { recording = null; closing = Task.Run(() => { wav = mic.Stop(out seconds, out spoken); }); }
+        finally { recording = null; closing = Task.Run(() => { wav = mic.Stop(out seconds, out spoken); }); if (sounds && !quitting) Sound.Cue(false, output); }
         if (await Task.WhenAny(closing, Task.Delay(4000)) != closing)
         {
             if (!quitting) { Hearing(null, Red); Balloon(stuck, ToolTipIcon.Warning); }
@@ -492,9 +513,9 @@ class Tray : ApplicationContext
         {
             try
             {
-                string at = far != null ? far.Address : ear.Ready(30000);
+                string at = far.Length > 0 ? far : ear.Ready(30000);
                 if (at == null) wrong = Lang.T("The speech program did not start. Details are in logs\\voice.log.");
-                else words = Speech.Hear(at, far != null ? far.Key : "", wav, seconds, "auto", 20000 + (int)(seconds * 2000));
+                else words = Speech.Hear(at, "", wav, seconds, tongue, 20000 + (int)(seconds * 2000), known, also);
             }
             catch (Exception e) when (e is HttpRequestException || e is TimeoutException || e is IOException || e is System.Text.Json.JsonException) { wrong = Speech.Why(e); }
         });
@@ -516,7 +537,7 @@ class Tray : ApplicationContext
         if (!quitting) OpenAsk(bot, text, from, said);
     }
 
-    // The honeycomb's light is held down: the first bot is asked.
+    // The honeycomb's light is held down, or the shortcut that only listens: the bot that voice is set to is asked.
     async void Lit(Func<bool> held)
     {
         if (picking || quitting || settings.Bots.Count == 0) return;
@@ -525,29 +546,17 @@ class Tray : ApplicationContext
         {
             IntPtr from = Native.GetForegroundWindow();
             string said = await Listen(held, 0);
-            if (!string.IsNullOrEmpty(said) && !quitting) await Spoken(settings.Bots[0], said, from);
+            if (!string.IsNullOrEmpty(said) && !quitting) await Spoken(settings.Talked, said, from);
         }
         finally { picking = false; }
     }
 
-    // Gives a server the tag for voice. r: null for this PC, which gets its speech program for that when it has none.
-    // Returns what to tell the user, or null when it is on the list no longer.
-    string Voice(Settings.Remote r)
+    // Gets this PC its speech program, after a question. Returns what to tell the user meanwhile.
+    string Voice()
     {
-        if (r != null)
-        {
-            string at = r.Address;
-            if (!settings.Servers.Any(x => x.Address == at)) return null;
-            settings.Hearing = at;
-            settings.Save();
-            return Lang.T("{0} writes down what you say now. Hold a bot's shortcut, speak, and let go.", r.Name);
-        }
-        // The tag leaves the server that has it only once this PC can do it: after a no to the download, or one that fails,
-        // voice goes on as it was.
-        Action mine = () => { if (settings.Hearing.Length == 0) return; settings.Hearing = ""; settings.Save(); };
-        if (ear.Installed) { mine(); return Lang.T("This PC writes down what you say now. Hold a bot's shortcut, speak, and let go."); }
+        if (ear.Installed) return Lang.T("The speech program is on this PC already.");
         if (busy) return Lang.T("Another job is running. Try again when it is done.");
-        Work(Lang.T("Setting up voice input"), j => { Outcome o = ear.Install(j); if (o.Error == null && !o.Declined) Later(mine); return o; }, false);
+        Work(Lang.T("Setting up voice input"), ear.Install, false);
         return Lang.T("Voice input is being set up on this PC.");
     }
 
@@ -682,7 +691,7 @@ class Tray : ApplicationContext
         free.Text = Lang.T("Free GPU now");
         pause.Text = Lang.T("Pause (keep GPU free)");
         overlay.Menu.Text = Lang.T("Overlay");
-        combItem.Text = Lang.T("Floating honeycomb");
+        combItem.Text = Lang.T("Honey");
         startStop.Text = busy ? Lang.T("Cancel") : server.Running ? Lang.T("Stop") : Lang.T("Start");
         restart.Text = Lang.T("Restart");
         configure.Text = Lang.T("Settings…");

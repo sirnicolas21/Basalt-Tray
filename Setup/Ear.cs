@@ -40,6 +40,15 @@ sealed class Ear
     string Program { get { return Path.Combine(Home, Exe); } }
     string ModelFile { get { return Path.Combine(folder, Model); } }
     public bool Installed { get { return File.Exists(Program) && File.Exists(ModelFile); } }
+    // Which release of the speech program is here. Empty: none, or it does not say.
+    public string Version
+    {
+        get
+        {
+            try { return File.ReadAllText(Path.Combine(Home, "version.txt")).Trim(); }
+            catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) { return ""; }
+        }
+    }
     public bool Running
     {
         get

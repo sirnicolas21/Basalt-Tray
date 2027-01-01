@@ -54,8 +54,18 @@ class Settings
     // The address of the server that has the tag for voice: it writes down what is said into the microphone. Basalt cannot, so
     // this is a speech server, which may be on the same PC as a Basalt and then is one entry with both tags. Empty: this PC's
     // own speech program, when it has one.
+    // Voice input. Hearing: the address of a speech server on another PC; empty: this PC's own speech program.
     public string Hearing = "";
-    public Remote Heard { get { string use = Hearing; return use.Length == 0 ? null : Servers.FirstOrDefault(r => r.Address == use); } }
+    public string VoiceLanguage = "auto";       // what is mostly spoken, as the speech model names it: el, en… auto: it finds out itself
+    public string VoiceSecond = "";             // another language that is spoken too. Empty: none. Then the model finds out which of the two
+    public string VoiceWords = "";              // names and terms that it should know how to write
+    public string VoiceKey = "";                // a shortcut that only listens, as Hotkey reads it. Empty: none
+    public string VoiceBot = "";                // the bot that it and the honeycomb's light ask. Empty: the first one
+    public bool VoiceHold = true;               // a bot's own shortcut listens too while it is held down
+    public string VoiceMic = "", VoiceOut = ""; // the microphone and the loudspeaker by their names. Empty: the ones that Windows uses
+    public bool VoiceSounds = true;             // a short sound when the microphone opens and when it closes
+    public static readonly string[] VoiceLanguages = { "auto", "el", "en", "de", "fr", "es", "it", "pt", "nl", "pl", "tr", "ru", "uk", "bg", "ro", "sv", "ja", "zh" };
+    public Bot Talked { get { return Bots.FirstOrDefault(b => b.Name == VoiceBot) ?? Bots[0]; } }
 
     // An address as it is typed, such as 192.168.1.20, pc:11434 or https://basalt.example.com, in the one form
     // that is kept. Null when it cannot be one. Without a port it is 11434, which is what the tray gives Basalt, or 443 for https.
@@ -208,7 +218,7 @@ class Settings
         Place = s.Place; Opacity = s.Opacity; DragX = s.DragX; DragY = s.DragY; Monitor = s.Monitor;
         Comb = s.Comb; CombX = s.CombX; CombY = s.CombY; CombMonitor = s.CombMonitor;
         AskWidth = s.AskWidth; AskHeight = s.AskHeight; TermWidth = s.TermWidth; TermHeight = s.TermHeight; TermShell = s.TermShell;
-        if (Servers.Count == 0 && s.Servers.Count > 0) { Servers = s.Servers; Hearing = s.Hearing; }
+        if (Servers.Count == 0 && s.Servers.Count > 0) Servers = s.Servers;
         if (Memory == null) { Memory = s.Memory; Bots = s.Bots; }
         if (Search.Length == 0) Search = s.Search;
     }
@@ -259,8 +269,6 @@ class Settings
         string named = Get(far, "use", "").Trim(), use = Address(named) ?? "";
         Servers = all;
         Following = all.Any(r => r.Address == use) ? use : "";
-        string hears = Address(Get(far, "voice", "").Trim()) ?? "";
-        Hearing = all.Any(r => r.Address == hears) ? hears : "";
         Stray = named.Length > 0 && Following.Length == 0 ? named : null;
         var quick = d.TryGetValue("ask", out o) ? o as Dictionary<string, object> : null;
         quick = quick ?? new Dictionary<string, object>();
@@ -339,6 +347,21 @@ class Settings
         CombMonitor = Get(comb, "monitor", "");
         CombX = Between(Get(comb, "x", 9800), 0, 10000);
         CombY = Between(Get(comb, "y", 9500), 0, 10000);
+        var voice = d.TryGetValue("voice", out o) ? o as Dictionary<string, object> : null;
+        voice = voice ?? new Dictionary<string, object>();
+        Hearing = Address(Get(voice, "server", "").Trim(), 8080) ?? "";
+        VoiceLanguage = Get(voice, "language", "auto");
+        if (Array.IndexOf(VoiceLanguages, VoiceLanguage) < 0) VoiceLanguage = "auto";
+        VoiceSecond = Get(voice, "second", "");
+        if (VoiceSecond == "auto" || VoiceSecond == VoiceLanguage || Array.IndexOf(VoiceLanguages, VoiceSecond) < 0) VoiceSecond = "";
+        VoiceWords = Get(voice, "words", "");
+        if (VoiceWords.Length > 400) VoiceWords = VoiceWords.Substring(0, 400);
+        VoiceKey = Hotkey.Normal(Get(voice, "hotkey", "")) ?? "";
+        VoiceBot = Get(voice, "bot", "");
+        VoiceHold = Get(voice, "botHotkeys", true);
+        VoiceMic = Get(voice, "microphone", "");
+        VoiceOut = Get(voice, "output", "");
+        VoiceSounds = Get(voice, "sounds", true);
     }
 
     static T Get<T>(Dictionary<string, object> d, string key, T fallback)
@@ -417,7 +440,6 @@ class Settings
             "  },",
             "  \"servers\": {",
             "    \"use\": " + Quote(Following) + ",",
-            "    \"voice\": " + Quote(Hearing) + ",",
             "    \"list\": [" + (servers.Count == 0 ? "]" : Environment.NewLine + string.Join(Environment.NewLine, servers) + Environment.NewLine + "    ]"),
             "  },",
             "  \"ask\": {",
@@ -459,6 +481,18 @@ class Settings
             "    \"locked\": " + Bool(Locked) + ",",
             "    \"dragX\": " + DragX + ",",
             "    \"dragY\": " + DragY,
+            "  },",
+            "  \"voice\": {",
+            "    \"server\": " + Quote(Hearing) + ",",
+            "    \"language\": " + Quote(VoiceLanguage) + ",",
+            "    \"second\": " + Quote(VoiceSecond) + ",",
+            "    \"words\": " + Quote(VoiceWords) + ",",
+            "    \"hotkey\": " + Quote(VoiceKey) + ",",
+            "    \"bot\": " + Quote(VoiceBot) + ",",
+            "    \"botHotkeys\": " + Bool(VoiceHold) + ",",
+            "    \"microphone\": " + Quote(VoiceMic) + ",",
+            "    \"output\": " + Quote(VoiceOut) + ",",
+            "    \"sounds\": " + Bool(VoiceSounds),
             "  },",
             "  \"honeycomb\": {",
             "    \"show\": " + Bool(Comb) + ",",

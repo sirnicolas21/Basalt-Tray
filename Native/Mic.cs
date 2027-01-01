@@ -11,6 +11,10 @@ sealed class Mic : IDisposable
     [StructLayout(LayoutKind.Sequential, Pack = 2)]
     struct Format { public ushort Tag, Channels; public uint Rate, Bytes; public ushort Block, Bits, Extra; }
 
+    // WAVEINCAPSW, 80 bytes.
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode, Pack = 1)]
+    struct Caps { public ushort Maker, Product; public uint Driver; [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string Name; public uint Formats; public ushort Channels, Reserved; }
+
     // WAVEHDR. Windows keeps its address while it records, so it lies outside of what .NET moves around.
     [StructLayout(LayoutKind.Sequential)]
     struct Header { public IntPtr Data; public uint Length, Recorded; public IntPtr User; public uint Flags, Loops; public IntPtr Next, Reserved; }
@@ -23,6 +27,9 @@ sealed class Mic : IDisposable
     [DllImport("winmm.dll")] static extern int waveInStop(IntPtr device);
     [DllImport("winmm.dll")] static extern int waveInReset(IntPtr device);
     [DllImport("winmm.dll")] static extern int waveInClose(IntPtr device);
+    [DllImport("winmm.dll")] static extern uint waveInGetNumDevs();
+    [DllImport("winmm.dll", CharSet = CharSet.Unicode)] static extern int waveInGetDevCapsW(UIntPtr which, ref Caps caps, int size);
+    [DllImport("winmm.dll", CharSet = CharSet.Unicode)] static extern int waveInGetErrorTextW(int error, System.Text.StringBuilder text, int size);
 
     static readonly int HeaderSize = Marshal.SizeOf<Header>();
     const int Room = Rate * 2 * Longest;
@@ -32,34 +39,83 @@ sealed class Mic : IDisposable
 
     Mic() { }
 
-    // Begins to record. Null when no microphone could be opened: why says so, for the user.
-    public static Mic Start(out string why)
+    // Begins to record. Null when no microphone could be opened: why says so, for the user. say gets what happened at each
+    // microphone that was tried, for the log.
+    //
+    // wanted: the name of the microphone to record with. Empty, or one that is not there: the one that Windows has as its
+    // default, in whatever form that records: Windows turns it into this one. One that is switched off, a wireless headset
+    // for one, is listed but does not open: then the others are tried.
+    public static Mic Start(out string why, Action<string> say = null, string wanted = "")
     {
         why = null;
+        say = say ?? (s => { });
+        string[] names = Names();
+        int count = names.Length, first = 0, asked = Array.IndexOf(names, wanted ?? "");
+        say("Windows lists " + count + " microphone(s): " + string.Join(", ", names) + (asked >= 0 ? ". Asked for: " + wanted : ""));
+        if (count == 0) { why = Lang.T("No microphone was found."); return null; }
+        int[] order = (asked >= 0 ? new[] { asked, -1 } : new[] { -1 }).Concat(Enumerable.Range(0, count).Where(i => i != asked)).ToArray();
+        foreach (int which in order)
+        {
+            string step;
+            int e;
+            Mic m = Open(which, out e, out step);
+            string name = which < 0 ? "the default microphone" : names[which];
+            if (m != null)
+            {
+                if (which != order[0]) { m.Name = which < 0 ? Lang.T("Windows' own microphone") : names[which]; say("Recording with " + name + " in its place."); }
+                return m;
+            }
+            var text = new System.Text.StringBuilder(256);
+            waveInGetErrorTextW(e, text, text.Capacity);
+            say(name + " did not open: " + step + " gave error " + e + " (" + text + ")");
+            if (which == order[0]) first = e;
+        }
+        why = first == 2 || first == 6 ? Lang.T("No microphone was found.") : Lang.T("No microphone could be opened (Windows error {0}). Details are in logs\\microphone.log.", first);
+        return null;
+    }
+
+    // The name of the microphone that is recorded, when it is not the one that was asked for.
+    public string Name { get; private set; }
+
+    // The microphones that Windows lists now, by name.
+    public static string[] Names() { return Enumerable.Range(0, (int)waveInGetNumDevs()).Select(Called).ToArray(); }
+
+    // How loud the loudest moment of a recording is, from 0 to 100.
+    public static int Loudest(byte[] wav)
+    {
+        int most = 0;
+        for (int i = 44; i + 1 < wav.Length; i += 2) most = Math.Max(most, Math.Abs((int)(short)(wav[i] | wav[i + 1] << 8)));
+        return Math.Min(100, most * 100 / 32767);
+    }
+
+    static string Called(int which)
+    {
+        var c = new Caps();
+        return waveInGetDevCapsW((UIntPtr)(uint)which, ref c, Marshal.SizeOf<Caps>()) == 0 ? c.Name : "number " + which;
+    }
+
+    // which: -1 for the default. e and step say what Windows refused.
+    static Mic Open(int which, out int e, out string step)
+    {
         var m = new Mic();
         var f = new Format { Tag = 1, Channels = 1, Rate = Rate, Bytes = Rate * 2, Block = 2, Bits = 16 };
-        // The device that Windows has as its default, in whatever form that records: Windows turns it into this one.
-        int e = waveInOpen(out m.device, uint.MaxValue, ref f, IntPtr.Zero, IntPtr.Zero, 0);
-        if (e != 0)
-        {
-            m.device = IntPtr.Zero;
-            why = e == 2 || e == 6 ? Lang.T("No microphone was found.") : Lang.T("The microphone could not be opened (Windows error {0}).", e);
-            return null;
-        }
+        step = "waveInOpen";
+        e = waveInOpen(out m.device, unchecked((uint)which), ref f, IntPtr.Zero, IntPtr.Zero, 0);
+        if (e != 0) { m.device = IntPtr.Zero; return null; }
         try
         {
             // One piece of room for all of it. Stop gets back what was filled.
             m.sound = Marshal.AllocHGlobal(Room);
             m.header = Marshal.AllocHGlobal(HeaderSize);
             Marshal.StructureToPtr(new Header { Data = m.sound, Length = Room }, m.header, false);
+            step = "waveInPrepareHeader";
             e = waveInPrepareHeader(m.device, m.header, HeaderSize);
-            if (e == 0) e = waveInAddBuffer(m.device, m.header, HeaderSize);
-            if (e == 0) e = waveInStart(m.device);
+            if (e == 0) { step = "waveInAddBuffer"; e = waveInAddBuffer(m.device, m.header, HeaderSize); }
+            if (e == 0) { step = "waveInStart"; e = waveInStart(m.device); }
             if (e == 0) return m;
         }
         catch (OutOfMemoryException) { e = 7; }
         m.Dispose();
-        why = Lang.T("The microphone could not be opened (Windows error {0}).", e);
         return null;
     }
 

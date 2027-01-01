@@ -11,7 +11,7 @@ using Point = System.Drawing.Point;
 using Screen = System.Windows.Forms.Screen;
 
 // The overlay's bar as a round honeycomb that floats over the other windows: the experts as its cells, the state as a light in
-// its middle, and the figures as text on two circles around it. It can be dragged, a click on the GPU's figures lists the programs
+// its middle, and the figures as text on two circles around it. It can be dragged by its rim, a click on the GPU's figures lists the programs
 // that hold its memory, and a right click opens the tray menu. It moves only while experts do, or a file or model comes.
 sealed class Honeycomb : Grid
 {
@@ -25,6 +25,7 @@ sealed class Honeycomb : Grid
     readonly Ui.TrayMenu menu;
     readonly HwndSource window;
     bool dragging, moved, pressed;      // pressed: the mouse went down on the GPU's figures
+    bool rim;                           // the mouse went down outside the cells: only there it is taken hold of to be moved
     bool talking;                       // the light in the middle is held down, and the microphone is open
     readonly System.Windows.Threading.DispatcherTimer hold = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(300) };
 
@@ -123,12 +124,15 @@ sealed class Honeycomb : Grid
         dragging = CaptureMouse();
         moved = false;
         grip = e.GetPosition(this);
-        if (Math.Abs(grip.X - Across / 2.0) < 14 && Math.Abs(grip.Y - Across / 2.0) < 14) hold.Start();
+        // The cells and the light are not a handle: a hand that holds the light down to speak never moves it away.
+        double far = Math.Sqrt((grip.X - Across / 2.0) * (grip.X - Across / 2.0) + (grip.Y - Across / 2.0) * (grip.Y - Across / 2.0));
+        rim = far > Cells / 2.0;
+        if (far < 20) hold.Start();
     }
 
     protected override void OnMouseMove(System.Windows.Input.MouseEventArgs e)
     {
-        if (!dragging || talking) return;
+        if (!dragging || !rim || talking) return;
         Point at = System.Windows.Forms.Cursor.Position;
         double s = window.CompositionTarget.TransformToDevice.M11;      // the scale changes on the way to another monitor
         Rectangle b = Native.Area(Handle);

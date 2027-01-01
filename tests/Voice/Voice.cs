@@ -9,6 +9,22 @@ static class T
     static Dictionary<string, object> Seen() { return Json.Object(Get(P + "/seen")); }
     static void Mode(string m, string say = "what was said") { Get(P + "/set?mode=" + m + "&say=" + Uri.EscapeDataString(say)); }
 
+    static void Pump(int ms)
+    {
+        var frame = new System.Windows.Threading.DispatcherFrame();
+        var timer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(ms) };
+        timer.Tick += (s, e) => { timer.Stop(); frame.Continue = false; };
+        timer.Start();
+        System.Windows.Threading.Dispatcher.PushFrame(frame);
+    }
+    // A picture of the page, for whoever looks at how it is laid out: only when TKSHOT names a folder.
+    static void Shot(System.Windows.FrameworkElement of, string name)
+    {
+        string to = Environment.GetEnvironmentVariable("TKSHOT"); if (string.IsNullOrEmpty(to)) return;
+        Pump(200); Directory.CreateDirectory(to);
+        using (var b = Wpf.Picture(System.Windows.Window.GetWindow(of).Content as System.Windows.FrameworkElement, 1)) b.Save(Path.Combine(to, name + "-" + (Lang.T("Voice") == "Voice" ? "en" : "el") + ".png"), System.Drawing.Imaging.ImageFormat.Png);
+    }
+
     [STAThread] static int Main(string[] a)
     {
         Console.OutputEncoding = Encoding.UTF8;
@@ -36,9 +52,21 @@ static class T
         Check("        a short one with the word that makes whisper.cpp faster, and no language where that is to be heard", f.ContainsKey("audio_ctx") && !f.ContainsKey("language") && (string)f["response_format"] == "json", string.Join(" ", f.Keys));
         Speech.Hear(P, "speech-key", wav, 40, "el", 5000); f = (Dictionary<string, object>)Seen()["fields"];
         Check("        a long one without it, and a language that is known goes with it", !f.ContainsKey("audio_ctx") && (string)f["language"] == "el", string.Join(" ", f.Keys));
+        Func<int> sent = () => Convert.ToInt32(Seen()["count"]); int before = sent();
+        Get(P + "/set?lang=greek"); Mode("ok", "Test, test."); string two = Speech.Hear(P, "speech-key", wav, 3, "el", 5000, "", "en"); f = (Dictionary<string, object>)Seen()["fields"];
+        Check("of two languages the model finds out which one is spoken, and one of them is taken as it was heard", two == "Test, test." && sent() == before + 1 && !f.ContainsKey("language") && (string)f["response_format"] == "verbose_json"
+            && (string)f["no_language_probabilities"] == "true", sent() - before + " " + string.Join(" ", f.Keys));
+        Get(P + "/set?lang=en"); before = sent(); Speech.Hear(P, "speech-key", wav, 3, "el", 5000, "", "en");
+        Check("        also from a server that names it by its code", sent() == before + 1, sent() - before);
+        Get(P + "/set?lang=finnish"); before = sent(); two = Speech.Hear(P, "speech-key", wav, 3, "el", 5000, "", "en"); f = (Dictionary<string, object>)Seen()["fields"];
+        Check("        what is taken for a third language is written down again, as the usual one", two == "Test, test." && sent() == before + 2 && (string)f["language"] == "el" && (string)f["response_format"] == "json", sent() - before + " " + string.Join(" ", f.Keys));
+        before = sent(); Speech.Hear(P, "speech-key", wav, 3, "el", 5000, "", "el"); f = (Dictionary<string, object>)Seen()["fields"];
+        Check("        a second language that is the usual one is none: it is sent once, as that one", sent() == before + 1 && (string)f["language"] == "el" && (string)f["response_format"] == "json", sent() - before);
+        Get(P + "/set?lang="); before = sent(); two = Speech.Hear(P, "speech-key", wav, 3, "el", 5000, "", "en");
+        Check("        a server that does not say which language it heard is taken at its word", two == "Test, test." && sent() == before + 1, sent() - before);
         Mode("old"); Check("one that listens where whisper.cpp does by itself is found there", Speech.Hear(P, "speech-key", wav, 3, "auto", 5000) == "what was said" && (string)Seen()["path"] == "/inference");
         Mode("noise"); Check("a recording of noise gives no words", Speech.Hear(P, "speech-key", wav, 3, "auto", 5000) == "");
-        Mode("ok"); Check("a server that takes speech may have the tag for voice", Speech.Cannot(P, "speech-key") == null);
+        Mode("ok"); Check("a server that takes speech is one for voice", Speech.Cannot(P, "speech-key") == null);
         Check("        with a wrong key it may not, and that is said", Speech.Cannot(P, "wrong") == Lang.T("The speech server does not accept the key."), Speech.Cannot(P, "wrong"));
         Mode("basalt"); Check("Basalt takes no speech, and that is said", Speech.Cannot(P, "speech-key") == Lang.T("That server does not take speech. Basalt itself cannot: it needs a speech server."), Speech.Cannot(P, "speech-key"));
         Mode("err500"); Check("an error of the server is said with its number", Speech.Cannot(P, "speech-key") == Lang.T("The speech server answered {0}.", 500), Speech.Cannot(P, "speech-key"));
@@ -79,19 +107,71 @@ static class T
         Check("the next time it is started anew", again != null && ear.Running && Speech.Hear(again, "", wav, 3, "auto", 5000) == "heard by the stand-in", again);
         ear.Stop();
 
-        // ---- the tag ----
-        const string far = "http://10.0.0.7:8080";
-        settings.Servers = new List<Settings.Remote> { new Settings.Remote("Speech PC", far, "") }; settings.Hearing = far; settings.Save();
+        // ---- what is set for it ----
+        string other = settings.Bots[1].Name;
+        settings.Hearing = "http://10.0.0.7:8080"; settings.VoiceLanguage = "el"; settings.VoiceSecond = "en"; settings.VoiceWords = "Basalt, Hindsight"; settings.VoiceKey = "Ctrl+Alt+V"; settings.VoiceBot = other;
+        settings.VoiceHold = false; settings.VoiceMic = "A microphone"; settings.VoiceOut = "A loudspeaker"; settings.VoiceSounds = false; settings.Save();
         var read = new Settings(data);
-        Check("the server that has the tag for voice is kept in settings.json", read.Hearing == far && read.Heard != null && read.Heard.Name == "Speech PC" && File.ReadAllText(Path.Combine(data, "settings.json")).Contains("\"voice\": \"" + far + "\""));
-        settings.Servers = new List<Settings.Remote>(); settings.Save(); read = new Settings(data);
-        Check("        and no server has it that is on the list no longer: then it is this PC's", read.Hearing == "" && read.Heard == null);
+        Check("what is set for voice is kept in settings.json", read.Hearing == "http://10.0.0.7:8080" && read.VoiceLanguage == "el" && read.VoiceSecond == "en" && read.VoiceWords == "Basalt, Hindsight" && read.VoiceKey == "Ctrl+Alt+V" && read.Talked.Name == other
+            && !read.VoiceHold && read.VoiceMic == "A microphone" && read.VoiceOut == "A loudspeaker" && !read.VoiceSounds);
+        string file = Path.Combine(data, "settings.json");
+        File.WriteAllText(file, File.ReadAllText(file).Replace("\"language\": \"el\"", "\"language\": \"klingon\"").Replace("\"second\": \"en\"", "\"second\": \"auto\"").Replace("\"bot\": \"" + other + "\"", "\"bot\": \"Nobody\"").Replace("\"hotkey\": \"Ctrl+Alt+V\"", "\"hotkey\": \"V\""));
+        read = new Settings(data);
+        Check("        a language that is none is found out, a bot that is gone is the first one, and a shortcut that is none is none", read.VoiceLanguage == "auto" && read.VoiceSecond == "" && read.Talked == read.Bots[0] && read.VoiceKey == "", read.VoiceLanguage + " " + read.VoiceSecond + " " + read.VoiceKey);
+        Mode("ok"); Speech.Hear(P, "speech-key", wav, 3, "el", 5000, "Basalt,\nHindsight"); f = (Dictionary<string, object>)Seen()["fields"];
+        Check("the words to know go with a recording, in one line", f.ContainsKey("prompt") && (string)f["prompt"] == "Basalt, Hindsight", f.ContainsKey("prompt") ? f["prompt"] : "none");
+        byte[] ding = Sound.Ding, up = Sound.Notes(660, 70, 990, 90); Func<byte[], int, int> peak = (b, i) => Math.Abs((int)(short)(b[i * 2] | b[i * 2 + 1] << 8));
+        Check("the sound of the test is a note that rings out, and the one around listening is short", ding.Length == Sound.Rate * 2 * 600 / 1000 && Enumerable.Range(0, 2000).Max(i => peak(ding, i)) > 4000
+            && Enumerable.Range(ding.Length / 2 - 500, 500).Max(i => peak(ding, i)) < 400 && up.Length == Sound.Rate * 2 * 160 / 1000, ding.Length + " " + up.Length);
+
+        // ---- the page ----
         Shell.Ready();
-        var card = new ServerCard { At = new Settings.Remote("Speech PC", far, ""), Name = "Speech PC", Address = far, Look = new Server.Look() };
-        card.Show(false, true);
-        Check("a speech server on the list is shown as one, with its tag", card.State == Lang.T("Speech server") && card.Ear == Lang.T("Voice"), card.State + " " + card.Ear);
-        card.Show(false, false);
-        Check("        and without the tag as what it is not", card.State == Lang.T("Not a Basalt server") && card.Ear == "", card.State);
+        settings = new Settings(data); settings.Hearing = ""; settings.VoiceKey = ""; settings.VoiceLanguage = "auto"; settings.VoiceMic = ""; settings.VoiceOut = ""; settings.Save();
+        bool here = false; int rekeys = 0;
+        var page = new VoicePage(settings);
+        page.Use(new VoicePage.Links { Installed = () => here, Running = () => false, Version = () => "v9", Install = () => { here = true; return "It comes."; }, Rekey = () => rekeys++ });
+        var ground = new System.Windows.Controls.Border { Child = page, Padding = new System.Windows.Thickness(16, 8, 16, 12), Background = Ui.Cells.Frozen(Shell.Dark ? System.Drawing.Color.FromArgb(32, 32, 32) : System.Drawing.Color.FromArgb(243, 243, 243)) };
+        var host = new System.Windows.Window { Content = ground, Width = 1120, Height = 640, ShowInTaskbar = false, ShowActivated = false, Left = -3000, Top = 0 };
+        host.Show(); Pump(300);
+        Check("without a speech program the page says so, and offers to get it", page.Card.State == Lang.T("Not set up") && page.install.IsEnabled && page.here.Text == Lang.T("Not here yet."), page.Card.State);
+        Shot(page, "voice-none");
+        Wpf.Click(page.install); Pump(100);
+        Check("        once it is here the page says ready, with its release", page.Card.State == Lang.T("Ready") && !page.install.IsEnabled && page.says.Text == "It comes." && page.Card.Facts.Contains("v9"), page.Card.State + " | " + page.says.Text);
+        var key = typeof(VoicePage).GetMethod("Key", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+        key.Invoke(page, new object[] { settings.Bots[0].Hotkey });
+        Check("a shortcut that a bot has is not taken for listening", settings.VoiceKey == "" && page.says.Text.Length > 0 && rekeys == 0, page.says.Text);
+        key.Invoke(page, new object[] { "Ctrl+Alt+V" });
+        Check("        another one is, and the tray is told", settings.VoiceKey == "Ctrl+Alt+V" && page.hotkey.Text == "Ctrl+Alt+V" && rekeys == 1 && new Settings(data).VoiceKey == "Ctrl+Alt+V");
+        Wpf.Click(page.none);
+        Check("        None takes it away again", settings.VoiceKey == "" && page.hotkey.Text == "" && rekeys == 2);
+        page.server.Text = "not an address!"; page.Keep();
+        Check("an address of another PC's speech server that cannot be one is said and not kept", settings.Hearing == "" && page.says.Text == Lang.T("Give the address like 192.168.1.20:8080."), page.says.Text);
+        page.server.Text = "10.0.0.7"; page.words.Text = " Basalt "; page.Keep(); Pump(50);
+        Check("        one that can is, with the port that such servers have, and the page says who writes it down", settings.Hearing == "http://10.0.0.7:8080" && settings.VoiceWords == "Basalt" && page.Card.State == Lang.T("Another PC") && page.Card.Facts.Contains("10.0.0.7"), settings.Hearing + " " + page.Card.State);
+        page.language.SelectedIndex = Array.IndexOf(Settings.VoiceLanguages, "el"); page.bot.SelectedIndex = 2;
+        Check("the language and the bot are kept as they are chosen", new Settings(data).VoiceLanguage == "el" && new Settings(data).Talked.Name == other, new Settings(data).VoiceLanguage);
+        page.second.SelectedIndex = Array.IndexOf(Settings.VoiceLanguages, "en");
+        Check("        a second language too", new Settings(data).VoiceSecond == "en" && page.second.IsEnabled, new Settings(data).VoiceSecond);
+        page.second.SelectedIndex = Array.IndexOf(Settings.VoiceLanguages, "el"); Pump(50);
+        Check("        chosen the same as the usual one, it is none", new Settings(data).VoiceSecond == "" && page.second.SelectedIndex == 0, page.second.SelectedIndex);
+        page.second.SelectedIndex = Array.IndexOf(Settings.VoiceLanguages, "en"); page.language.SelectedIndex = Array.IndexOf(Settings.VoiceLanguages, "en"); Pump(50);
+        Check("        and it is none when the usual one becomes that language", new Settings(data).VoiceLanguage == "en" && new Settings(data).VoiceSecond == "" && page.second.SelectedIndex == 0, page.second.SelectedIndex);
+        page.language.SelectedIndex = 0; Pump(50);
+        Check("        where the language is found out by itself there is no second one to choose", !page.second.IsEnabled && new Settings(data).VoiceLanguage == "auto");
+        page.language.SelectedIndex = Array.IndexOf(Settings.VoiceLanguages, "el"); page.second.SelectedIndex = Array.IndexOf(Settings.VoiceLanguages, "en");
+        string net = "\"" + Path.Combine(Environment.SystemDirectory, "net.exe") + "\"";
+        Check("the button for the Windows sound service stops the two services and starts them, and nothing else", Sound.RestartCommand == "/c \"" + net + " stop AudioEndpointBuilder /y & " + net + " start Audiosrv\"" && page.restart.IsEnabled, Sound.RestartCommand);
+        settings.VoiceMic = "A microphone that is gone"; settings.Save(); Pump(2500); page.Look(); Pump(200);
+        Check("a microphone that was chosen and is not there now stays chosen, and says so", ((string)page.mic.SelectedItem ?? "").StartsWith("A microphone that is gone  (") && page.mic.SelectedIndex > 0 && settings.VoiceMic == "A microphone that is gone", page.mic.SelectedItem);
+        page.mic.SelectedIndex = 0;
+        Check("        the one that Windows uses can be chosen in its place", settings.VoiceMic == "");
+        Shot(page, "voice-far");
+        settings.Hearing = ""; settings.Save(); page.Look(); Pump(100); Shot(page, "voice-ready");
+        page.End(); host.Close();
+        Shell.Ready();
+        var card = new ServerCard { At = new Settings.Remote("Speech PC", "http://10.0.0.7:8080", ""), Name = "Speech PC", Address = "http://10.0.0.7:8080", Look = new Server.Look() };
+        card.Show(false);
+        Check("a speech server on the list of Basalt servers is shown as what it is not", card.State == Lang.T("Not a Basalt server"), card.State);
         Console.WriteLine(bad + " failed"); return bad;
     }
 }

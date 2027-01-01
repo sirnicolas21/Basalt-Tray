@@ -1,11 +1,12 @@
 # A stand-in for a speech server. python fakespeech.py <port> [key]
 # /set?mode=ok|old|basalt|err500|slow|noise|nojson &say=<text> changes how it answers: old listens where whisper.cpp's own server does by itself,
-# basalt answers as Basalt does. /seen says what the last recording came with.
+# basalt answers as Basalt does. &lang=<name> is the language that it says it heard, where it is asked to say. /seen says what the
+# last recording came with, and how many there were.
 import sys, json, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs
 PORT = int(sys.argv[1]); KEY = sys.argv[2] if len(sys.argv) > 2 else ""
-st = {"mode": "ok", "say": "what was said"}; seen = {}
+st = {"mode": "ok", "say": "what was said", "lang": ""}; seen = {"count": 0}
 class H(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
     def log_message(self, *a): pass
@@ -34,9 +35,11 @@ class H(BaseHTTPRequestHandler):
             name = head.split(b'name="')[1].split(b'"')[0].decode(); data = data[:-2] if data.endswith(b"\r\n") else data
             fields[name] = len(data) if name == "file" else data.decode()
             if name == "file": seen.update(riff=data[:4].decode("latin1"), rate=int.from_bytes(data[24:28], "little"))
-        seen.update(fields=fields, path=path, auth=self.headers.get("Authorization", ""))
+        seen.update(fields=fields, path=path, auth=self.headers.get("Authorization", ""), count=seen["count"] + 1)
         if mode == "err500": return self.out(500, {"error": "broken"})
         if mode == "slow": time.sleep(4)
         if mode == "nojson": return self.out(200, b"not json at all")
-        self.out(200, {"text": "  [BLANK_AUDIO] \n" if mode == "noise" else " " + st["say"] + "\n"})
+        answer = {"text": "  [BLANK_AUDIO] \n" if mode == "noise" else " " + st["say"] + "\n"}
+        if fields.get("response_format") == "verbose_json" and st["lang"]: answer.update(task="transcribe", language=st["lang"], duration=3.0, segments=[])
+        self.out(200, answer)
 ThreadingHTTPServer(("127.0.0.1", PORT), H).serve_forever()
