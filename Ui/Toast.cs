@@ -1,20 +1,36 @@
 using System;
+using System.Collections.Generic;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Documents;
 using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Shapes;
+using System.Windows.Threading;
 
 namespace Ui
 {
-    // A short note at the foot of the screen, over all windows. It takes neither the keyboard nor the mouse. It says that the
-    // microphone is open, so that it is never open unseen.
+    // A short note by the mouse, over all windows, that goes where the mouse goes. It takes neither the keyboard nor the mouse.
+    // It says that the microphone is open, so that it is never open unseen, and what the voice says while no window shows that.
     sealed class Toast : Border
     {
-        const int High = 40;        // at 100% scale
+        const int High = 40, Widest = 560;      // at 100% scale
         readonly HwndSource window;
         readonly Ellipse dot = new Ellipse { Width = 12, Height = 12, Margin = new Thickness(0, 1, 10, 0), VerticalAlignment = VerticalAlignment.Center };
-        readonly TextBlock text = new TextBlock { FontSize = 14, VerticalAlignment = VerticalAlignment.Center, Foreground = Cells.Frozen(System.Drawing.Color.White) };
+        readonly TextBlock text = new TextBlock { FontSize = 14, VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.Wrap, MaxWidth = Widest };
+        readonly DispatcherTimer follow = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(30) };
+        static readonly Brush White = Cells.Frozen(System.Drawing.Color.White), Dim = Cells.Frozen(System.Drawing.Color.FromArgb(150, 255, 255, 255)),
+            Now = Cells.Frozen(System.Drawing.Color.FromArgb(255, 96, 104));
+        IList<Wording.Beat> read;       // the words that it shows as they are said
+        int line = -1, at = -1;         // the sentence of them that stands there, and the word that is said now
+        int first;                      // that sentence's first word among them
+        string words = "";
+        bool shown;
+        long raised;                    // when it was put over all windows last
+        System.Drawing.Color ink;
+
+        // What the mouse is on and the note is not to cover, in pixels, for a place of the mouse. Null: nothing, and it stands by the mouse.
+        public Func<System.Drawing.Point, System.Drawing.Rectangle?> Beside = at => null;
 
         public Toast()
         {
@@ -23,10 +39,12 @@ namespace Ui
             BorderBrush = Cells.Frozen(System.Drawing.Color.FromArgb(90, 255, 255, 255));
             BorderThickness = new Thickness(1);
             CornerRadius = new CornerRadius(High / 2.0);
-            Padding = new Thickness(16, 0, 20, 0);
+            Padding = new Thickness(16, 9, 20, 10);
+            MinHeight = High;
             UseLayoutRounding = true;
-            System.Windows.Documents.TextElement.SetFontFamily(this, new FontFamily("Segoe UI Variable Text, Segoe UI"));
-            var row = new StackPanel { Orientation = Orientation.Horizontal };
+            TextElement.SetFontFamily(this, new FontFamily("Segoe UI Variable Text, Segoe UI"));
+            text.Foreground = White;
+            var row = new DockPanel();
             row.Children.Add(dot);
             row.Children.Add(text);
             Child = row;
@@ -36,28 +54,120 @@ namespace Ui
                 WindowStyle = unchecked((int)0x80000000), ExtendedWindowStyle = 0x80 | 0x8000000 | 0x8 | 0x20,
                 PositionX = 0, PositionY = 0, Width = 1, Height = 1, UsesPerPixelOpacity = true
             }) { SizeToContent = SizeToContent.Manual, RootVisual = this };
+            follow.Tick += (s, e) => Place();
         }
 
         public IntPtr Handle { get { return window.Handle; } }
-        public string Words { get { return text.Text; } }
+        public string Words { get { return words; } }
+        // The word that is shown as the one said now. Empty: none.
+        public string Said { get { return read != null && at >= 0 && at < read.Count ? read[at].Word : ""; } }
 
-        // Shows it on the screen where the mouse is, or changes what it says. colour: of its dot.
-        public void Say(string words, System.Drawing.Color colour)
+        // Shows it by the mouse, or changes what it says. colour: of its dot. more: what stands behind the words, less bright.
+        public void Say(string words, System.Drawing.Color colour, string more = null)
         {
-            text.Text = words;
+            read = null;
+            line = at = -1;
+            this.words = words + (string.IsNullOrEmpty(more) ? "" : "  " + more);
+            text.Inlines.Clear();
+            text.Inlines.Add(new Run(words));
+            if (!string.IsNullOrEmpty(more)) text.Inlines.Add(new Run("  " + more) { Foreground = Dim });
+            Dot(colour);
+            Up();
+        }
+
+        // Shows the sentence that the voice says, with the word that it says now in red, what it has said of it in white and what
+        // is to come less bright. now: that word's place among the words. Less than the first: none is said yet. More than the last: all are.
+        public void Read(IList<Wording.Beat> all, int now, System.Drawing.Color colour)
+        {
+            if (all == null || all.Count == 0) return;
+            int at = Math.Max(0, Math.Min(now, all.Count - 1));
+            if (all != read || all[at].Line != line)
+            {
+                read = all;
+                line = all[at].Line;
+                first = at;
+                while (first > 0 && all[first - 1].Line == line) first--;
+                text.Inlines.Clear();
+                var whole = new System.Text.StringBuilder();
+                for (int i = first; i < all.Count && all[i].Line == line; i++)
+                {
+                    text.Inlines.Add(new Run(all[i].Word + " "));
+                    whole.Append(all[i].Word).Append(' ');
+                }
+                words = whole.ToString().TrimEnd();
+                this.at = int.MinValue;
+            }
+            if (now != this.at)
+            {
+                this.at = now;
+                int i = first;
+                foreach (Inline one in text.Inlines) { one.Foreground = i == now ? Now : i < now ? White : Dim; i++; }
+            }
+            Dot(colour);
+            Up();
+        }
+
+        void Dot(System.Drawing.Color colour)
+        {
+            if (colour == ink && dot.Fill != null) return;
+            ink = colour;
             dot.Fill = Cells.Frozen(colour);
-            System.Drawing.Rectangle a = System.Windows.Forms.Screen.FromPoint(System.Windows.Forms.Cursor.Position).WorkingArea;
+        }
+
+        void Up()
+        {
+            Place();
+            if (shown) return;
+            shown = true;
+            Native.Show(Handle, true);
+            Native.KeepOnTop(Handle);
+            raised = Environment.TickCount64;
+            follow.Start();
+        }
+
+        // By the mouse, below it and to its right, where the screen has room for that. On the honeycomb that floats: under that.
+        void Place()
+        {
+            System.Drawing.Point mouse = Pane.Mouse();
+            System.Drawing.Rectangle a = System.Windows.Forms.Screen.FromPoint(mouse).WorkingArea;
             float scale = Native.Scale(a);
-            Measure(new Size(double.PositiveInfinity, High));
-            int wide = (int)Math.Ceiling(DesiredSize.Width * scale) + 2, high = (int)Math.Round(High * scale);
-            var r = new System.Drawing.Rectangle(a.Left + (a.Width - wide) / 2, a.Bottom - high - (int)(56 * scale), wide, high);
+            text.MaxWidth = Math.Max(120, Math.Min(Widest, a.Width / scale - 70));       // a narrow screen has all of it too
+            Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+            int wide = (int)Math.Ceiling(DesiredSize.Width * scale) + 2, high = Math.Max((int)Math.Round(High * scale), (int)Math.Ceiling(DesiredSize.Height * scale));
+            System.Drawing.Rectangle? by = Beside(mouse);
+            int x, y, gap = (int)(8 * scale);
+            if (by != null)
+            {
+                x = by.Value.Left + (by.Value.Width - wide) / 2;
+                y = by.Value.Bottom + gap;
+                if (y + high > a.Bottom) y = by.Value.Top - high - gap;
+            }
+            else
+            {
+                x = mouse.X + 2 * gap;
+                y = mouse.Y + 3 * gap;
+                if (x + wide > a.Right) x = mouse.X - wide - gap;
+                if (y + high > a.Bottom) y = mouse.Y - high - 2 * gap;
+            }
+            var r = new System.Drawing.Rectangle(Math.Max(a.Left, Math.Min(x, a.Right - wide)), Math.Max(a.Top, Math.Min(y, a.Bottom - high)), wide, high);
             // Twice: on a monitor with another scale WPF gives it another size first.
             for (int i = 0; i < 2 && Native.Area(Handle) != r; i++) Native.Put(Handle, r);
-            Native.Show(Handle, true);
+            // Other windows of the tray put themselves over all others now and then: it stays over those.
+            if (!shown || Environment.TickCount64 - raised < 500) return;
+            raised = Environment.TickCount64;
             Native.KeepOnTop(Handle);
         }
 
-        public void Hide() { Native.Show(Handle, false); }
-        public void Close() { window.Dispose(); }
+        public void Hide()
+        {
+            follow.Stop();
+            shown = false;
+            read = null;
+            line = at = -1;
+            words = "";
+            Native.Show(Handle, false);
+        }
+
+        public void Close() { follow.Stop(); window.Dispose(); }
     }
 }

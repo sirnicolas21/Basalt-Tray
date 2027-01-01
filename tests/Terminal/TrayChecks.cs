@@ -49,9 +49,14 @@ static class TrayChecks
         string at = Environment.GetEnvironmentVariable("BASALT_TEST_ASK"), here = T.W + "tray\\";
         if (string.IsNullOrEmpty(at)) { Console.WriteLine("skip  the tray's ways to Quick ask: BASALT_TEST_ASK names no stand-in for the model"); return; }
         if (Directory.Exists(here)) Directory.Delete(here, true); Directory.CreateDirectory(here);
-        // The tray follows the stand-in, so that it asks for no Basalt of its own.
-        var first = new Settings(here) { UpdateOnStart = false, Show = false, TrayUpdates = Renewal.Off, TermShell = "cmd", Language = T.Language, Theme = T.Theme, Servers = new List<Settings.Remote> { new Settings.Remote("Stand-in", at, "") }, Following = at };
+        // The tray follows the stand-in, so that it asks for no Basalt of its own. With its key: the Voice bot is asked something.
+        var first = new Settings(here) { UpdateOnStart = false, Show = false, TrayUpdates = Renewal.Off, TermShell = "cmd", Language = T.Language, Theme = T.Theme, Servers = new List<Settings.Remote> { new Settings.Remote("Stand-in", at, "basalt-key") }, Following = at };
         foreach (Settings.Bot b in first.Bots) b.Hotkey = ""; first.Save(); File.WriteAllText(here + "basalt-args.txt", "--port 18863");
+        // A voice for it: the stand-in for the program that speaks, which says a text as a tone of its length. Nothing is looked for on GitHub.
+        Mouth.Hub = "http://127.0.0.1:9/"; Directory.CreateDirectory(here + "voice\\sherpa"); Directory.CreateDirectory(here + "voice\\kokoro");
+        File.Copy(T.P(T.Files, "sherpa-onnx-offline-tts.exe"), here + "voice\\sherpa\\sherpa-onnx-offline-tts.exe");
+        foreach (string f in new[] { "model.onnx", "voices.bin", "tokens.txt" }) File.WriteAllText(here + "voice\\kokoro\\" + f, "x");
+        foreach (string f in new[] { "lexicon-us-en.txt", "lexicon-gb-en.txt" }) File.WriteAllText(here + "voice\\kokoro\\" + f, "one w ˈ ʌ n\ntwo t ˈ u\nthree θ ɹ ˈ i\nfour f ˈ ɔ ɹ\n");
         Func<string, string, string> line = TermSession.Line; Func<bool> raised = TermSession.Raised; Func<Task<string>> copy = Tray.Selected; string releases = Updater.Releases;
         probe = T.P(T.Files, "ttyprobe.exe"); log = here + "probe.log"; Updater.Releases = "http://127.0.0.1:9/"; Tray.Selected = () => { copies++; return Task.FromResult(selected); };
         TermSession.Line = (shell, nonce) => "\"" + probe + "\" \"" + log + Guid.NewGuid().ToString("N") + "\" say=" + WindowChecks.Hex(WindowChecks.Marks(nonce)) + runs + " raw";
@@ -76,6 +81,42 @@ static class TrayChecks
     {
         runs = "";
         Settings.Bot helper = s.Bots[0], other = s.Bots[1], term = s.Bots.First(b => b.Kind == Settings.Terminal); string still = Lang.T("A command is still running. Once more closes the terminal and ends it.");
+        {
+            // ---- the Voice bot's conversation, which stays ----
+            Settings.Bot spoken = s.Spoken; T.Call(tray, "ShowVoice", false); Rest(300); AskWindow v = T.Get<AskWindow>(tray, "voice");
+            bool there = v != null && v.Kept && v.IsVisible && v.Bot == spoken && asks.Count == 1; Open(helper); bool both = asks.Count == 2 && v.IsVisible && asks.Any(w => w.Bot == helper && w.IsVisible);
+            Open(spoken); bool same = T.Get<AskWindow>(tray, "voice") == v && asks.Count == 2; v.Close(); Rest(200); bool away = !v.IsVisible && T.Get<AskWindow>(tray, "voice") == v && asks.Contains(v);
+            T.Call(tray, "ShowVoice", false); Rest(300); bool back = v.IsVisible;
+            T.Check("the Voice bot has one conversation, in a window beside the other bots'. Closed, it is only put away, and comes back as it was", there && both && same && away && back, there + " " + both + " " + same + " " + away + " " + back);
+            v.End(); foreach (AskWindow w in asks.ToArray()) w.Close(); Rest(200);
+            T.Check("        until it is ended, as when the tray ends", asks.Count == 0 && T.Get<AskWindow>(tray, "voice") == null, asks.Count);
+
+            // What is said to it is answered without a window: the voice says the answer, and the note by the mouse shows it word by word.
+            // In the place of the loudspeakers: it takes as long as the sound is, and no sound comes out.
+            Mouth mouth = T.Get<Mouth>(tray, "mouth"); int sounded = 0;
+            mouth.Player = (pcm, rate, wanted, cut) => { System.Threading.Interlocked.Increment(ref sounded); for (int ms = pcm.Length * 500 / rate, at = 0; at < ms && !cut(); at += 10) System.Threading.Thread.Sleep(10); return null; };
+            string model = Environment.GetEnvironmentVariable("BASALT_TEST_ASK");
+            using (var http = new System.Net.Http.HttpClient()) Task.Run(() => http.GetStringAsync(model + "/set?say=" + Uri.EscapeDataString("One two three four. Four three two one."))).Wait();
+            var notes = new List<string>(); bool seen = false; Server basalt = T.Get<Server>(tray, "server");
+            T.Until(15000, () => basalt.Far != null && basalt.Answers(basalt.Far));     // the tray has looked at the stand-in that it follows
+            T.Call(tray, "Spoken", spoken, "Count to four", IntPtr.Zero);
+            bool done = T.Until(20000, () =>
+            {
+                AskWindow w = T.Get<AskWindow>(tray, "voice"); Ui.Toast note = T.Get<Ui.Toast>(tray, "toast");
+                seen |= w != null && w.IsVisible;
+                string now = note == null ? "" : note.Words + (note.Said.Length > 0 ? " [" + note.Said + "]" : "");
+                if (notes.Count == 0 || notes[notes.Count - 1] != now) notes.Add(now);
+                return w != null && !w.Answering && sounded > 0 && !mouth.Speaking && now == "" && notes.Count > 4;
+            });
+            string all = string.Join(" | ", notes); AskWindow kept = T.Get<AskWindow>(tray, "voice");
+            T.Check("what is said to the Voice bot is answered without a window: the note by the mouse says what becomes of it, with the question behind that",
+                done && !seen && kept != null && notes.Any(x => x.Contains("“Count to four”")) && sounded > 0, done + " " + seen + " " + sounded + " " + all + " / " + (kept == null ? "" : T.Get<TextBlock>(kept, "status").Text));
+            T.Check("        then it shows each sentence that the voice says, and moves from word to word with it, and is gone when all is said",
+                all.Contains("One two three four. [One]") && all.Contains("One two three four. [four.]") && all.Contains("Four three two one. [Four]") && all.Contains("Four three two one. [one.]")
+                && notes.Contains("One two three four. [two]") && notes.IndexOf("One two three four. [two]") < notes.IndexOf("One two three four. [three]") && notes[notes.Count - 1] == "", all);
+            using (var http = new System.Net.Http.HttpClient()) Task.Run(() => http.GetStringAsync(model + "/set?say=")).Wait();
+            if (kept != null) { T.Get<CheckBox>(kept, "remember").IsChecked = false; kept.End(); } Rest(200);
+        }
         Open(term); AskWindow t = Term; bool up = Up(t); int id = up ? Pid(t) : 0; Open(helper); AskWindow n = Note;
         T.Check("another bot gets a window of its own beside the one with the terminal, whose shell goes on", up && asks.Count == 2 && n != null && t.IsVisible && n.IsVisible && Term == t && Pid(t) == id && Alive(id), up + " " + asks.Count);
         Open(other); T.Check("        the next bot takes the place of that one, and not of the terminal", asks.Count == 2 && !n.IsVisible && Note.Bot == other && Term == t && Pid(t) == id && Alive(id), asks.Count);

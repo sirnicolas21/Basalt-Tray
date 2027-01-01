@@ -22,7 +22,7 @@ class Tray : ApplicationContext
     readonly NotifyIcon icon = new NotifyIcon();
     readonly System.Windows.Forms.Timer timer = new System.Windows.Forms.Timer();
     readonly Ui.TrayMenu menu;
-    readonly Ui.Entry version, status, open, startStop, restart, free, pause, copyKey, autostart, asService, autoupdate, autorenew, configure, manage, combItem, farItem, askItem, botsItem, rollback, renew, log, about, exit;
+    readonly Ui.Entry version, status, open, startStop, restart, free, pause, copyKey, autostart, asService, autoupdate, autorenew, configure, manage, combItem, farItem, askItem, voiceItem, botsItem, rollback, renew, log, about, exit;
     readonly System.Windows.Controls.Separator gap = new System.Windows.Controls.Separator();
     readonly SynchronizationContext ui;
     readonly Server server;
@@ -35,7 +35,11 @@ class Tray : ApplicationContext
     readonly Ear ear;               // this PC's own speech program
     readonly Mouth mouth;           // and its own voice
     AskWindow reader;               // the window whose answer it read last
-    Ui.Toast toast;                 // says that the microphone is open. Made when it first is
+    Ui.Toast toast;                 // the note by the mouse: the microphone is open, or the voice says an answer that no window shows. Made when first needed
+    AskWindow voice;                // the conversation with the Voice bot. It stays while the tray runs, and its window is seen only when asked for
+    string waits, asked = "";       // what becomes of a question in it while its window is away, and the question: the note says both
+    Mouth.Heard phrase;             // what the voice says of its answer now, for the note
+    readonly System.Windows.Forms.Timer reading = new System.Windows.Forms.Timer { Interval = 40 };     // moves the note on to the word that is said
     string hearing;                 // what the bar says while the microphone is open, or null
     Color hearingInk;
     volatile Mic recording;         // the microphone, while it is open
@@ -112,10 +116,22 @@ class Tray : ApplicationContext
         comb = new Honeycomb(settings, menu, overlay);
         ear = new Ear(data, settings);
         mouth = new Mouth(data, settings);
-        mouth.Changed += () => Later(Badges);
+        mouth.Changed += () => Later(() =>
+        {
+            Badges();
+            if (mouth.Speaking) return;
+            phrase = null;
+            if (voice == null || !voice.Answering) waits = null;
+            Noted();
+        });
+        mouth.Saying = h => Later(() => Phrase(h));
+        reading.Tick += (s, e) => Noted();
         mouth.Fault = e => Later(() => Faults.Note(e));
-        mouth.Wrong = why => Later(() => { if (!quitting) Balloon(why, ToolTipIcon.Warning); });
+        // What cannot be heard is shown: the conversation that is kept away comes.
+        mouth.Wrong = why => Later(() => { if (quitting) return; Balloon(why, ToolTipIcon.Warning); });
+        mouth.Unsaid = () => Later(() => { if (!quitting && reader != null && reader == voice) ShowVoice(false); });
         comb.Voice = () => ShowServers(3);
+        comb.Helpers = () => ShowServers(1);
         comb.Talk = held =>
         {
             if (picking || quitting || botsWindow != null) return false;
@@ -147,8 +163,9 @@ class Tray : ApplicationContext
         combItem = new Ui.Entry(() => comb.Toggle());
         farItem = new Ui.Entry(() => ShowServers());
         askItem = new Ui.Entry(() => OpenAsk(settings.Bots[0], "", IntPtr.Zero));
+        voiceItem = new Ui.Entry(() => ShowVoice(true));
         // The bots, at the one that Quick ask shows now. Its window closes for that, as with its own link, unless a command runs in its terminal.
-        botsItem = new Ui.Entry(() => { Settings.Bot at = asks.Count > 0 ? asks[asks.Count - 1].Bot : settings.Bots[0]; if (Unasked()) ShowBots(at); });
+        botsItem = new Ui.Entry(() => { AskWindow seen = asks.LastOrDefault(w => w.IsVisible); Settings.Bot at = seen != null ? seen.Bot : settings.Bots[0]; if (Unasked()) ShowBots(at); });
         rollback = new Ui.Entry(() => { if (server.Remote) return; bool was = server.Running; Stop(); GoBack(null, was); });
         log = new Ui.Entry(ShowLog);
         about = new Ui.Entry(ShowAbout);
@@ -156,7 +173,7 @@ class Tray : ApplicationContext
         // null: a line between two groups.
         foreach (System.Windows.Controls.Control c in new System.Windows.Controls.Control[] {
             version, status, renew, null,
-            open, askItem, copyKey, log, null,
+            open, askItem, voiceItem, copyKey, log, null,
             free, pause, overlay.Menu, combItem, null,
             startStop, restart, gap,
             farItem, manage, botsItem, configure, autostart, asService, autoupdate, autorenew, rollback, null, about, exit }) menu.Items.Add(c ?? new System.Windows.Controls.Separator());
@@ -202,7 +219,7 @@ class Tray : ApplicationContext
 
         timer.Interval = 3000;
         soon.Tick += (s, e) => { soon.Stop(); Poll(); };
-        timer.Tick += (s, e) => { if (settings.Reload()) { Relook(); overlay.Reload(); Astray(); Refollow(); Rekey(); } comb.Keep(); ear.Rest(); mouth.Rest(); Badges(); server.Watch(); Poll(); Glance(); };
+        timer.Tick += (s, e) => { if (settings.Reload()) { if (voice != null && !settings.Bots.Contains(voice.Bot)) voice.End(); Relook(); overlay.Reload(); Astray(); Refollow(); Rekey(); } comb.Keep(); ear.Rest(); mouth.Rest(); Badges(); server.Watch(); Poll(); Glance(); };
         timer.Start();
         if (was != null) Later(() => Balloon(Lang.T("BasaltTray was updated from {0} to {1}. Click to see what is new.", was, Renewal.Own), ToolTipIcon.Info, AboutWindow.Home + "/releases"));
         if (stayed)
@@ -403,6 +420,8 @@ class Tray : ApplicationContext
             string said = settings.VoiceHold ? await Listen(KeysDown, 350) : null;
             if (quitting) return;
             if (said != null) { if (said.Length > 0) await Spoken(bot, said, from); return; }
+            // The Voice bot's conversation is there all the time: its shortcut brings it, and puts it away when it is in front.
+            if (bot.Kind == Settings.Voice) { if (voice != null && voice.IsVisible && voice.Handle == from) voice.Close(); else ShowVoice(true); return; }
             AskWindow open = Asked(bot);
             // The one with the terminal, behind other windows, is gone back to by OpenAsk.
             if (open != null && (open.Handle == from || bot.Kind != Settings.Terminal))
@@ -424,19 +443,111 @@ class Tray : ApplicationContext
     void OpenAsk(Settings.Bot bot, string text, IntPtr from, string said = "", bool voiced = false)
     {
         if (botsWindow != null) { botsWindow.Activate(); return; }
+        // The Voice bot has one conversation, and that is there already.
+        if (bot.Kind == Settings.Voice) { ShowVoice(true); return; }
         if (!Room(null, bot, text)) return;
+        Made(bot, text, from, said, voiced, false).Show();
+    }
+
+    // kept: the conversation stays, and its window is only put away when it is closed.
+    AskWindow Made(Settings.Bot bot, string text, IntPtr from, string said, bool voiced, bool kept)
+    {
         var w = new AskWindow(settings, server, bot, text, from) { Failed = t => { if (!quitting) Balloon(t, ToolTipIcon.Warning); }, Spoken = said,
-            Hush = Silence, Voiced = voiced };
+            Hush = () => Silence(false), Voiced = voiced, Kept = kept };
         // Esc ends the voice in the window whose answer it reads, and closes the other one as ever.
         w.Aloud = sentence => { reader = w; mouth.Say(sentence); };
         w.Speaking = () => reader == w && mouth.Speaking;
         asks.Add(w);
         signals.Watch(w);
         w.Setup = () => { Settings.Bot at = w.Bot; if (Unasked()) ShowBots(at); };
-        w.May = b => Room(w, b, "");
-        w.Closed += (s, e) => asks.Remove(w);
+        w.May = b => Picked(w, b);
+        // With the conversation that stays, what the note said of it ends too.
+        w.Closed += (s, e) => { asks.Remove(w); if (voice != w) return; voice = null; waits = null; phrase = null; asked = ""; Noted(); };
         w.Deactivated += (s, e) => { if (w.Bot.Kind == Settings.Terminal) Lift(w, true); };
-        w.Show();
+        return w;
+    }
+
+    // Another bot was picked in a window. False: the window stays with its own, and the other bot has its own window.
+    bool Picked(AskWindow w, Settings.Bot b)
+    {
+        // The Voice bot has its one conversation, and that one goes on to no other bot.
+        // What was typed for the other bot goes along, unless something is typed there.
+        if (b.Kind == Settings.Voice) { string typed = w.Draft; Later(() => { w.Close(); ShowVoice(true); if (voice != null && voice.Draft.Length == 0) voice.Draft = typed; }); return false; }
+        if (w.Kept) { Later(() => { w.Close(); OpenAsk(b, "", IntPtr.Zero); }); return false; }
+        return Room(w, b, "");
+    }
+
+    // The conversation with the Voice bot, made when it is first needed. Null: there is no such bot, or the bots are being changed.
+    AskWindow Voiced()
+    {
+        Settings.Bot bot = settings.Spoken;
+        if (bot == null || botsWindow != null || quitting) return null;
+        if (voice != null) return voice;
+        AskWindow w = voice = Made(bot, "", IntPtr.Zero, "", false, true);
+        // While its window is away, the note by the mouse says what becomes of the question.
+        w.Told = t =>
+        {
+            if (voice != w) return;
+            // After the answer has come, the last of it stays until the voice begins with it.
+            string now = w.IsVisible ? null : w.Answering && t.Length > 0 ? t : mouth.Speaking ? waits : null;
+            if (now == waits) return;       // it says the same many times a second while the model thinks
+            waits = now;
+            Noted();
+        };
+        // An answer that cannot be heard is shown: the window comes, and does not take the keyboard.
+        w.Unheard = () => { if (voice == w && !quitting) ShowVoice(false); };
+        // Shown, the window says it all. What is typed there is no question that the note quotes later.
+        w.IsVisibleChanged += (s, e) => { if (voice != w || !w.IsVisible) return; waits = null; phrase = null; asked = ""; Noted(); };
+        return w;
+    }
+
+    // Shows that conversation. front: it takes the keyboard, as when the user asked for it.
+    void ShowVoice(bool front)
+    {
+        AskWindow w = Voiced();
+        if (w == null) { if (botsWindow != null) botsWindow.Activate(); return; }
+        if (!w.IsVisible) { w.ShowActivated = front; w.Show(); if (!front) Native.KeepOnTop(w.Handle); }      // over the other windows, without the keyboard
+        if (front) w.Bring();
+    }
+
+    // A piece of an answer begins to sound. Of one that a window shows, the window has the words.
+    void Phrase(Mouth.Heard h)
+    {
+        phrase = h != null && reader != null && reader == voice && !voice.IsVisible ? h : null;
+        Noted();
+    }
+
+    // What the note by the mouse says: that the microphone is open, before all. Then the sentence that the voice says of an
+    // answer which no window shows, with the word that it is at. Then what becomes of a question there.
+    void Noted()
+    {
+        if (quitting) return;
+        Mouth.Heard said = hearing == null ? phrase : null;
+        if (said == null || said.Beats == null || said.Beats.Count == 0) reading.Stop();
+        if (hearing != null) Note.Say(hearing, hearingInk);
+        else if (said != null && said.Beats != null && said.Beats.Count > 0)
+        {
+            // The word that began last: it stays through the pause behind it. After the sound: all of them are said.
+            long at = Environment.TickCount64 - System.Threading.Volatile.Read(ref said.At);
+            int now = -1;
+            while (now + 1 < said.Beats.Count && said.Beats[now + 1].From <= at) now++;
+            if (at >= said.Ms) now = said.Beats.Count;
+            Note.Read(said.Beats, now, Comb.HeatAt(.64, 1));
+            reading.Start();
+        }
+        else if (waits != null) Note.Say(waits, ColorOf(State.Starting), asked.Length == 0 ? null : "“" + (asked.Length > 60 ? asked.Substring(0, 60) + "…" : asked) + "”");
+        else if (toast != null) toast.Hide();
+    }
+
+    // On the honeycomb that floats, the note stands under it and not over its cells.
+    Ui.Toast Note
+    {
+        get
+        {
+            if (toast == null)
+                toast = new Ui.Toast { Beside = at => { if (!settings.Comb) return null; Rectangle r = Native.Area(comb.Handle); return r.Contains(at) ? r : (Rectangle?)null; } };
+            return toast;
+        }
     }
 
     // ---- voice ----
@@ -463,13 +574,15 @@ class Tray : ApplicationContext
         if (quitting) return;
         comb.Voices(settings.Hearing.Length > 0 ? Lang.T("another PC") : "whisper", recording != null ? 2 : Hears ? 1 : 0,
             "Kokoro", mouth.Speaking ? 2 : !mouth.Installed ? 0 : settings.VoiceAloud ? 1 : -1);
+        comb.Helps(settings.Memory != null, settings.Search.Length > 0);
     }
 
     // There is one voice: when a window has a new question or closes, or the microphone opens, no window goes on reading
     // its answer aloud.
-    void Silence()
+    // mic: the microphone opens, which is the user's doing. Else a window asks something or closes.
+    void Silence(bool mic)
     {
-        foreach (AskWindow w in asks) w.Quiet();
+        foreach (AskWindow w in asks) w.Quiet(mic);
         mouth.Hush();
     }
 
@@ -480,12 +593,7 @@ class Tray : ApplicationContext
     {
         hearing = text;
         hearingInk = ink;
-        if (text == null) { if (toast != null) toast.Hide(); }
-        else
-        {
-            if (toast == null) toast = new Ui.Toast();
-            toast.Say(text, ink);
-        }
+        Noted();
         Show(state, status.Text);
         Badges();
     }
@@ -500,7 +608,7 @@ class Tray : ApplicationContext
         if (!Hears) return null;
         for (long end = Environment.TickCount64 + wait; Environment.TickCount64 < end; await Task.Delay(20)) if (!held()) return null;
         if (quitting) return null;
-        Silence();          // it does not listen to itself
+        Silence(true);      // it does not listen to itself
         string far = settings.Hearing, wanted = settings.VoiceMic, known = settings.VoiceWords, tongue = settings.VoiceLanguage, also = settings.VoiceSecond, output = settings.VoiceOut;
         bool sounds = settings.VoiceSounds;
         // Windows opens and closes the microphone on another thread, and is waited for only so long: while its audio service is
@@ -571,6 +679,17 @@ class Tray : ApplicationContext
     {
         if (botsWindow != null) { botsWindow.Activate(); return; }
         if (bot.AtOnce) { OpenAsk(bot, said, IntPtr.Zero, "", true); return; }
+        if (bot.Kind == Settings.Voice)
+        {
+            // Its conversation goes on, and no window comes for it: the voice says the answer, and the note by the mouse shows
+            // what it says. Without a voice on this PC the window has to show it.
+            AskWindow kept = Voiced();
+            if (kept == null) return;
+            if (!mouth.Installed) ShowVoice(false);
+            asked = kept.IsVisible ? "" : said;      // the note quotes it, and the window has it
+            kept.Hear(said, false);
+            return;
+        }
         AskWindow open = Asked(bot);
         if (open != null && open.Bot == bot) { if (bot.Kind == Settings.Terminal) Lift(open, false); open.Hear(said); return; }
         string text = from == IntPtr.Zero || asks.Any(w => w.Handle == from) ? "" : await Selected();
@@ -624,7 +743,7 @@ class Tray : ApplicationContext
 
     // The open window whose place a bot's takes. The one with the terminal is apart: it has a shell in it that is worked with, and
     // stays while another bot is asked something.
-    AskWindow Asked(Settings.Bot bot, AskWindow but = null) { return asks.Find(w => w != but && w.Bot.Kind == Settings.Terminal == (bot.Kind == Settings.Terminal)); }
+    AskWindow Asked(Settings.Bot bot, AskWindow but = null) { return asks.Find(w => w != but && !w.Kept && w.Bot.Kind == Settings.Terminal == (bot.Kind == Settings.Terminal)); }
 
     // Makes room for a bot, in a new window or in the one that it was picked in. There is one terminal at most: when it is open
     // already, that window comes to the front in place of another one, with the text in its question, and this is false.
@@ -653,7 +772,8 @@ class Tray : ApplicationContext
         if (botsWindow != null) { botsWindow.Activate(); return; }
         var w = botsWindow = new BotsWindow(settings, at) { Servers = () => ShowServers(1) };
         signals.Watch(w);
-        w.Closed += (s, e) => { botsWindow = null; if (w.Saved && !quitting) Rekey(); };
+        // With other bots than before, the conversation that stays would go on with one that is no more.
+        w.Closed += (s, e) => { botsWindow = null; if (w.Saved && !quitting) { if (voice != null) voice.End(); Rekey(); } };
         w.Show();
     }
 
@@ -759,6 +879,10 @@ class Tray : ApplicationContext
         askItem.Text = Lang.T("Quick ask…");
         botsItem.Text = Lang.T("Bots…");
         askItem.InputGestureText = settings.Bots[0].Hotkey;
+        voiceItem.Text = Lang.T("Voice chat…");
+        voiceItem.Shown = settings.Spoken != null;
+        voiceItem.InputGestureText = settings.Spoken != null ? settings.Spoken.Hotkey : "";
+        voiceItem.ToolTip = Lang.T("The conversation with what you speak to. It stays while BasaltTray runs, and answers without this window.");
         autostart.Text = Lang.T("Start with Windows");
         asService.Text = Lang.T("Run Basalt as a Windows service");
         autoupdate.Text = Lang.T("Update Basalt on start");
@@ -993,7 +1117,8 @@ class Tray : ApplicationContext
             if (others != null) others.Close();
             if (botsWindow != null) botsWindow.Close();
             if (aboutWindow != null) aboutWindow.Close();
-            foreach (AskWindow w in asks.ToArray()) w.Close();
+            reading.Stop();
+            foreach (AskWindow w in asks.ToArray()) w.End();
             hotkeys.Dispose();
             AskWindow.Settle(hurry ? 1000 : 4000);
             menu.IsOpen = false;

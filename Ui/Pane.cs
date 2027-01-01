@@ -135,6 +135,9 @@ namespace Ui
             if (!double.IsInfinity(MaxHeight)) Limit();
         }
 
+        // It was put away and not closed: the next time it is shown, it is placed anew.
+        protected void Unplaced() { placed = false; asked = false; }       // and a close that comes later is not the user's of before
+
         protected void Put(int x, int y) { SetWindowPos(Handle, IntPtr.Zero, x, y, 0, 0, NoSize | NoOrder | NoActivate); }
 
         // Before it gets this wide: as far to the left as that takes on its screen. Else most of it could come to lie on the screen

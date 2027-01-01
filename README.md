@@ -25,7 +25,7 @@ BasaltTray is one file, `BasaltTray.exe`. The folder it is in is its *Basalt fol
 - **Quick ask:** a shortcut opens a small window over any program and asks Basalt about the selected text, a picture, or anything else, and extracts the text from a picture. It can have several bots, such as one that only translates, each with its own instructions, shortcut and [Hindsight](https://github.com/vectorize-io/hindsight) memory bank. With a [SearXNG](https://github.com/searxng/searxng) server the model can search the web for its answer.
 - **Terminal bot:** one of Quick ask's bots has a real terminal beside it, with Windows PowerShell or Command Prompt. It writes the commands, a click puts one at the prompt, and you run it with Enter. Of what the terminal shows, it sees only what you give it. See [Terminal bot](#terminal-bot).
 - **Voice input:** hold a shortcut, speak, and let go: what you said is the question. Basalt cannot take speech, so the tray downloads [whisper.cpp](https://github.com/ggml-org/whisper.cpp) and a speech model into its own folder, after asking, and runs it only while you talk. Or a speech server on another PC does it. See [Voice input](#voice-input).
-- **A voice:** the answer to a spoken question is read aloud, sentence by sentence while it is still written, by [Kokoro](https://huggingface.co/hexgrad/Kokoro-82M) through [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx), downloaded into the tray's own folder after asking. It has a name, Honey unless you give it another. See [Spoken answers](#spoken-answers).
+- **A voice:** the answer to a spoken question is read aloud, sentence by sentence while it is still written, by [Kokoro](https://huggingface.co/hexgrad/Kokoro-82M) through [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx), downloaded into the tray's own folder after asking. It has a name, Honey unless you give it another. What you say to it goes into one conversation that stays, with no window: a note by the mouse shows the sentence that it says, and the word that it is at. See [Spoken answers](#spoken-answers) and [The Voice chat](#the-voice-chat).
 - **Tray menu:** start, stop, restart, free the GPU, pause, open the web page, show the log, copy the API key, start with Windows.
 - **Overlay:** a small panel, or a bar docked to the top or bottom of a monitor like the taskbar. It shows the state, tokens per second, requests, memory and, on the two-line bar, the expert map.
 - **About:** who made it, the versions, and links to the projects.
@@ -45,6 +45,7 @@ The icon is Basalt's own, or BasaltTray's honeycomb until Basalt is installed, w
 | --- | --- |
 | **Open web page** | Opens Basalt's own chat page in the browser. |
 | **Quick ask…** | Opens Quick ask with the first bot. The entry shows its shortcut. See below. |
+| **Voice chat…** | Opens the conversation with the bot that you speak to, which stays while BasaltTray runs. See [The Voice chat](#the-voice-chat). |
 | **Copy API key** | Shown when network sharing is on. Other devices need the key. While another PC is followed, it copies the key that is kept for that server. |
 | **Show log** | Opens `logs\basalt.log`, the server's output since its last start. |
 | **Free GPU now** | Unloads the model. The server stays up and loads it again at the next request. |
@@ -91,7 +92,7 @@ The **Overlay** submenu of the tray menu sets it up:
 
 **Honey** in the tray menu shows all that the two-line bar shows as a round honeycomb, with the bar or without it. Its cells are the experts, and the light in the middle has the colour of the state. The figures stand on two circles around it. A model that loads or a file that comes fills the cells from the rim to the middle, so that the last ones to come lie around the light.
 
-At its left and right side stand two signs, **Voice in** and **Voice out**, with what does each: grey while it is not set up or switched off, green when it is ready, red while it listens and orange while it speaks. A click on one opens the Voice page.
+At its sides stand four signs, as icons. At the left a microphone for **Voice in**, and under it books for the **memory**. At the right a loudspeaker for **Voice out**, and under it a globe for the **web search**. Each is grey while it is not set up or switched off, and green when it is ready. The microphone is red while it listens, the loudspeaker orange while it speaks and crossed out while reading aloud is off. Their tooltips say what does each. A click on one of the two for the voice opens the Voice page, one on the others the page for the memory and the web search.
 
 It can be dragged by its rim, where the figures stand, to any place on any monitor, and stays there. The cells and the light do not move it: a click on them listens, see [Voice input](#voice-input). A click on the GPU's figures lists the programs that hold its memory, and a right-click opens the tray menu. It moves only while experts are at work or something loads.
 
@@ -142,7 +143,7 @@ Select a text in any program and press **Ctrl+Alt+Q**. A small window opens with
 - When the model is not loaded, the first answer waits until it is, and the window says how far it is.
 - The text is fetched by copying it. The clipboard then gets back what it had: text, files or a picture. When it holds only something else, nothing is copied, so paste the text into the window instead.
 
-**Bots…** opens the list of bots. Three are there at first: *Assistant*, *Translator*, which only translates, and *Terminal*, which only helps with commands for a terminal. These three can be changed but not removed. Add as many as you like. Each has:
+**Bots…** opens the list of bots. Four are there at first: *Assistant*, *Translator*, which only translates, *Terminal*, which only helps with commands for a terminal, and *Voice*, the one that you speak to, see [The Voice chat](#the-voice-chat). These four can be changed but not removed. Add as many as you like. Each has:
 
 - a **name** and a **shortcut** of its own. Click the box and press the keys;
 - **instructions**: what it is and does, in your words;
@@ -200,7 +201,7 @@ It is a small terminal for commands and what they show, and some things are not 
 
 ### Voice input
 
-Hold a shortcut, speak, and let go. What you said is written down and asked as a bot's question. For as long as the microphone is open, a note at the foot of the screen says **Honey is listening**, or the name that you gave it, and so do the overlay and [Honey](#honey).
+Hold a shortcut, speak, and let go. What you said is written down and asked as a bot's question. For as long as the microphone is open, a note by the mouse says **Honey is listening**, or the name that you gave it, and so do the overlay and [Honey](#honey). The note goes where the mouse goes. On the honeycomb it stands under that.
 
 Three things listen:
 
@@ -240,6 +241,20 @@ Under **Speaking** the Voice page has:
 - **Sound output**, with a test that plays a sound there.
 
 The voices speak English: an answer in another script, such as Greek, is not read aloud, and one in another language that is written in Latin letters is read as if it were English. The program says only words that stand in its word list, so the tray writes figures, units and signs out as words first, `2.5 GB` as *two point five gigabytes*, and gives it the sound of each word that the list lacks: a known word with its ending, an abbreviation by its letters, and a name in pieces that the list has. Such a name can sound odd. What the program said of a text that it could not say is in `logs\speak.log`.
+
+### The Voice chat
+
+What you say to the honeycomb, or with the shortcut that only listens, goes to the **Voice** bot, unless the Voice page names another bot under **It asks**. This bot has one conversation, and that stays for as long as BasaltTray runs: it knows what was said before, so that "keep going" means something. No window opens for it.
+
+- The note by the mouse shows what you said and what becomes of it, such as that the model loads. Then it shows the sentence that the voice says, with the word that it is at in red. The voice does not tell when it says which word: that is worked out from the text and from the pauses in the sound. It is near, mostly within a word, and not exact.
+- What cannot be heard is shown. The window comes, without taking the keyboard, when the voice is not set up or reading aloud is switched off, when no sound comes out, when the answer is in another script or only code, when another window's question cut the voice off, and when there was no answer. Opening the microphone cuts the voice off too, and that brings no window: it is your doing.
+- **Voice chat…** in the tray menu opens the conversation, and so does the bot's own shortcut, if you give it one, and picking **Voice** in a Quick ask window, which takes along what is typed there. Closing that window only puts it away. You can type there too: the answer to a typed question brings no window back.
+- **Clear** in that window starts the conversation anew. With the tick at **Hindsight Memory**, what was said goes to the bot's memory first. It also goes there when BasaltTray exits.
+- Speaking in the middle of an answer ends that answer and asks the new question.
+- However long the conversation gets, the model is given its newest twenty questions with their answers.
+- Saving changes in **Bots…** ends the conversation.
+
+The Voice bot is told to answer as one speaks: briefly, without lists, tables or code unless you ask for them. Like every bot's, its instructions can be changed in **Bots…**.
 
 ### Settings
 
@@ -508,7 +523,7 @@ In Program Files, `settings.json`, `basalt-args.txt`, `api-key.txt` and the tray
 - `ask.terminal`: for the *Terminal* bot. `width` is the width of its terminal, 420 to 3000, and `answerHeight` the height of the answer beside it, 260 to 5000, both at 100% scale. `shell` is `powershell` for Windows PowerShell or `cmd` for Command Prompt. It is one of these two names, never a path: anything else is `powershell`.
 - `ask.memory`: the Hindsight server's `address` as `http://host:port`, and its `key`. An empty address means no memory. The key is kept like a server's.
 - `ask.search`: the SearXNG server's `address`, as `http://host:port`. Empty means no web search.
-- `ask.bots`: the bots of Quick ask. `hotkey` is empty or like `Ctrl+Alt+Q`, `also` lists the banks that are only read, and an empty `bank` means no memory. An empty list gives the first three again. `kind` is `assistant`, `translator` or `terminal` for the three that BasaltTray comes with, which cannot be removed in the window, and empty for your own. `web` lets the bot search the web; without it that is `true`, except for a bot with `atOnce`. The `terminal` bot has its `bank`, `also`, `remember` and `web` like any bot, but no job that it does at once: whatever the file says, its `atOnce` is `false`. A list without it gets it back as the last bot, with a bank of its own, `remember` and `web`, unless the list has 50 bots already. A bot named `Terminal` with an empty `kind` is taken for it as it is, since a BasaltTray from before this bot writes the kind back empty.
+- `ask.bots`: the bots of Quick ask. `hotkey` is empty or like `Ctrl+Alt+Q`, `also` lists the banks that are only read, and an empty `bank` means no memory. An empty list gives the first four again. `kind` is `assistant`, `translator`, `terminal` or `voice` for the four that BasaltTray comes with, which cannot be removed in the window, and empty for your own. `web` lets the bot search the web; without it that is `true`, except for a bot with `atOnce`. The `terminal` bot has its `bank`, `also`, `remember` and `web` like any bot, but no job that it does at once: whatever the file says, its `atOnce` is `false`. A list without it gets it back as the last bot, with a bank of its own, `remember` and `web`, unless the list has 50 bots already. A bot named `Terminal` with an empty `kind` is taken for it as it is, since a BasaltTray from before this bot writes the kind back empty. The same holds for the `voice` bot, whose name is `Voice` at first.
 - `overlay.show`: the overlay is shown.
 - `overlay.position`: `top-left`, `top-middle`, `top-right`, `bottom-left`, `bottom-middle`, `bottom-right`, `dragged`, `bar-top` or `bar-bottom`.
 - `overlay.lines`: `1` or `2`, for the bar. The expert map needs two.
@@ -561,7 +576,8 @@ A value that is missing or makes no sense has its default, and a number outside 
 | `Ui/Cells.cs` | Draws the cells of a honeycomb. |
 | `Ui/MapView.cs` | The expert map, for any window, in rows or as a disc. |
 | `Ui/Arc.cs` | Text along a circle. |
-| `Ui/Toast.cs` | The note at the foot of the screen while the microphone is open. |
+| `Ui/Toast.cs` | The note by the mouse: the microphone is open, or the voice says an answer that no window shows. |
+| `Ui/Sign.cs` | An icon on the ring of the honeycomb that floats. |
 | `Ui/CombBar.cs` | The honeycomb as a progress bar, for any window. |
 | `Ui/CombRain.cs` | The falling honeycomb of the About window. |
 | `Ask/AskWindow.xaml` | The Quick ask window. |

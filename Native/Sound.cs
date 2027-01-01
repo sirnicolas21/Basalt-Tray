@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
@@ -102,6 +103,37 @@ static class Sound
             if (header != IntPtr.Zero) Marshal.FreeHGlobal(header);
             if (data != IntPtr.Zero) Marshal.FreeHGlobal(data);
         }
+    }
+
+    // Where a sound is silent for a moment, each with its start and its end in ms, in their order: the pauses between
+    // sentences, and the moment before the voice begins and after it ends. 16 bits, one channel.
+    public static List<int[]> Pauses(byte[] pcm, int rate)
+    {
+        var found = new List<int[]>();
+        int frame = rate / 100 * 2;         // the bytes of 10 ms
+        if (pcm == null || frame <= 0 || pcm.Length < frame) return found;
+        int n = pcm.Length / frame;
+        var loud = new double[n];
+        double top = 0;
+        for (int i = 0; i < n; i++)
+        {
+            long sum = 0;
+            for (int j = i * frame, end = j + frame; j < end; j += 2) { int s = (short)(pcm[j] | pcm[j + 1] << 8); sum += (long)s * s; }
+            loud[i] = Math.Sqrt(sum / (frame / 2.0));
+            if (loud[i] > top) top = loud[i];
+        }
+        double quiet = Math.Max(top * .03, 40);
+        for (int i = 0, from = -1; i <= n; i++)
+        {
+            bool silent = i < n && loud[i] < quiet;
+            if (silent && from < 0) from = i;
+            if (silent || from < 0) continue;
+            // In the middle only what is long enough to be a pause: a p or a t is silent for a moment too.
+            // The one at the end ends where the sound does, which is mostly not at a whole frame.
+            if (i - from >= 12 || from == 0 || i == n) found.Add(new[] { from * 10, i == n ? (int)Math.Ceiling(pcm.Length * 500.0 / rate) : i * 10 });
+            from = -1;
+        }
+        return found;
     }
 
     // The sound in a WAV file of one channel and 16 bits, as a program writes it. Null: it is no such file.

@@ -20,19 +20,20 @@ sealed class Honeycomb : Grid
 
     readonly Overlay figures;
     readonly Ui.MapView map = new Ui.MapView { Round = true, Width = Cells, Height = Cells };
-    // The texts over and under the comb leave its sides free, for the two signs that say whether it hears and speaks.
-    const double Wide = 112 * Math.PI / 180, Side = 62 * Math.PI / 180;
+    // The texts over and under the comb leave its sides free, for the signs: icons that say whether it hears and speaks.
+    const double Wide = 136 * Math.PI / 180, Ring = 102;
     readonly Ui.Arc state = new Ui.Arc(105, false) { Widest = Wide }, speed = new Ui.Arc(88.5, false) { Widest = Wide }, context = new Ui.Arc(98, true) { Widest = Wide },
         card = new Ui.Arc(113, true) { Widest = Wide };
-    readonly Ui.Arc into = new Ui.Arc(99, false) { Middle = -Math.PI / 2, Widest = Side, Cursor = System.Windows.Input.Cursors.Hand },
-        outof = new Ui.Arc(99, false) { Middle = Math.PI / 2, Widest = Side, Cursor = System.Windows.Input.Cursors.Hand };
+    // At the left what it takes in, a microphone and its memory. At the right what it gives and gets: a loudspeaker and the web.
+    // Each side has room for a third.
+    readonly Ui.Sign into = new Ui.Sign(Across, Ring, 188), outof = new Ui.Sign(Across, Ring, -8), minds = new Ui.Sign(Across, Ring, 172), webs = new Ui.Sign(Across, Ring, 8);
     static readonly Brush Off = Ui.Cells.Frozen(System.Drawing.Color.FromArgb(105, 165, 172, 180)), Ready = Ui.Cells.Frozen(System.Drawing.Color.FromArgb(112, 214, 138)),
         Listens = Ui.Cells.Frozen(System.Drawing.Color.FromArgb(232, 72, 85)), Speaks = Ui.Cells.Frozen(Comb.HeatAt(.64, .55));
     readonly Settings settings;
     readonly Ui.TrayMenu menu;
     readonly HwndSource window;
     bool dragging, moved, pressed;      // pressed: the mouse went down on the GPU's figures
-    bool signed;                        // or on one of the two signs for the voice
+    Ui.Sign signed;                     // or on one of the signs
     bool rim;                           // the mouse went down outside the cells: only there it is taken hold of to be moved
     bool talking;                       // the microphone is open for it
     bool latched;                       // by a click: it stays open until the next one
@@ -44,6 +45,7 @@ sealed class Honeycomb : Grid
     // The tray is given how to tell whether it still is to listen, and says whether it does.
     public Func<Func<bool>, bool> Talk = held => false;
     public Action Voice = () => { };    // a click on one of the signs for the voice: its settings
+    public Action Helpers = () => { };  // and on the one for the memory or the web: the servers for those
     System.Windows.Point grip;          // where the mouse took hold
 
     public Honeycomb(Settings settings, Ui.TrayMenu menu, Overlay figures)
@@ -53,8 +55,9 @@ sealed class Honeycomb : Grid
         this.menu = menu;
         Shell.Ready();
         UseLayoutRounding = true;
-        foreach (UIElement e in new UIElement[] { map, state, speed, context, card, into, outof }) Children.Add(e);
+        foreach (UIElement e in new UIElement[] { map, state, speed, context, card, into, outof, minds, webs }) Children.Add(e);
         Voices("", 0, "", 0);
+        Helps(false, false);
         figures.PropertyChanged += (s, e) => Tell();
         window = new HwndSource(new HwndSourceParameters("Basalt honeycomb")
         {
@@ -106,10 +109,20 @@ sealed class Honeycomb : Grid
     // 2: at it now, -1: switched off.
     public void Voices(string ear, int hears, string mouth, int speaks)
     {
-        into.Say(new Ui.Arc.Part(Lang.T("Voice in"), hears == 2 ? Listens : hears == 1 ? Ready : Off, 10.5, hears > 0), new Ui.Arc.Part(hears > 0 && ear.Length > 0 ? "  " + ear : "", Dim, 9.5));
-        outof.Say(new Ui.Arc.Part(Lang.T("Voice out"), speaks == 2 ? Speaks : speaks == 1 ? Ready : Off, 10.5, speaks > 0), new Ui.Arc.Part(speaks > 0 && mouth.Length > 0 ? "  " + mouth : "", Dim, 9.5));
-        into.ToolTip = hears > 0 ? Lang.T("Click the honeycomb, speak, and click it again. Or hold it down while you speak. A click here opens the settings of the voice.") : Lang.T("It does not hear yet. A click here opens the settings of the voice.");
-        outof.ToolTip = speaks > 0 ? Lang.T("Answers to what you ask by voice are read aloud. A click here opens the settings of the voice.") : speaks < 0 ? Lang.T("Reading aloud is switched off. A click here opens the settings of the voice.") : Lang.T("It does not speak yet. A click here opens the settings of the voice.");
+        into.Show("\uE720", hears == 2 ? Listens : hears == 1 ? Ready : Off);
+        // Crossed out while reading aloud is switched off.
+        outof.Show(speaks < 0 ? "\uE74F" : "\uE767", speaks == 2 ? Speaks : speaks == 1 ? Ready : Off);
+        into.ToolTip = Lang.T("Voice in") + (hears > 0 && ear.Length > 0 ? ": " + ear : "") + "\n" + (hears > 0 ? Lang.T("Click the honeycomb, speak, and click it again. Or hold it down while you speak. A click here opens the settings of the voice.") : Lang.T("It does not hear yet. A click here opens the settings of the voice."));
+        outof.ToolTip = Lang.T("Voice out") + (speaks != 0 && mouth.Length > 0 ? ": " + mouth : "") + "\n" + (speaks > 0 ? Lang.T("Answers to what you ask by voice are read aloud. A click here opens the settings of the voice.") : speaks < 0 ? Lang.T("Reading aloud is switched off. A click here opens the settings of the voice.") : Lang.T("It does not speak yet. A click here opens the settings of the voice."));
+    }
+
+    // The two signs under those: whether the bots have a memory, and whether they can search the web.
+    public void Helps(bool memory, bool web)
+    {
+        minds.Show("\uE8F1", memory ? Ready : Off);
+        webs.Show("\uE774", web ? Ready : Off);
+        minds.ToolTip = Lang.T("Memory") + ": Hindsight\n" + (memory ? Lang.T("The bots remember on your Hindsight server. A click here opens its settings.") : Lang.T("The bots have no memory yet. A click here sets up a Hindsight server."));
+        webs.ToolTip = Lang.T("Web search") + ": SearXNG\n" + (web ? Lang.T("The bots can search the web with your SearXNG server. A click here opens its settings.") : Lang.T("The bots cannot search the web yet. A click here sets up a SearXNG server."));
     }
 
     static Ui.Arc.Part Gap(string before, string after) { return new Ui.Arc.Part(before == "" || after == "" ? "" : "   ", Dim); }
@@ -144,7 +157,7 @@ sealed class Honeycomb : Grid
     protected override void OnMouseLeftButtonDown(MouseButtonEventArgs e)
     {
         pressed = card.IsMouseOver && figures.MayShow;
-        signed = into.IsMouseOver || outof.IsMouseOver;
+        signed = new[] { into, outof, minds, webs }.FirstOrDefault(s => s.IsMouseOver);
         dragging = CaptureMouse();
         moved = false;
         grip = e.GetPosition(this);
@@ -177,12 +190,15 @@ sealed class Honeycomb : Grid
 
     protected override void OnMouseLeftButtonUp(MouseButtonEventArgs e)
     {
-        bool click = pressed && !moved, sign = signed && !moved;
-        pressed = signed = false;
+        bool click = pressed && !moved;
+        Ui.Sign sign = moved ? null : signed;
+        pressed = false;
+        signed = null;
         // A click leaves it listening until the next one. Held down for longer, it was a microphone button that is let go now.
         if (talking && !rim && !ends) { if (Environment.TickCount64 - pressedAt < Click) latched = true; else talking = false; }
         ReleaseMouseCapture();
-        if (sign) Voice();
+        if (sign == into || sign == outof) Voice();
+        else if (sign != null) Helpers();
         if (click) figures.ShowHolders(System.Windows.Forms.Cursor.Position);
     }
 

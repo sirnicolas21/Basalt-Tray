@@ -51,7 +51,7 @@
                     </DockPanel>
                     <DockPanel Style="{DynamicResource Row}">
                         <TextBlock Text="{l:T 'It asks'}" Style="{DynamicResource Label}" Width="130" />
-                        <ComboBox x:Name="bot" HorizontalAlignment="Stretch" ToolTip="{l:T 'The bot that gets what you said with this shortcut, and with the honeycomb that floats.'}" />
+                        <ComboBox x:Name="bot" HorizontalAlignment="Stretch" ToolTip="{l:T 'The bot that gets what you said with this shortcut, and with the honeycomb that floats. The voice chat answers without a window: the voice says the answer, a note by the mouse shows it, and the conversation goes on until you clear it.'}" />
                     </DockPanel>
                     <CheckBox x:Name="hold" Content="{l:T 'A bot\'s own shortcut listens too while it is held down'}" ToolTip="{l:T 'Pressed, a bot\'s shortcut opens it as before. Held down, it listens, and what you said goes to that bot.'}" />
                     <TextBlock Text="{l:T 'Microphone'}" Style="{DynamicResource Group}" Margin="0,8,0,8" />

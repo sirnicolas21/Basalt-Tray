@@ -13,6 +13,8 @@
                         ToolTip="{l:T 'Add and change the bots: what each is told, its shortcut and its memory.'}" />
                 <Button x:Name="pick" DockPanel.Dock="Right" Content="{l:T 'Picture…'}" MinWidth="90"
                         ToolTip="{l:T 'Adds pictures to your question. You can also paste one with Ctrl+V, or drop it on this window.'}" />
+                <Button x:Name="clear" DockPanel.Dock="Right" Content="{l:T 'Clear'}" MinWidth="90" Margin="0,0,8,0" Visibility="Collapsed"
+                        ToolTip="{l:T 'Starts the conversation anew: the bot no longer knows what was said. With the tick for its memory, that goes there first.'}" />
                 <ComboBox x:Name="who" Width="230" HorizontalAlignment="Left" />
             </DockPanel>
             <!-- The conversation, and under it the question, as in any chat. From the lowest up: the question, the jobs, what they are

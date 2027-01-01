@@ -385,6 +385,143 @@ static class Wording
         return string.Join(" ", parts);
     }
 
+    // ---- a text as it is heard ----
+
+    // A word as it is shown while it is said, the sentence that it stands in, and when it is said: in ms from where the sound begins.
+    public struct Beat { public string Word; public int Line, From, To; }
+
+    // How long a text takes to say, counted in letters. A long word is said faster than its letters tell, and letters that are
+    // said one by one take the longest.
+    static double Long(string plain)
+    {
+        double sum = 0;
+        foreach (Match m in Regex.Matches(plain, "[A-Za-z]+"))
+        {
+            string w = m.Value;
+            if (w.StartsWith(Spell)) sum += 3 * (w.Length - Spell.Length);
+            else if (w.Length >= 2 && w.Length <= 5 && w.All(char.IsUpper)) sum += 3 * w.Length;
+            else sum += w.Length <= 6 ? w.Length : 6 + .4 * (w.Length - 6);
+        }
+        return sum;
+    }
+
+    const double Drawn = 1.7;       // so much longer is the word before a pause
+
+    // When each word of a text is said in the sound that a voice made of it. The voice does not tell. So the time is shared out
+    // by how much each word has to say, and the marks in the text are laid on the pauses in the sound: a voice pauses at most
+    // commas and at most ends of a sentence, and between two pauses it speaks evenly enough.
+    // text: sentences, each on a line. ms: how long the sound is. pauses: where it is silent, as Sound.Pauses finds them.
+    public static List<Beat> Beats(string text, int ms, IList<int[]> pauses)
+    {
+        var beats = new List<Beat>();
+        var weigh = new List<double>();         // what each word has to say, in letters
+        var marks = new List<int>();            // the words that a pause may follow: a mark stands behind them, or their line ends
+        int lines = 0;
+        foreach (string line in (text ?? "").Split('\n'))
+        {
+            string[] tokens = line.Split((char[])null, StringSplitOptions.RemoveEmptyEntries);
+            var sofar = new StringBuilder();
+            int first = beats.Count;
+            double letters = 0;
+            for (int i = 0; i < tokens.Length; i++)
+            {
+                // What begins a line of a list or a heading is not said, and the marks that shape a text are not shown.
+                if (i == 0 && Regex.IsMatch(tokens[i], @"^(?:[-*•+>]|#{1,6}|\d{1,3}[.)])\z")) continue;
+                // By what it adds to the line as the voice says it: a figure is long, and so is the unit behind it.
+                double now = Long(Plain(sofar.Append(tokens[i]).Append(' ').ToString())), more = now - letters, w = Math.Max(1, more);
+                letters = Math.Max(letters, now);
+                string shown = Regex.Replace(tokens[i], @"[*`~]+|^_+|_+(?=\W*\z)|\[(?=[^\]]+\]\()|\]\([^)]*\)", "");
+                // A mark that the voice says nothing of, such as a dash, is not shown. A sign that it says, such as +, is.
+                if (shown.Length == 0 || !shown.Any(char.IsLetterOrDigit) && more <= 0) continue;
+                string bare = shown.TrimEnd('"', '”', '\'', ')', ']');
+                // Behind a mark the voice mostly pauses, and the word before that it draws out. A point in a short form is no such mark.
+                if (bare.Length > 0 && ",;:.!?".IndexOf(bare[bare.Length - 1]) >= 0 && !Regex.IsMatch(bare, @"^(?:(?:[A-Za-z]\.){2,}|(?i:e\.g|i\.e|etc|vs|dr|mr|mrs|ms|prof|approx|no|st)\.)\z"))
+                {
+                    marks.Add(beats.Count);
+                    w *= Drawn;
+                }
+                beats.Add(new Beat { Word = shown, Line = lines });
+                weigh.Add(w);
+            }
+            if (beats.Count == first) continue;
+            if (marks.Count == 0 || marks[marks.Count - 1] != beats.Count - 1) { marks.Add(beats.Count - 1); weigh[beats.Count - 1] *= Drawn; }
+            lines++;
+        }
+        if (beats.Count == 0 || ms <= 0) return beats;
+        marks.RemoveAt(marks.Count - 1);        // behind the last word the sound ends
+
+        // The voice begins a moment into its sound and ends a moment before it. Between that, the time without the pauses is
+        // the time that the words share.
+        int from = 0, to = ms;
+        var gaps = new List<int[]>();
+        foreach (int[] p in pauses ?? new int[0][])
+        {
+            if (p[0] <= 0) from = Math.Min(Math.Max(from, p[1]), ms);
+            else if (p[1] >= ms - 10) to = Math.Max(from, Math.Min(to, p[0]));      // found in frames of 10 ms
+            else if (p[0] >= from) gaps.Add(p);
+        }
+        gaps.RemoveAll(g => g[1] > to);
+        double voiced = to - from - gaps.Sum(g => g[1] - g[0]), all = weigh.Sum();
+        if (voiced <= 0) { gaps.Clear(); voiced = Math.Max(1, to - from); }
+        var ends = new double[beats.Count];     // where each word ends in that time, by its letters
+        double done = 0;
+        for (int i = 0; i < beats.Count; i++) { done += weigh[i]; ends[i] = voiced * done / all; }
+        var falls = new double[gaps.Count];     // where each pause falls in it
+        double before = 0;
+        for (int k = 0; k < gaps.Count; k++) { falls[k] = gaps[k][0] - from - before; before += gaps[k][1] - gaps[k][0]; }
+
+        // Marks and pauses, each in its order, laid on each other so that they lie as near as can be. A mark can be without a
+        // pause, which costs Miss. A pause can be without a mark, which costs its length: a short one is more likely none.
+        const double Miss = 450;
+        int m = marks.Count, n = gaps.Count;
+        var cost = new double[m + 1, n + 1];
+        var step = new byte[m + 1, n + 1];
+        for (int i = 0; i <= m; i++)
+            for (int k = 0; k <= n; k++)
+            {
+                if (i == 0 && k == 0) continue;
+                double best = double.MaxValue, c;
+                if (i > 0 && (c = cost[i - 1, k] + Miss) < best) { best = c; step[i, k] = 1; }
+                if (k > 0 && (c = cost[i, k - 1] + gaps[k - 1][1] - gaps[k - 1][0]) < best) { best = c; step[i, k] = 2; }
+                if (i > 0 && k > 0 && (c = cost[i - 1, k - 1] + Math.Abs(ends[marks[i - 1]] - falls[k - 1])) < best) { best = c; step[i, k] = 3; }
+                cost[i, k] = best;
+            }
+        // Where the words' time is by the letters, and where it is by the pauses: between two such places it is stretched evenly.
+        var letter = new List<double> { voiced };
+        var heard = new List<double> { voiced };
+        for (int i = m, k = n; i > 0 || k > 0; )
+        {
+            if (step[i, k] == 3) { letter.Add(ends[marks[i - 1]]); heard.Add(falls[k - 1]); i--; k--; }
+            else if (step[i, k] == 1) i--;
+            else k--;
+        }
+        letter.Add(0);
+        heard.Add(0);
+        letter.Reverse();
+        heard.Reverse();
+        Func<double, double> stretched = at =>
+        {
+            int a = 0;
+            while (a + 2 < letter.Count && at > letter[a + 1]) a++;
+            return letter[a + 1] <= letter[a] ? heard[a + 1] : heard[a] + (heard[a + 1] - heard[a]) * (at - letter[a]) / (letter[a + 1] - letter[a]);
+        };
+        // Back into the time of the sound. A word that ends where a pause falls ends before it, and the next one begins after it.
+        Func<double, bool, int> sounds = (at, begins) =>
+        {
+            double t = from + at;
+            for (int k = 0; k < gaps.Count && (begins ? falls[k] <= at + .5 : falls[k] < at - .5); k++) t += gaps[k][1] - gaps[k][0];
+            return (int)Math.Round(t);
+        };
+        for (int i = 0; i < beats.Count; i++)
+        {
+            Beat b = beats[i];
+            b.From = sounds(stretched(i == 0 ? 0 : ends[i - 1]), true);
+            b.To = Math.Max(b.From, sounds(stretched(ends[i]), false));
+            beats[i] = b;
+        }
+        return beats;
+    }
+
     // ---- an answer as it is written ----
 
     // Takes a text piece by piece, as a model writes it, and gives it on in sentences: a voice needs a whole one to sound right,

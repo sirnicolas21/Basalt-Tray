@@ -219,8 +219,11 @@ static class T
         Check("        after it, it is silent until the next question, which cuts off what was", calls == 1, calls);
         mouth.Hush(); mouth.Say("Hello again."); Thread.Sleep(200); silent(8000);
         Check("        and then it speaks again", calls == 2 && faults.Count == 1, calls + " " + faults.Count);
+        int mUnsaid = 0; mouth.Unsaid = () => Interlocked.Increment(ref mUnsaid);
         mouth.Player = (pcm, rate, wanted, cut) => "No sound device."; whys.Clear(); mouth.Hush(); mouth.Say("Hello."); Thread.Sleep(200); silent(8000); mouth.Hush(); mouth.Say("Hello."); Thread.Sleep(200); silent(8000);
         Check("where no sound comes out, the user is told why, once", whys.Count == 1 && whys[0] == "No sound device.", string.Join("|", whys));
+        Check("        and who gave it something to say hears of that each time, to show it", mUnsaid == 2, mUnsaid);
+        mouth.Unsaid = () => { };
         mouth.Player = usual; mouth.Hush();
 
         // ---- what is set for it ----
@@ -238,7 +241,7 @@ static class T
         read = new Settings(data);
         Check("        without a name it is Honey, a voice that is none is the first one, and the pace stays within what can be understood", read.VoiceName == "" && read.Called == Lang.T("Honey") && read.VoiceVoice == Mouth.First && read.VoicePace == 160,
             read.Called + " " + read.VoiceVoice + " " + read.VoicePace);
-        Check("        a language that is none is found out, a bot that is gone is the first one, and a shortcut that is none is none", read.VoiceLanguage == "auto" && read.VoiceSecond == "" && read.Talked == read.Bots[0] && read.VoiceKey == "", read.VoiceLanguage + " " + read.VoiceSecond + " " + read.VoiceKey);
+        Check("        a language that is none is found out, a bot that is gone is the one that is spoken with, and a shortcut that is none is none", read.VoiceLanguage == "auto" && read.VoiceSecond == "" && read.Talked == read.Spoken && read.Spoken.Kind == "voice" && read.VoiceKey == "", read.VoiceLanguage + " " + read.VoiceSecond + " " + read.VoiceKey);
         Mode("ok"); Speech.Hear(P, "speech-key", wav, 3, "el", 5000, "Basalt,\nHindsight"); f = (Dictionary<string, object>)Seen()["fields"];
         Check("the words to know go with a recording, in one line", f.ContainsKey("prompt") && (string)f["prompt"] == "Basalt, Hindsight", f.ContainsKey("prompt") ? f["prompt"] : "none");
         byte[] ding = Sound.Ding, up = Sound.Notes(660, 70, 990, 90); Func<byte[], int, int> peak = (b, i) => Math.Abs((int)(short)(b[i * 2] | b[i * 2 + 1] << 8));
@@ -331,7 +334,45 @@ static class T
         Check("a tray that cannot listen just now is not held to be listening", talks == 5 && !listens(), talks + " " + listens());
         takes = true; hover(.45); mouse(true); Pump(80); mouse(false);
         Check("the rim moves it and does not listen", talks == 5 && !listens(), talks + " " + listens());
-        System.Windows.Forms.Cursor.Position = was; honey.Close(); bar.Close();
+        System.Windows.Forms.Cursor.Position = was;
+        Func<string, Ui.Sign> sign = name => (Ui.Sign)typeof(Honeycomb).GetField(name, System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic).GetValue(honey);
+        honey.Voices("whisper", 2, "Kokoro", -1); honey.Helps(true, false); Pump(100);
+        Check("its signs are icons: a microphone that is red while it listens, a loudspeaker that is crossed out while reading aloud is off, the memory and the web",
+            sign("into").Icon == "\uE720" && sign("outof").Icon == "\uE74F" && sign("minds").Icon == "\uE8F1" && sign("webs").Icon == "\uE774" && sign("into").Ink != sign("outof").Ink && sign("minds").Ink != sign("webs").Ink
+            && ((string)sign("into").ToolTip).StartsWith(Lang.T("Voice in") + ": whisper\n") && ((string)sign("outof").ToolTip).StartsWith(Lang.T("Voice out") + ": Kokoro\n") && sign("into").ActualWidth >= 24, (string)sign("into").ToolTip);
+        honey.Voices("whisper", 1, "Kokoro", 1); Check("        with the loudspeaker as it is when it may speak", sign("outof").Icon == "\uE767" && sign("into").Ink == sign("outof").Ink);
+        honey.Close(); bar.Close();
+
+        // ---- the words as they are said, and the nNote by the mouse ----
+        var kBeats = Wording.Beats("One two, three.\nFour five.", 3000, new List<int[]> { new[] { 0, 100 }, new[] { 1200, 1400 }, new[] { 2000, 2200 }, new[] { 2900, 3000 } });
+        Check("each word of what is said has its time: a sentence begins after the pause before it, and the last word ends where the voice does", kBeats.Count == 5 && string.Join(" ", kBeats.Select(b => b.Line)) == "0 0 0 1 1"
+            && kBeats[0].From == 100 && kBeats[1].To == 1200 && kBeats[2].From == 1400 && kBeats[2].To == 2000 && kBeats[3].From == 2200 && kBeats[4].To == 2900 && Enumerable.Range(1, 4).All(i => kBeats[i].From >= kBeats[i - 1].To),
+            string.Join(" ", kBeats.Select(b => b.From + "-" + b.To)));
+        var kShown = Wording.Beats("1. **Open** the `settings`, then [click](http://x) it — done", 2000, null);
+        Check("        the marks that only shape a text are not among the words", string.Join(" ", kShown.Select(b => b.Word)) == "Open the settings, then click it done" && kShown[0].From == 0 && kShown.Last().To == 2000, string.Join(" ", kShown.Select(b => b.Word)));
+        var kEnd = Wording.Beats("That works for most people, I think.", 2305, new List<int[]> { new[] { 0, 100 }, new[] { 2000, 2305 } });
+        var kFrames = Wording.Beats("That works for most people, I think.", 2305, new List<int[]> { new[] { 0, 100 }, new[] { 2000, 2300 } });
+        Check("        the silence at the end is no pause in the middle, also when it was found in whole frames", kEnd.Last().To == 2000 && kFrames.Last().To == 2000 && kFrames[5].From < 1800 && kFrames[5].From == kEnd[5].From,
+            string.Join(" ", kFrames.Select(b => b.From + "-" + b.To)));
+        var kSigns = Wording.Beats("2 + 2 = 4 — right", 2000, null);
+        Check("        a sign that the voice says is among the words, a dash is not", string.Join(" ", kSigns.Select(b => b.Word)) == "2 + 2 = 4 right", string.Join(" ", kSigns.Select(b => b.Word)));
+        var kTone = new byte[19200 * 2]; for (int i = 0; i < 19200; i++) { short v = (short)(i < 7200 || i >= 12000 ? 8000 * Math.Sin(i * .15) : 0); kTone[2 * i] = (byte)v; kTone[2 * i + 1] = (byte)(v >> 8); }
+        var kPauses = Sound.Pauses(kTone, 24000);
+        var kTail = new byte[12250 * 2]; Array.Copy(kTone, kTail, 7200 * 2); var kLast = Sound.Pauses(kTail, 24000);
+        Check("        and one at its end ends where the sound does", kLast.Count == 1 && Math.Abs(kLast[0][0] - 300) <= 10 && kLast[0][1] == 511, string.Join(" ", kLast.Select(p => p[0] + "-" + p[1])));
+        Check("        a pause in a sound is found where it is", kPauses.Count == 1 && Math.Abs(kPauses[0][0] - 300) <= 10 && Math.Abs(kPauses[0][1] - 500) <= 10, string.Join(" ", kPauses.Select(p => p[0] + "-" + p[1])));
+        var mouseWas = Ui.Pane.Mouse; System.Drawing.Rectangle nDesk = System.Windows.Forms.Screen.PrimaryScreen.WorkingArea; var nAt = new System.Drawing.Point(nDesk.Left + 300, nDesk.Top + 300);
+        Ui.Pane.Mouse = () => nAt; var nNote = new Ui.Toast(); nNote.Say("Honey is listening", System.Drawing.Color.Red); Pump(200);
+        System.Drawing.Rectangle n1 = Native.Area(nNote.Handle); nAt = new System.Drawing.Point(nAt.X + 200, nAt.Y + 120); Pump(250); System.Drawing.Rectangle n2 = Native.Area(nNote.Handle);
+        Check("the nNote stands by the mouse, below it and to its right, and goes where the mouse goes", n1.Left > nDesk.Left + 300 && n1.Left < nDesk.Left + 400 && n1.Top > nDesk.Top + 300 && n1.Top < nDesk.Top + 400 && n2.Left - n1.Left == 200 && n2.Top - n1.Top == 120
+            && nNote.Words == "Honey is listening", n1 + " " + n2);
+        nNote.Read(kBeats, 1, System.Drawing.Color.Orange); bool kFirst = nNote.Words == "One two, three." && nNote.Said == "two,"; nNote.Read(kBeats, 3, System.Drawing.Color.Orange);
+        Check("        it shows the sentence that the voice says, and which word of it is said", kFirst && nNote.Words == "Four five." && nNote.Said == "Four", nNote.Words + " / " + nNote.Said);
+        nNote.Beside = where => new System.Drawing.Rectangle(nAt.X - 100, nAt.Y - 100, 200, 200); Pump(200); System.Drawing.Rectangle n3 = Native.Area(nNote.Handle);
+        Check("        on the honeycomb that floats it stands under that, and not over its cells", n3.Top >= nAt.Y + 100 && Math.Abs(n3.Left + n3.Width / 2 - nAt.X) <= 2, n3.ToString());
+        nAt = new System.Drawing.Point(nDesk.Right - 5, nDesk.Bottom - 5); nNote.Beside = where => null; Pump(200); System.Drawing.Rectangle n4 = Native.Area(nNote.Handle);
+        Check("        and in a corner of the screen all of it stays on the screen", nDesk.Contains(n4), n4.ToString());
+        nNote.Hide(); nNote.Close(); Ui.Pane.Mouse = mouseWas;
         Console.WriteLine(bad + " failed"); return bad;
     }
 }

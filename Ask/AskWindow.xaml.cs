@@ -45,6 +45,19 @@ sealed partial class AskWindow : Ui.Pane
     public Action Hush = () => { };
     public Func<bool> Speaking = () => false;
     public bool Voiced;             // the question that is sent next was spoken
+    // For the conversation that stays, which is the Voice bot's. Told: what the window says of itself in its line, such as that the
+    // model loads. Unheard: an answer, or why there is none, cannot be heard, so it has to be seen.
+    public Action<string> Told = t => { };
+    public Action Unheard = () => { };
+    bool kept, ending;
+    string next;                    // what was said while an answer was still written: asked as soon as that has ended
+
+    // The conversation stays while the tray runs. Closed, the window is only put away, and what is said to the bot meanwhile is
+    // asked and answered in it unseen. Clear starts it anew.
+    public bool Kept { get { return kept; } set { kept = value; clear.Visibility = Seen(value); } }
+
+    // Whether an answer is on its way.
+    public bool Answering { get { return now != null; } }
 
     public AskWindow(Settings settings, Server server, Settings.Bot bot, string text, IntPtr from)
     {
@@ -102,6 +115,7 @@ sealed partial class AskWindow : Ui.Pane
         PreviewDrop += (s, e) => { if (Terminal || !Picture.In(e.Data)) return; e.Handled = true; Add(() => Picture.From(e.Data)); Activate(); };
         go.Click += (s, e) => { if (now != null) Halt(); else Typed(); };
         setup.Click += (s, e) => Setup();
+        clear.Click += (s, e) => { next = null; Finish(); Hush(); Blank(); input.Focus(); };
         copy.Click += (s, e) => { try { Clipboard.SetText(last); Say(Lang.T("Copied.")); } catch (ExternalException) { Say(Lang.T("Another program holds the clipboard.")); } };
         replace.Click += (s, e) => Replace();
         remember.Checked += (s, e) => Ticked(true);
@@ -149,7 +163,9 @@ sealed partial class AskWindow : Ui.Pane
         Loaded += (s, e) =>
         {
             if (ShowActivated) Native.SetForegroundWindow(Handle);
-            input.Focus();
+            // One that came by itself, to show an answer, leaves the keyboard where it is: in another window of the tray too.
+            if (ShowActivated || IsActive) input.Focus();
+            if (kept) Caught();
             if (this.bot.AtOnce && this.text.Length > 0) Send("", "", true);
             else if (Spoken.Length > 0) Hear(Spoken, false);
             Voiced = false;     // only that first question was spoken
@@ -162,7 +178,41 @@ sealed partial class AskWindow : Ui.Pane
         SizeChanged += settle;
         talk.SizeChanged += settle;
         Closed += (s, e) => { Finish(); gone = true; Leave(); Hush(); };
+        IsVisibleChanged += (s, e) => { if (IsVisible && IsLoaded) Caught(); };
     }
+
+    // Shown, also again, after answers came unseen: as high as they need, and at their end. After the window is laid out.
+    void Caught()
+    {
+        Avail();
+        Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(() => { if (gone || !IsVisible) return; Fit(); Inside(); answer.ScrollToEnd(); if (IsActive) input.Focus(); }));
+    }
+
+    // A window that stays sees the servers for memory and web search come and go: another one is made anew for each conversation.
+    void Avail()
+    {
+        bool minds = Minds, search = settings.Search.Length > 0;
+        if (remember.IsEnabled != minds) { remember.IsEnabled = minds; Tick(minds && bot.Remember); }
+        if ((web.Visibility == Visibility.Visible) != search) { web.Visibility = Seen(search); web.IsChecked = search && bot.Web; }
+    }
+
+    // What is typed in its box and not sent.
+    public string Draft { get { return input.Text; } set { input.Text = value ?? ""; input.CaretIndex = input.Text.Length; } }
+
+    protected override void OnClosing(System.ComponentModel.CancelEventArgs e)
+    {
+        if (kept && !ending && !e.Cancel)
+        {
+            e.Cancel = true;
+            if (memories != null) memories.Close();
+            Hide();
+            Unplaced();
+        }
+        base.OnClosing(e);
+    }
+
+    // Closes it for good, the one that stays too.
+    public void End() { ending = true; Close(); }
 
     public Settings.Bot Bot { get { return bot; } }
 
@@ -171,6 +221,21 @@ sealed partial class AskWindow : Ui.Pane
     public void Hear(string words, bool bring = true)
     {
         if (gone) return;
+        // In the conversation that stays, what is said in the middle of an answer ends that one and is asked, seen or not.
+        if (kept && now != null) { next = words; Halt(); return; }
+        if (kept && !IsVisible && coming > 0) Unheard();        // a picture is still being read: it waits in the box, which is shown
+        else if (kept && !IsVisible)
+        {
+            // Nobody sees its box: what was said is asked at once.
+            Avail();
+            string typed = input.Text;
+            input.Text = words;
+            Voiced = true;
+            Typed();
+            Voiced = false;
+            if (input.Text.Length == 0) input.Text = typed;
+            return;
+        }
         if (bring) Bring();
         string draft = input.Text.TrimEnd();
         input.Text = draft.Length == 0 ? words : draft + " " + words;
@@ -358,7 +423,7 @@ sealed partial class AskWindow : Ui.Pane
         settings.Save(true);
     }
 
-    void Say(string t) { status.Text = t; }
+    void Say(string t) { status.Text = t; Told(t); }
 
     void Ready()
     {
@@ -551,7 +616,7 @@ sealed partial class AskWindow : Ui.Pane
                 bool within = p.Code && some.IndexOf('\n') < 0 && p.From > 0 && all[p.From - 1] == '`';
                 if (!p.Code) foreach (char c in some) { if (c < 128 && char.IsLetter(c)) r.Latin++; else if (c >= 0x370 && char.IsLetter(c)) r.Other++; }
                 // An answer in another script is not this voice's: it would read the names and figures in it, and no sense.
-                if (r.Other > 15 && r.Other * 3 > r.Latin) { r.Reads = false; break; }
+                if (r.Other > 15 && r.Other * 3 > r.Latin) { r.Reads = false; Unheard(); break; }
                 foreach (string sentence in r.Heard.Add(!p.Code ? some : !within ? "\n" : some.Length <= 40 ? some : ", ")) Read(r, sentence);
             }
         bool end = r.Shown == null ? answer.Selection.IsEmpty : AtEnd;
@@ -642,11 +707,15 @@ sealed partial class AskWindow : Ui.Pane
         if (sentence.Length == 0) return;
         int marks = System.Text.RegularExpressions.Regex.Matches(sentence, "```").Count;
         if (marks > 0) { if (marks % 2 == 1) r.Fenced = !r.Fenced; return; }
-        if (!r.Fenced) Aloud(sentence);
+        if (r.Fenced) return;
+        // What the voice has no word for, as a short answer in another script, does not count as said.
+        if (Wording.Plain(sentence).Trim().Length > 0) r.Said++;
+        Aloud(sentence);
     }
 
-    // Nothing more of the answer that is being written is read aloud: the microphone opens, or another window speaks.
-    public void Quiet() { if (now != null) now.Reads = false; }
+    // Nothing more of the answer that is being written is read aloud. mic: the microphone opens, which is the user's doing.
+    // Else another window speaks or closes.
+    public void Quiet(bool mic) { if (now == null) return; now.Reads = false; if (mic) now.Hushed = true; else now.Cut = true; }
 
     // The answer is stopped, and the voice with it: what it had not said yet is not said after all.
     void Halt() { if (now != null) { now.Reads = false; now.Stop.Cancel(); } Hush(); }
@@ -664,7 +733,8 @@ sealed partial class AskWindow : Ui.Pane
         {
             // Nothing came: the question is taken back, and can be sent again.
             turns.RemoveAt(turns.Count - 1);
-            if (input.Text.Length == 0) input.Text = r.Typed;
+            // Not what was said to a window that was away: said once more, it would stand behind that and wait.
+            if (input.Text.Length == 0 && next == null && !(kept && r.Spoken)) input.Text = r.Typed;
             placeKept = r.Place;
             for (int i = 0; i < r.Pictures.Count; i++) pictures.Insert(i, r.Pictures[i]);
             if (turns.Count == 0) Clear();
@@ -682,6 +752,16 @@ sealed partial class AskWindow : Ui.Pane
         Ready();
         // Who is typing in the terminal goes on there.
         if (IsActive && !term.IsKeyboardFocusWithin) input.Focus();
+        if (next != null)
+        {
+            // What was said meanwhile. In a window that is seen by now, it waits in the box like any other.
+            string said = next;
+            next = null;
+            Hear(said, false);
+        }
+        // Nothing of an answer to what was said was heard, or not all of it, or it broke off: the window shows it. Not when the
+        // user cut it off with the microphone.
+        else if (r.Spoken && !r.Hushed && (r.Said == 0 || r.Cut || r.Other > 0 && r.Other * 3 > r.Latin || wrong != null && !r.Stop.IsCancellationRequested)) Unheard();
     }
 
     async void Replace()

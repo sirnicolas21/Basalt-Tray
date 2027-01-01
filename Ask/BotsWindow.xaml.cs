@@ -102,7 +102,8 @@ sealed partial class BotsWindow : Ui.Pane
         // The Terminal bot has memory and web search like the others, but no job that it does at once. In the place of that tick it
         // has its shell. Hidden and not away, so that the window does not jump.
         bool term = d.Kind == Settings.Terminal;
-        atOnce.Visibility = term ? Visibility.Hidden : Visibility.Visible;
+        // Nor has the Voice bot: what is said to it is a question.
+        atOnce.Visibility = term || d.Kind == Settings.Voice ? Visibility.Hidden : Visibility.Visible;
         shellLabel.Visibility = shell.Visibility = term ? Visibility.Visible : Visibility.Hidden;
         filling = true;
         name.Text = d.Name; hotkey.Text = d.Hotkey; told.Text = d.Instructions; remember.IsChecked = d.Remember; atOnce.IsChecked = d.AtOnce; web.IsChecked = d.Web;

@@ -60,7 +60,7 @@ class Settings
     public string VoiceSecond = "";             // another language that is spoken too. Empty: none. Then the model finds out which of the two
     public string VoiceWords = "";              // names and terms that it should know how to write
     public string VoiceKey = "";                // a shortcut that only listens, as Hotkey reads it. Empty: none
-    public string VoiceBot = "";                // the bot that it and the honeycomb's light ask. Empty: the first one
+    public string VoiceBot = "";                // the bot that it and the honeycomb's light ask. Empty: the one that is spoken with
     public bool VoiceHold = true;               // a bot's own shortcut listens too while it is held down
     public string VoiceMic = "", VoiceOut = ""; // the microphone and the loudspeaker by their names. Empty: the ones that Windows uses
     public bool VoiceSounds = true;             // a short sound when the microphone opens and when it closes
@@ -72,7 +72,9 @@ class Settings
     public bool VoiceAloudAll;                  // and the answer to one that was typed
     public string Called { get { return VoiceName.Length > 0 ? VoiceName : Lang.T("Honey"); } }
     public static readonly string[] VoiceLanguages = { "auto", "el", "en", "de", "fr", "es", "it", "pt", "nl", "pl", "tr", "ru", "uk", "bg", "ro", "sv", "ja", "zh" };
-    public Bot Talked { get { return Bots.FirstOrDefault(b => b.Name == VoiceBot) ?? Bots[0]; } }
+    public Bot Talked { get { return Bots.FirstOrDefault(b => b.Name == VoiceBot) ?? Spoken ?? Bots[0]; } }
+    // The bot that is spoken with, whose conversation stays. Null: a file by hand left it out.
+    public Bot Spoken { get { return Bots.FirstOrDefault(b => b.Kind == Voice); } }
 
     // An address as it is typed, such as 192.168.1.20, pc:11434 or https://basalt.example.com, in the one form
     // that is kept. Null when it cannot be one. Without a port it is 11434, which is what the tray gives Basalt, or 443 for https.
@@ -138,8 +140,8 @@ class Settings
         public bool Web;                                // it may search the web, when there is a server for that
         public string Kind = "";                        // one of the bots that BasaltTray comes with, which cannot be removed. Empty: the user's own
     }
-    public const string Assistant = "assistant", Translator = "translator", Terminal = "terminal";
-    static readonly string[] Kinds = { Assistant, Translator, Terminal };
+    public const string Assistant = "assistant", Translator = "translator", Terminal = "terminal", Voice = "voice";
+    static readonly string[] Kinds = { Assistant, Translator, Terminal, Voice };
     public const string FirstHotkey = "Ctrl+Alt+Q";
     public const int LongestInstructions = 8000;
     public List<Bot> Bots = FirstBots();                // never empty. Replaced, never changed in place but for Remember
@@ -158,7 +160,12 @@ class Settings
                     + "Before a command that deletes, overwrites, stops or installs something, say so plainly, and show how to look first when there is a way, such as -WhatIf in PowerShell, or dir with the same pattern in Command Prompt. "
                     + "Do not ask the user to run something as administrator or to turn off a protection unless nothing else works, and then say why. "
                     + "When you are given what the terminal showed, say what it means and give the corrected or next command. "
-                    + "If a question is not about the terminal, say in one sentence that this bot is only for that." } };
+                    + "If a question is not about the terminal, say in one sentence that this bot is only for that." },
+            // The one that is spoken with. Its conversation stays while the tray runs, and its window is seen only when asked for.
+            new Bot { Kind = Voice, Name = "Voice", Bank = BankFor("Voice"), Remember = true, Web = true,
+                Instructions = "What the user says to you was spoken, and a program wrote it down, which can mishear a word: take what is most likely meant. "
+                    + "Your answer is read aloud. Answer as one speaks: briefly, in plain sentences, without lists, tables, headings, links or code unless the user asks for them. "
+                    + "When an answer would be long, give the short one and offer to go on." } };
     }
 
     // The bank that a new bot starts with: one for each, so that none knows what another was told.
@@ -323,21 +330,24 @@ class Settings
                 Bot same = bots.FirstOrDefault(b => b.Name == first.Name && b.AtOnce == first.AtOnce);
                 if (same != null) same.Kind = first.Kind;
             }
-        // A file from before there was the Terminal bot gets it once: last, without a shortcut, and with a bank of its own. A bot of that
-        // name without a kind is taken for it as it is, because an older BasaltTray does not know the kind and writes it back as none.
-        if (bots.Count > 0 && !bots.Any(b => b.Kind == Terminal))
+        // A file from before there was the Terminal bot, or the Voice bot, gets it once: last, without a shortcut, and with a bank of its
+        // own. A bot of that name without a kind is taken for it as it is, because an older BasaltTray does not know the kind and writes
+        // it back as none.
+        foreach (string late in new[] { Terminal, Voice })
         {
-            Bot more = FirstBots().Last(), there = bots.FirstOrDefault(b => b.Kind.Length == 0 && b.Name == more.Name);
-            if (there != null) there.Kind = Terminal;
+            if (bots.Count == 0 || bots.Any(b => b.Kind == late)) continue;
+            Bot more = FirstBots().First(b => b.Kind == late), there = bots.FirstOrDefault(b => b.Kind.Length == 0 && b.Name == more.Name && (late == Terminal || !b.AtOnce));
+            if (there != null) there.Kind = late;
             else if (bots.Count < 50)
             {
-                for (int n = 2; bots.Any(b => string.Equals(b.Name, more.Name, StringComparison.OrdinalIgnoreCase)); n++) more.Name = "Terminal " + n;
+                string plain = more.Name;
+                for (int n = 2; bots.Any(b => string.Equals(b.Name, more.Name, StringComparison.OrdinalIgnoreCase)); n++) more.Name = plain + " " + n;
                 more.Bank = BankFor(more.Name);
                 bots.Add(more);
             }
         }
-        // It has memory and web search like any bot, but no job that it does at once on the selected text, whatever the file says.
-        foreach (Bot b in bots.Where(b => b.Kind == Terminal)) b.AtOnce = false;
+        // They have memory and web search like any bot, but no job that they do at once on the selected text, whatever the file says.
+        foreach (Bot b in bots.Where(b => b.Kind == Terminal || b.Kind == Voice)) b.AtOnce = false;
         Bots = bots.Count > 0 ? bots : FirstBots();
         Show = Get(bar, "show", true);
         Place = Array.IndexOf(Positions, Get(bar, "position", ""));

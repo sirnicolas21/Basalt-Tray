@@ -31,7 +31,10 @@ sealed class Mouth
     public const string First = "af_bella";
 
     sealed class Found { public string Tag; public Dictionary<string, object> Asset; }
-    sealed class Piece { public byte[] Sound; public int Rate; public bool Done; }
+    sealed class Piece { public byte[] Sound; public int Rate; public bool Done; public string Text; public List<Wording.Beat> Beats; }
+    // A piece of what it says, as it begins to sound: its text in sentences, how long its sound is, and when each word comes.
+    // At: when it began, as Environment.TickCount64 counts.
+    public sealed class Heard { public string Text; public int Ms; public long At; public List<Wording.Beat> Beats; }
 
     readonly string folder, logFile;
     readonly Settings settings;
@@ -59,6 +62,10 @@ sealed class Mouth
     public event Action Changed = () => { };
     // Why an answer is not read aloud, for the user: once, until it speaks again. On any thread.
     public Action<string> Wrong = t => { };
+    // Something that it was given is not said: no sound comes out, or it is busy with its test or its update. Each time.
+    public Action Unsaid = () => { };
+    // A piece of an answer begins to sound. On the thread that plays it.
+    public Action<Heard> Saying = h => { };
     // A mistake of the tray's own while it speaks, which must not end the tray. On any thread.
     public Action<Exception> Fault = e => { };
     // What plays a sound: the PC's loudspeakers. A test gives another one, and no sound comes out.
@@ -290,13 +297,15 @@ sealed class Mouth
         bool first;
         lock (gate)
         {
-            if (swapping || trying || dead) return;
+            if (swapping || trying || dead) { first = false; goto refused; }
             first = hushed || makers == 0 && !playing;
             hushed = false;
             waiting.Enqueue(text);
             Staff();
         }
         if (first) Changed();
+        return;
+        refused: Unsaid();
     }
 
     // Puts makers to work while there is something to say and room ahead of what is played. Two at a time: the second
@@ -421,7 +430,18 @@ sealed class Mouth
             }
             if (p.Sound == null) continue;      // nothing in it to say, or the program failed
             string why;
-            try { why = Player(p.Sound, p.Rate, settings.VoiceOut, () => mine != Volatile.Read(ref round)); }
+            try
+            {
+                var heard = new Heard { Text = p.Text, Ms = (int)(p.Sound.Length * 500L / Math.Max(1, p.Rate)), At = Environment.TickCount64, Beats = p.Beats };
+                bool begun = false;
+                Saying(heard);
+                why = Player(p.Sound, p.Rate, settings.VoiceOut, () =>
+                {
+                    // It asks for the first time when the output is open and has the sound, which takes a moment: only now it sounds.
+                    if (!begun) { begun = true; Volatile.Write(ref heard.At, Environment.TickCount64); }
+                    return mine != Volatile.Read(ref round);
+                });
+            }
             catch (Exception e) { Fault(e); why = e.Message; }
             if (why == null) { lock (gate) told = false; continue; }
             // Where no sound comes out, the rest of the answer is not made for nobody.
@@ -429,6 +449,7 @@ sealed class Mouth
             lock (gate) dead = true;
             Log("No sound came out: " + why);
             Tell(why);
+            Unsaid();
         }
         Changed();
     }
@@ -475,7 +496,14 @@ sealed class Mouth
             lock (gate) if (mine != round) return false;
             int rate = 0;
             byte[] sound = file == null ? null : global::Sound.Wave(file, out rate);
-            if (sound != null && sound.Length > 0) { into.Rate = rate; into.Sound = sound; return true; }
+            if (sound != null && sound.Length > 0)
+            {
+                into.Text = text;
+                into.Beats = Wording.Beats(text, (int)(sound.Length * 500L / Math.Max(1, rate)), global::Sound.Pauses(sound, rate));
+                into.Rate = rate;
+                into.Sound = sound;
+                return true;
+            }
             wrong = Lang.T("The voice program could not say it. Details are in logs\\speak.log.");
             Log("The voice program could not say: " + say + Environment.NewLine + said);
             return false;

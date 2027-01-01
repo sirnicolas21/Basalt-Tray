@@ -186,8 +186,8 @@ sealed partial class VoicePage : UserControl
         language.SelectedIndex = Math.Max(0, Array.IndexOf(Settings.VoiceLanguages, settings.VoiceLanguage));
         second.ItemsSource = new[] { Lang.T("None") }.Concat(Settings.VoiceLanguages.Skip(1).Select(Tongue)).ToArray();
         Both();
-        string[] bots = settings.Bots.Select(b => b.Name).ToArray();
-        bot.ItemsSource = new[] { Lang.T("The first bot ({0})", bots[0]) }.Concat(bots).ToArray();
+        string[] bots = settings.Bots.Where(b => b != settings.Spoken).Select(b => b.Name).ToArray();      // that one is the first entry
+        bot.ItemsSource = new[] { Lang.T("The voice chat ({0})", (settings.Spoken ?? settings.Bots[0]).Name) }.Concat(bots).ToArray();
         bot.SelectedIndex = Math.Max(0, Array.IndexOf(bots, settings.VoiceBot) + 1);
         Listed(mic, mics, settings.VoiceMic, Lang.T("The one that Windows uses"));
         Listed(output, outputs, settings.VoiceOut, Lang.T("The one that Windows uses"));
