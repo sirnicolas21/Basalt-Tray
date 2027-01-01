@@ -55,9 +55,11 @@ sealed partial class AboutWindow : Ui.Pane
 
     void Leave(object sender, RoutedEventArgs e) { Close(); }
 
+    // Closes the window too: the browser comes up in front of it, and it would stay behind.
     void Open(object sender, RoutedEventArgs e)
     {
         try { using (Process.Start(new ProcessStartInfo((string)((Hyperlink)sender).ToolTip) { UseShellExecute = true })) { } }
-        catch (System.ComponentModel.Win32Exception x) { MessageBox.Show(this, x.Message, "Basalt"); }
+        catch (System.ComponentModel.Win32Exception x) { MessageBox.Show(this, x.Message, "Basalt"); return; }
+        Close();
     }
 }
